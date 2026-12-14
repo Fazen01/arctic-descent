@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#082c4b">
+<title>Riksgränsen • Arctic Descent</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' fill='%23092b4b' rx='10'/%3E%3Ccircle cx='33' cy='14' r='8' fill='%23ffbf36'/%3E%3Cpath d='M3 38L20 9l8 14 4-5 13 20z' fill='ivory'/%3E%3C/svg%3E">
+<style>/*STYLES*/</style>
+</head>
+<body>
+<img hidden id="sourceMap" alt="" src="assets/pistes.png">
+<svg aria-hidden="true" class="icons" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<symbol id="i-mark" viewBox="0 0 86 48">
+<circle cx="55" cy="15" r="13.8" fill="#ffbe37"/>
+<path d="M1 43 33 4l16 21 9-10 26 28H67L57 23l-5 8 9 12H48L33 13l-9 18 10-7-11 19Z" fill="currentColor"/>
+<path d="m28 43 7-13 7 13Z" fill="currentColor"/>
+</symbol>
+<symbol id="i-audio" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+<symbol id="i-mute" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z" fill="currentColor"/><path d="m16 10 5 5m0-5-5 5"/></symbol>
+<symbol id="i-expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+<symbol id="i-contract" viewBox="0 0 24 24"><path d="M10 4v6H4m16 0h-6V4m0 16v-6h6M4 14h6v6"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="m9.7 4 .45-2h3.7l.45 2 2.1 1.15 2.1-.55 1.9 3.2-1.6 1.6v2.8l1.6 1.6-1.9 3.2-2.1-.55-2.1 1.15-.45 2h-3.7l-.45-2-2.1-1.15-2.1.55-1.9-3.2 1.6-1.6V9.4L3.6 7.8l1.9-3.2 2.1.55z" transform="translate(-1.2 0) scale(1.1)"/><circle cx="12" cy="12" r="3.3"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4Q6 2 8 3l13 8q1.5 1 0 2L8 21Q6 22 6 20z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="4"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="m2 6 6-3 8 3 6-3v15l-6 3-8-3-6 3zM8 3v15m8-12v15"/></symbol>
+<symbol id="i-control" viewBox="0 0 24 24"><path d="M8 5.5h8c3.5 0 4.5 2 5.3 6l1 5c.5 3-2.7 4.5-4.8 2L15.3 16H8.7l-2.2 2.5c-2.1 2.5-5.3 1-4.8-2l1-5c.8-4 1.8-6 5.3-6Z"/><path d="M6 11h4m-2-2v4m7-1h.1m2.4-2h.1" stroke-width="2.3"/></symbol>
+<symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+<symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+<symbol id="i-close" viewBox="0 0 24 24"><path d="m5 5 14 14m0-14L5 19"/></symbol>
+<symbol id="i-retry" viewBox="0 0 24 24"><path d="M3 4v6h6m-6 0a9 9 0 1 1 1 7"/></symbol>
+<symbol id="i-home" viewBox="0 0 24 24"><path d="m2 11 10-8 10 8m-17-2v12h5v-6h4v6h5V9"/></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 22V3m0 1C10 0 14 8 21 4v10c-7 4-11-4-16 0Z"/></symbol>
+<symbol id="i-cup" viewBox="0 0 24 24"><path d="M6 3h12c0 8-1 13-6 13S6 11 6 3Zm0 2H2q0 7 5 7m11-7h4q0 7-5 7m5 0M12 16v5m-4 0h8"/></symbol>
+<symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 10v4l3 2M10 2h4m4 5 2-2"/></symbol>
+<symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+</defs>
+</svg>
+<main id="home">
+<div class="cover"></div><div class="tint"></div><canvas id="flakes" aria-hidden="true"></canvas>
+<header>
+ <div class="brand"><svg><use href="#i-mark"/></svg>Arctic Descent</div>
+ <div class="tools">
+  <button class="round audio" aria-label="Mute sound" title="Mute sound (M)" data-action="audio"><i data-icon="audio"></i></button>
+  <button class="round" aria-label="Settings" title="Settings" data-action="settings"><i data-icon="settings"></i></button>
+  <button class="round" id="expand" aria-label="Full screen" title="Full screen (F)" data-action="expand"><i data-icon="expand"></i></button>
+ </div>
+</header>
+<section class="mainTitle">
+ <div class="place"><span class="sweden"></span>Katterjåkk <em></em> Sweden</div>
+ <h1>Riksgränsen</h1>
+ <svg class="paint" viewBox="0 0 680 36" preserveAspectRatio="none" aria-hidden="true">
+ <path d="M1 27 18 17 10 16 81 10 47 10Q200-1 415 5L383 3Q525 4 668 16L631 16 680 20Q508 14 414 16L470 18Q174 17 71 30L21 33 39 28Z"/>
+ <path d="M82 32Q187 18 378 21L215 24ZM299 1 122 5l39-3Zm177 19 96 1-62-3Z"/>
+ </svg>
+</section>
+<nav id="menu" class="stack" aria-label="Main menu">
+ <button class="bar gold" data-action="start"><i data-icon="play"></i><span>Start run</span><b class="stripes"></b></button>
+ <button class="bar" data-action="map"><i data-icon="map"></i><span>Trail map</span></button>
+ <button class="bar" data-action="help"><i data-icon="control"></i><span>How to play</span></button>
+</nav>
+<div class="picker">
+ <button aria-label="Previous trail" data-action="prev"><i data-icon="left"></i></button>
+ <button data-action="map" id="trail" aria-label="Select trail"></button>
+ <button aria-label="Next trail" data-action="next"><i data-icon="right"></i></button>
+</div>
+</main>
+<div id="world" hidden></div>
+<section id="hud" hidden>
+ <div class="hudtop">
+  <div class="panel clock"><div id="trailHud"></div><div id="time"></div><div id="gates"></div></div>
+  <div class="progress"><div id="barFill"></div><i data-icon="flag"></i></div>
+  <div class="tools"><button class="round" data-action="camera" aria-label="Change camera" title="Camera (C)"><i data-icon="cam"></i></button><button class="round" data-action="pause" aria-label="Pause" title="Pause (Esc)"><i data-icon="pause"></i></button></div>
+ </div>
+ <div id="speed"><div><span id="velocity">0</span> <small id="units">km/h</small></div><div class="meter"><div></div></div></div>
+ <div class="radar"><div id="altitude"></div><canvas id="route" width="216" height="420"></canvas><div id="remaining"></div></div>
+ <div id="notice"></div><div id="count"></div><div id="hint"></div>
+ <div id="touch">
+  <div><button data-key="ArrowLeft" aria-label="Left"><i data-icon="left"></i></button><button data-key="ArrowRight" aria-label="Right"><i data-icon="right"></i></button></div>
+  <div><button data-key="ArrowDown">Brake</button><button data-key="Space">Jump</button><button data-key="ArrowUp">Tuck</button></div>
+ </div>
+</section>
+<div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true" aria-labelledby="heading"></section></div>
+<noscript>Enable JavaScript to play Riksgränsen.</noscript>
+<script>/*GAME*/</script>
+<!--LICENSES-->
+</body>
+</html>

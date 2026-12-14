@@ -1,0 +1,394 @@
+import {trails,levels,course,newRun,simulate,stepSize,format,clamp,measureTrails} from './ski.js';
+import {loadTerrain,route,elevation} from './earth.js';
+import nativeGrid from '../assets/terrain.bin';
+import {createView} from './view.js';
+import {createOverview} from './overview.js';
+import {audioEngine} from './sound.js';
+
+loadTerrain(nativeGrid);
+measureTrails();
+const $=id=>document.getElementById(id);
+const icon=name=>'<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
+document.querySelectorAll('i[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon));
+const badge=t=>t.legs?'<span class="summitBadge" aria-label="Full descent"><svg viewBox="0 0 86 48"><use href="#i-mark"/></svg></span>':'<span class="badge b'+t.grade+'"><span>'+t.id+'</span></span>';
+const button=(action,label,image,gold=false)=>'<button data-action="'+action+'" class="bar'+(gold?' gold':'')+'">'+(image?icon(image):'')+'<span>'+label+'</span></button>';
+const row=(label,value)=>'<div class="row"><span>'+label+'</span>'+value+'</div>';
+const close='<button class="round close" aria-label="Close" data-action="back">'+icon('close')+'</button>';
+const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('arctic-2:'+key))??fallback}catch{return fallback}};
+function save(key,value){try{localStorage.setItem('arctic-2:'+key,JSON.stringify(value));return true}catch{return false}}
+const settings={sound:true,music:true,ghost:true,metric:true,performance:false,view:0,climate:0,...read('options',{})};
+const weather=['Trail default','Clear sky','Low sun','Snowfall','Aurora'];
+const views=['Chase','Wide','First person'];
+const audio=audioEngine(settings);
+const home=$('home'),hud=$('hud'),world=$('world'),overlay=$('overlay'),dialog=$('dialog');
+let selected=clamp(Number(read('selected',0))||0,0,trails.length-1),free=read('free',false);
+let state='menu',page='',lastFocus=null,menuIndex=0,modeIndex=selected;
+let c,p,view,record,previous,goTime=0,acc=0,clock=0,flash=0,elapsed=0,frames=0,frameSum=0;
+let savedBest=null;
+let overview,show3D=false;
+const keys=new Set(),pointers=new Map();
+const input={steer:0,tuck:false,brake:false,jump:false};
+const pad={steer:0,buttons:[],x:0,y:0};
+const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
+const showSpeed=v=>Math.round(v*(settings.metric?3.6:2.23694));
+const unit=()=>settings.metric?'km/h':'mph';
+const distance=m=>settings.metric?Math.round(m)+' m':Math.round(m*3.28084)+' ft';
+const length=m=>settings.metric?(m/1000).toFixed(2)+' km':(m/1609.344).toFixed(2)+' mi';
+function saveSettings(){
+ save('options',settings);audio.mute();const sound=document.querySelector('.audio');
+ sound.innerHTML=icon(settings.sound?'audio':'mute');sound.setAttribute('aria-label',settings.sound?'Mute sound':'Enable sound');
+ sound.title=sound.getAttribute('aria-label')+' (M)';
+ $('units').textContent=unit();
+}
+function updatePicker(){
+ const t=trails[selected];
+ $('trail').innerHTML=badge(t)+'<span><small>'+(free?'Free ski':'Time trial')+'</small>'+t.name+'</span>';
+ save('selected',selected);save('free',free);
+}
+function pick(index){selected=(index+trails.length)%trails.length;updatePicker()}
+function focusButton(el){
+ if(el&&!el.disabled)el.focus({preventScroll:true});
+}
+function panel(name,html){
+ if(!page)lastFocus=document.activeElement;
+ page=name;overlay.hidden=false;dialog.className=name;dialog.innerHTML=html;dialog.scrollTop=0;
+ home.inert=true;hud.inert=true;
+ if(name!=='loading')focusButton(dialog.querySelector('.gold')||dialog.querySelector('.tab.active')||dialog.querySelector('.row button'));
+}
+function dismiss(){
+ overlay.hidden=true;page='';home.inert=false;hud.inert=false;
+ if(state==='menu'&&lastFocus?.isConnected)focusButton(lastFocus);
+}
+function pickerScreen(){
+ modeIndex=selected;
+ panel('map',close+'<h2 id="heading">Trail map</h2><div class="mapBody"><div><div id="mapArt"><img id="pistes" alt="Riksgränsen and Katterjåkk ski area"><svg viewBox="0 0 1283 825" aria-label="Choose a highlighted trail"><g class="paths"></g></svg></div><div class="mapData"></div></div><div class="mapControls"><div class="trails"></div><div class="choice"><button data-action="trial">Time trial</button><button data-action="free">Free ski</button></div><p id="modeHelp"></p>'+button('start','Start run','play',true)+'</div></div>');
+ $('pistes').src=$('sourceMap').src;
+ $('mapArt').insertAdjacentHTML('beforeend','<div id="mountain"><small>Drag to rotate</small></div><button id="mapView" data-action="mapView" aria-label="Toggle 3D terrain"></button>');
+ dialog.querySelector('#mapArt').insertAdjacentHTML('afterend','<div id="profile"></div>');
+ dialog.insertAdjacentHTML('beforeend','<div class="sources">Routes © <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · ArcticDEM v4.1 · SWEN17 <button data-action="credits">Terrain &amp; credits</button></div>');
+ dialog.querySelector('.trails').innerHTML=trails.map((t,i)=>'<button class="tab" data-action="choose" data-index="'+i+'">'+badge(t)+t.name+'<small>'+(t.legs?'Full descent':levels[t.grade])+'</small></button>').join('');
+ refreshMap();
+}
+function refreshMap(){
+ const t=trails[modeIndex],best=read('pb-'+t.id,null);
+ const path=t.path.split(' '),end=path.slice(-2).join(' ').replace('L',''),start=path.slice(0,2).join(' ').slice(1);
+ const dot=pt=>'<circle cx="'+pt.split(' ')[0]+'" cy="'+pt.split(' ')[1]+'" r="13"/>';
+ dialog.querySelector('.paths').innerHTML='<path d="'+t.path+'" stroke="#061d3a" stroke-width="14"/><path d="'+t.path+'" stroke="#ffbf36" stroke-width="7"/>'+dot(start)+dot(end)+trails.map((r,i)=>r.legs?'':'<path d="'+r.path+'" class="select" data-action="choose" data-index="'+i+'"/>').join('');
+ dialog.querySelectorAll('.tab').forEach((el,i)=>{el.classList.toggle('active',i===modeIndex);el.setAttribute('aria-pressed',i===modeIndex)});
+ dialog.querySelector('.mapData').innerHTML=[['Finish',t.base],['Length',length(t.length)],['Drop',distance(t.drop)],['Best time',best?format(best.score):'—']].map(([label,value])=>'<span>'+label+'<b class="value">'+value+'</b></span>').join('');
+ const r=route(t.ways),profile=Array.from({length:121},(_,i)=>[i*4,4+39*(t.start-elevation(...r.at(r.length*i/120)))/t.drop].join(',')).join(' ');
+ $('profile').innerHTML='<span>'+distance(t.start)+'</span><svg aria-label="Elevation profile" viewBox="0 0 480 52" preserveAspectRatio="none"><polygon points="0,52 '+profile+' 480,52" fill="#68b7ed26"/><polyline points="'+profile+'" fill="none" stroke="#ffc147" stroke-width="2.6"/></svg><span>'+distance(t.end)+'</span>';
+ dialog.querySelector('[data-action="trial"]').setAttribute('aria-pressed',!free);
+ dialog.querySelector('[data-action="free"]').setAttribute('aria-pressed',free);
+ const via=t.legs?t.legs.map(i=>trails[i].name).join(' → '):'';
+ $('modeHelp').textContent=via?via+' · '+levels[t.grade]+(free?' · Free ski':' · '+t.n+' gates · Gold in '+format(t.target)):
+   free?'Follow the piste at your own pace. No gates or timer.':t.n+' gates  ·  +2 s per miss  ·  Gold in '+format(t.target);
+ $('mountain').hidden=!show3D;
+ $('mapView').innerHTML=show3D?icon('map')+' Piste map':'<svg width="28" height="16" viewBox="0 0 86 48"><use href="#i-mark"/></svg> 3D terrain';
+ if(show3D){
+   try{overview??=createOverview();overview.show($('mountain'),modeIndex)}
+   catch(err){console.error(err);show3D=false;$('mountain').hidden=true;$('mapView').textContent='3D unavailable'}
+ }
+}
+function helpScreen(){
+ panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs 2 seconds. Follow the blue edges to the finish marked MÅL. Yellow arrows mark jumps.</p>'+
+ [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
+ '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
+}
+function settingsScreen(){
+ const toggle=(key,val,on)=>'<button data-action="option" data-key="'+key+'" class="'+(on?'on':'')+'">'+val+icon('right')+'</button>';
+ panel('settings',close+'<h2 id="heading">Settings</h2>'+
+ [['sound','Game sound'],['music','Music'],['ghost','Personal best ghost']].map(([k,label])=>row(label,toggle(k,settings[k]?'On':'Off',settings[k]))).join('')+
+ row('Camera',toggle('view',views[settings.view]))+row('Conditions',toggle('climate',weather[settings.climate]))+row('Units',toggle('metric',settings.metric?'Metric':'Imperial'))+
+ row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+
+ '<div class="stack after">'+button('back','Done','check',true)+'</div>');
+}
+function pauseScreen(){
+ panel('pause','<div class="label">'+badge(c.trail)+c.trail.name+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+button('retry','Restart run','retry')+button('settings','Settings','settings')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
+}
+function clearInput(){keys.clear();pointers.clear();input.jump=false;document.querySelectorAll('[data-key].active').forEach(el=>el.classList.remove('active'))}
+function pause(){
+ if(!['race','ready'].includes(state))return;
+ state='paused';clearInput();audio.update(null);pauseScreen();
+}
+function resume(){
+ if(state!=='paused')return;
+ state=goTime>0?'ready':'race';dismiss();previous=performance.now();audio.open();
+}
+function main(){
+ state='menu';dismiss();hud.hidden=world.hidden=true;home.hidden=false;
+ audio.update(null);updatePicker();clearInput();menuIndex=0;fitTitle();
+}
+function results(){
+ state='results';audio.update(null);clearInput();
+ const t=c.trail,score=p.time+p.penalty;
+ const pb=!c.free&&(!savedBest||score<savedBest.score);
+ let persisted=true;
+ if(pb){
+  savedBest={score,raw:p.time,gates:p.passed};persisted=save('pb-'+t.id,savedBest);
+  if(persisted)save('ghost-'+t.id,p.record);
+ }
+ const medal=score<=t.target?'Gold':score<=t.target*1.14?'Silver':score<=t.target*1.34?'Bronze':'Finished';
+ const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps],['Air time',p.airtime.toFixed(1)+' s']]:
+ [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
+ const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
+ panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+'</div><h2 id="heading">Run complete</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+'<div class="stack">'+button('retry','Ski again','retry',true)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+}
+function back(){
+ if(page==='loading')return;
+ if(page==='credits'){pickerScreen();return}
+ if(page==='pause'){resume();return}
+ if(page==='results'||page==='error'){main();return}
+ if(state==='paused'){pick(trails.indexOf(c.trail));free=c.free;updatePicker();pauseScreen();return}
+ if(state==='results'){main();return}
+ dismiss();
+}
+function notice(text,duration=1,color=''){
+ flash=duration;$('notice').textContent=text;$('notice').style.opacity=1;$('notice').style.color=color;
+}
+function action(a,el){
+ if(page==='loading')return;
+ audio.open();
+ if(!['start','retry','audio'].includes(a))audio.play('menu');
+ switch(a){
+  case 'next':pick(selected+1);break;
+  case 'prev':pick(selected-1);break;
+  case 'help':helpScreen();break;
+  case 'map':pickerScreen();break;
+  case 'mapView':show3D=!show3D;refreshMap();break;
+  case 'credits':panel('credits',close+'<h2 id="heading">The terrain</h2><p>The slopes use a 2 m elevation grid. Distant ridges use a coarser 32 m grid. Heights are approximate, with smoothing on the pistes and turns. Jumps, gates, rocks, trees and buildings are stylized.</p><p>Routes, lifts and valley features © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> under the ODbL. Blåbärsbacken uses connected blue segments identified from the resort map.</p><p>Porter, Claire, et al., 2023, <a target="_blank" rel="noopener" href="https://doi.org/10.7910/DVN/3VDC4W">ArcticDEM, Version 4.1</a>, Harvard Dataverse, V1. Accessed 14 December 2026. Height correction from Lantmäteriet SWEN17_RH2000.</p><p>DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.</p><p>Land cover adapted from <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022), WorldCover 2021 v200</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p><div class="stack after">'+button('back','Trail map','map',true)+'</div>');break;
+  case 'choose':modeIndex=+el.dataset.index;pick(modeIndex);refreshMap();break;
+  case 'free':case 'trial':free=a==='free';updatePicker();refreshMap();break;
+  case 'camera':settings.view=(settings.view+1)%3;saveSettings();view.resetCamera();notice(views[settings.view]);break;
+  case 'settings':settingsScreen();break;
+  case 'option':{
+   const key=el.dataset.key;settings[key]=key==='view'?(settings.view+1)%3:key==='climate'?(settings.climate+1)%weather.length:!settings[key];
+   saveSettings();
+   if(key==='performance'&&view)view.quality(settings.performance);
+   if(key==='view'&&view)view.resetCamera();
+   if(key==='climate'&&view)view.weather(settings.climate);
+   settingsScreen();focusButton(dialog.querySelector('[data-key="'+key+'"]'));break;
+  }
+  case 'audio':settings.sound=!settings.sound;saveSettings();audio.play('menu');if(page==='settings')settingsScreen();break;
+  case 'expand':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())?.catch(()=>{});break;
+  case 'start':case 'retry':start();break;
+  case 'menu':main();break;
+  case 'pause':pause();break;
+  case 'resume':resume();break;
+  case 'back':back();break;
+ }
+}
+function start(){
+ state='loading';clearInput();audio.play('start');
+ const t=trails[selected];
+ panel('loading','<div class="label">'+badge(t)+(t.legs?"Full descent":t.base)+'</div><h2 id="heading">'+t.name+'</h2><p>Preparing the slope…</p>');
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  try{
+   if(!view)view=createView(world);
+   if(c?.trail!==t||c?.free!==free)c=course(t,free);
+   p=newRun(c);record=read('ghost-'+t.id,null);savedBest=read('pb-'+t.id,null);
+   goTime=2.55;acc=elapsed=flash=frames=frameSum=0;
+   view.load(c,settings.performance,settings.climate);
+   radarPath=makeRadarPath();
+   home.hidden=true;world.hidden=hud.hidden=false;
+   $('trailHud').innerHTML=badge(t)+t.name;
+   $('gates').dataset.value='';
+   $('notice').textContent='';$('count').textContent='3';$('hint').innerHTML='<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump';
+   drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
+   state='ready';previous=performance.now();audio.play('count');
+  }catch(error){
+    console.error(error);state='error';home.hidden=false;hud.hidden=world.hidden=true;
+    panel('error','<h2 id="heading">Unable to start</h2><p>The 3D game needs WebGL 2. Try opening the file in Chrome or Edge with graphics acceleration enabled.</p><div class="stack after">'+button('menu','Main menu','home',true)+'</div>');
+  }
+ }));
+}
+
+const mini=$('route').getContext('2d');
+let radarPath;
+function makeRadarPath(){
+ const L=c.length,a=c.xy(0,0),b=c.xy(0,L),angle=Math.atan2(b[0]-a[0],b[1]-a[1]);
+ const project=([e,n])=>[(e-a[0])*Math.cos(angle)-(n-a[1])*Math.sin(angle),(e-a[0])*Math.sin(angle)+(n-a[1])*Math.cos(angle)];
+ const line=Array.from({length:151},(_,i)=>project(c.xy(0,i*L/150)));
+ const max=Math.max(...line.map(p=>p[0])),min=Math.min(...line.map(p=>p[0]));
+ const length=project(b)[1],mid=(max+min)*.5,scale=Math.min(175/(max-min+35),960/length);
+ return (s,x=0)=>{
+   const [u,v]=project(c.xy(x,s));return [108+(u-mid)*scale,394-v*(366/length)];
+ };
+}
+function minimap(){
+ const L=c.trail.length;
+ const coords=radarPath;
+ function line(color,width){
+  mini.strokeStyle=color;mini.lineWidth=width;mini.lineCap='round';mini.beginPath();
+  for(let i=0;i<=150;i++)mini.lineTo(...coords(i*L/150));
+  mini.stroke();
+ }
+ function dot(x,y,r,color){mini.fillStyle=color;mini.beginPath();mini.arc(x,y,r,0,Math.PI*2);mini.fill()}
+ mini.clearRect(0,0,216,420);line('#b9deff49',30);line('#bfdaef',3);
+ if(!c.free)c.gates.forEach((g,i)=>dot(...coords(g.s,g.x),i===p.next?9:5,g.passed?(g.passed>0?'#62f2bb':'#fa7359'):i===p.next?'#ffbf36':'white'));
+ dot(...coords(L),9,'white');dot(...coords(p.s,p.x),15,'#0c2940');dot(...coords(p.s,p.x),11,'#ffb833');
+}
+function drawHud(){
+ $('time').textContent=c.free?'Free ski':format(p.time+p.penalty);
+ if($('gates').dataset.value!==String(c.free?'free':p.passed)){
+   $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
+   $('gates').dataset.value=String(c.free?'free':p.passed);
+ }
+ $('velocity').textContent=goTime>0?'0':showSpeed(p.speed);
+ $('altitude').textContent=distance(c.base(p.s))+' alt';
+ document.querySelector('.meter div').style.width=Math.min(100,p.speed*2.9)+'%';
+ $('barFill').style.width=clamp(p.s/c.trail.length*100,0,100)+'%';
+ $('remaining').textContent=distance(Math.max(0,c.trail.length-p.s));
+ if(p.time>7)$('hint').textContent='';
+ if(p.time>.67)$('count').textContent='';
+ minimap();
+}
+function onEvent(e){
+ audio.play(e,p.streak);
+ if(e==='gate')notice(p.streak>=3?p.streak+' in a row':'Gate cleared',.64,'#acffdf');
+ if(e==='miss')notice('Missed gate  +2 s',1.22,'#ffb094');
+ if(e==='powder')notice('Deep snow',.7);
+ if(e==='hit')notice('Back on track',1.05);
+ if(e==='land'&&p.spring>.7)notice('Landed',.6);
+ if(e==='finish')results();
+}
+function readInput(){
+ const held=(...codes)=>codes.some(k=>keys.has(k)||[...pointers.values()].includes(k));
+ input.steer=clamp(held('ArrowRight','KeyD')-held('ArrowLeft','KeyA')+pad.steer,-1,1);
+ input.brake=held('ArrowDown','KeyS')||!!(pad.buttons[6]||pad.buttons[13]);
+ input.tuck=held('ArrowUp','KeyW')||!!(pad.buttons[7]||pad.buttons[12]);
+}
+function keyAction(code,repeated=false){
+ if(code==='KeyM'){action('audio');return}
+ if(code==='KeyF'&&document.fullscreenEnabled){action('expand');return}
+ if(page){
+  if(code==='Escape'){back();return}
+  if(page==='pause'&&code==='KeyR'){start();return}
+  if(page==='pause'&&code==='KeyP'){resume();return}
+  if(code==='ArrowUp'||code==='ArrowDown'){
+    const list=Array.from(dialog.querySelectorAll('button:not(.close)'));
+    let k=list.indexOf(document.activeElement);
+    focusButton(list[(k+(code==='ArrowDown'?1:-1)+list.length)%list.length]);
+    document.activeElement?.scrollIntoView?.({block:'nearest'});
+  }else if(page==='map'&&(code==='ArrowLeft'||code==='ArrowRight')){
+    modeIndex=(modeIndex+trails.length+(code==='ArrowRight'?1:-1))%trails.length;pick(modeIndex);refreshMap();focusButton(dialog.querySelector('.tab.active'));
+  }else if((code==='Enter'||code==='Space')&&!repeated)document.activeElement?.click();
+  return;
+ }
+ if(state==='menu'){
+  if(code==='ArrowRight')action('next');
+  if(code==='ArrowLeft')action('prev');
+  if(code==='ArrowDown'||code==='ArrowUp'){
+    menuIndex=(menuIndex+3+(code==='ArrowDown'?1:-1))%3;focusButton($('menu').children[menuIndex]);
+  }
+  if((code==='Enter'||code==='Space')&&!repeated){
+   if(document.activeElement?.matches('button'))document.activeElement.click();else action('start');
+  }
+  return;
+ }
+ if(state==='ready'||state==='race'){
+   if(code==='Escape'||code==='KeyP'){pause();return}
+   if(code==='KeyR'){start();return}
+   if(code==='KeyC'){action('camera');return}
+   if(state==='ready'&&['Enter','ArrowUp','KeyW','Space'].includes(code)){goTime=0;return}
+   if(code==='Space'&&!repeated)input.jump=true;
+ }
+}
+function gamepad(){
+ const g=navigator.getGamepads?.()?.[0];
+ if(!g){pad.steer=0;pad.buttons=[];return}
+ const x=g.axes[0]||0,y=g.axes[1]||0;
+ pad.steer=Math.abs(x)>.15?Math.sign(x)*(Math.abs(x)-.15)/.85:0;
+ const b=g.buttons.map(v=>v.pressed);
+ if(b[14]||b[15])pad.steer=+b[15]-b[14];
+ if(b[9]&&!pad.buttons[9])keyAction('Escape');
+ if(b[0]&&!pad.buttons[0])keyAction(page||state==='menu'?'Enter':'Space');
+ if(b[1]&&!pad.buttons[1])keyAction('Escape');
+ if(b[3]&&!pad.buttons[3])keyAction('KeyC');
+ if(state==='menu'||page){
+  if((y>.58&&pad.y<=.58)||(b[13]&&!pad.buttons[13]))keyAction('ArrowDown');
+  if((y<-.58&&pad.y>=-.58)||(b[12]&&!pad.buttons[12]))keyAction('ArrowUp');
+  if((x>.58&&pad.x<=.58)||(b[15]&&!pad.buttons[15]))keyAction('ArrowRight');
+  if((x<-.58&&pad.x>=-.58)||(b[14]&&!pad.buttons[14]))keyAction('ArrowLeft');
+ }
+ pad.buttons=b;pad.x=x;pad.y=y;
+}
+function frame(now){
+ requestAnimationFrame(frame);
+ const delta=Math.max(0,(now-(previous||now))/1000);previous=now;
+ const dt=Math.min(.1,delta);
+ gamepad();
+ if(state==='menu'){if(!page&&motion)drift(dt);return}
+ if(state!=='race'&&state!=='ready')return;
+ elapsed+=dt;
+ if(state==='ready'){
+   goTime-=dt;
+   const val=String(Math.ceil(goTime/.85));
+   if(goTime<=0){state='race';$('count').textContent='Go!';audio.play('go')}
+   else if($('count').textContent!==val){$('count').textContent=val;audio.play('count')}
+ }else{
+   readInput();acc+=dt;
+   while(acc>=stepSize&&!p.done){
+    simulate(c,p,input);acc-=stepSize;input.jump=false;
+   }
+   for(const e of p.events)onEvent(e);p.events.length=0;
+   if(!p.done)audio.update(p);
+   if(p.time>1&&frames<60){
+    frameSum+=dt;frames++;
+    if(frames===60&&frameSum>2.3&&!settings.performance)view.quality(true);
+   }
+ }
+ flash-=dt;if(flash<=0)$('notice').style.opacity=0;
+ view.draw(p,dt,settings,record,elapsed);drawHud();
+}
+document.addEventListener('click',event=>{
+ const el=event.target.closest('[data-action]');
+ if(el){action(el.dataset.action,el);return}
+ if(event.target===overlay&&page!=='results')back();
+});
+window.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return;
+ const code=e.code;
+ if(code==='Tab'&&state!=='menu'&&!page){e.preventDefault();return}
+ if(['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','Enter','Space'].includes(code))e.preventDefault();
+ if(e.repeat)return;
+ keys.add(code);keyAction(code,e.repeat);
+});
+window.addEventListener('keyup',e=>keys.delete(e.code));
+for(const b of document.querySelectorAll('#touch button')){
+ b.addEventListener('pointerdown',e=>{
+   e.preventDefault();b.setPointerCapture(e.pointerId);pointers.set(e.pointerId,b.dataset.key);b.classList.add('active');keyAction(b.dataset.key);
+ });
+ b.addEventListener('lostpointercapture',e=>{pointers.delete(e.pointerId);b.classList.remove('active')});
+}
+window.addEventListener('blur',()=>{clearInput();pause()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+document.addEventListener('fullscreenchange',()=>{
+ $('expand').innerHTML=icon(document.fullscreenElement?'contract':'expand');
+ $('expand').title=document.fullscreenElement?'Exit full screen (F)':'Full screen (F)';
+ $('expand').setAttribute('aria-label',$('expand').title);
+});
+if(!document.fullscreenEnabled)$('expand').hidden=true;
+const snowCanvas=$('flakes'),flakes=snowCanvas.getContext('2d');
+const dust=Array.from({length:89},()=>[Math.random(),Math.random(),Math.random()]);
+function resize(){
+ snowCanvas.width=innerWidth;snowCanvas.height=innerHeight;
+ if(view){view.resize();if(state==='paused'||state==='results')view.draw(p,0,settings,record,elapsed)}
+ fitTitle();
+}
+function fitTitle(){
+ const title=document.querySelector('h1');
+ if(title.offsetWidth)title.style.transform='skew(-9deg) scaleX('+(.988*title.parentElement.offsetWidth/title.offsetWidth)+')';
+}
+function drift(dt){
+ clock+=dt;flakes.clearRect(0,0,innerWidth,innerHeight);
+ for(const a of dust){
+   a[0]=(a[0]+dt*(.014+a[2]*.019))%1;a[1]=(a[1]+dt*(.012+a[2]*.038))%1;
+   const x=a[0]*innerWidth+Math.sin(clock+a[1]*8)*7,y=a[1]*innerHeight;
+   flakes.fillStyle='rgba(255,255,255,'+(.14+a[2]*.53)+')';flakes.beginPath();
+   flakes.ellipse(x,y,.62+a[2]*1.18,.54+a[2]*.85,.7,0,Math.PI*2);flakes.fill();
+ }
+}
+window.addEventListener('resize',resize);
+saveSettings();updatePicker();resize();document.fonts.ready.then(fitTitle);
+requestAnimationFrame(frame);
