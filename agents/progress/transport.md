@@ -1,16 +1,16 @@
 # transport agent progress
 
-heartbeat: 2026-12-14T23:32:47Z
+heartbeat: 2026-12-14T23:37:18Z
 
 ## Done
-- Item 1, ride the six real lifts (first version pushed, polish continuing). After a Free ski run the results panel offers the lifts whose bottom station is at the end of the run, and the runs that start there. The ride follows the real line; at the top a panel offers the runs and lifts that start there. Chairs carry the rider in the air, T-bars and button lifts tow the rider on the snow (balance with left/right, steering out of the track drops the rider, who catches the next bar). Hold tuck to fast-forward (x16 time-lapse), Enter/Space/A to skip.
+- Item 1, ride the six real lifts. Covered by `tests/lifts.test.js` and a two-lift ride in `tests/browser.mjs`. After a Free ski run the results panel offers the lifts whose bottom station is at the end of the run, and the runs that start there. The ride follows the real line; at the top a panel offers the runs and lifts that start there. Chairs carry the rider in the air, T-bars and button lifts tow the rider on the snow (balance with left/right, steering out of the track drops the rider, who catches the next bar). Hold tuck to fast-forward (x16 time-lapse), Enter/Space/A to skip.
 - Owner's update: the 3D terrain map (`src/overview.js`) now covers the whole detailed area, Nordalsfjäll included. The bounds are read from the data (`detailedArea()`), not hard-coded.
 
 ## In progress
-- Item 1 polish: browser test for a lift ride, drag-lift camera check.
+- Item 2, other riders on the slopes (new file `src/riders.js`).
 
 ## Next
-- Item 2 other riders, item 3 racing, item 4 snowmobile, item 5 sled, item 6 equipment menu, item 7 controls.
+- Item 3 racing, item 4 snowmobile, item 5 sled, item 6 equipment menu, item 7 controls.
 
 ## Decisions
 - A lift is only offered where a run really ends at its bottom station (within 260 m and not uphill), and runs are only offered at a lift top when they start within 170 m and not uphill. Lifts whose top has no playable run yet (Solliften, Vinkelliften) are still reachable through a neighbouring lift; they open up fully when the mountain agent adds Ripan, Fjällräven and Lämmeln.
