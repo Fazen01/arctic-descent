@@ -4,6 +4,7 @@ import {makeRider} from './rider.js';
 import {buildMountain,createSky} from './mountain.js';
 import {angleDiff} from './earth.js';
 import {makeRange} from './range.js';
+import {createTracks} from './tracks.js';
 
 function effects(scene){
  const n=352,rand=seeded(109);
@@ -27,37 +28,33 @@ function effects(scene){
    }`
  });
  const snow=new T.Points(g,mat);snow.frustumCulled=false;scene.add(snow);
- const triangles=new Float32Array(18*2*150),trailGeo=new T.BufferGeometry();
- trailGeo.setAttribute('position',new T.BufferAttribute(triangles,3));
- const trail=new T.Mesh(trailGeo,new T.MeshBasicMaterial({color:0x6494b6,transparent:true,opacity:.43,depthWrite:false,side:T.DoubleSide}));
- trail.frustumCulled=false;scene.add(trail);
- let index=0,prev=null,ss=-20,emit=0;
+ const tracks=createTracks(scene),skis=[tracks.emitter(),tracks.emitter()],board=tracks.emitter();
+ let emit=0;
  function reset(){
-   triangles.fill(0);prev=null;ss=-20;emit=0;trailGeo.attributes.position.needsUpdate=true;
+   tracks.reset();emit=0;
    puffs.forEach(p=>p.age=0);snow.visible=false;
  }
  function tick(c,p,dt,resolution,climate){
    mat.uniforms.resolution.value=resolution*.5;
    mat.uniforms.tint.value.setRGB(...[[1,1,1],[1,.965,.94],[.95,.98,1],[.53,.71,1]][climate]);
    const {x,y,s,yaw,speed,air,brake,lean}=p;
-   if(air>.03)prev=null;
-   else if(s-ss>.19){
-     const marks=[];
-     for(let i=0;i<2;i++){
-      const side=i*2-1;
-      for(const edge of [-1,1]){
-       const u=(.176+brake*.2)*side+edge*(.037+brake*.12+Math.abs(lean)*.014);
-       const xx=x-.57*Math.sin(yaw)+u*Math.cos(yaw),z=s-.57*Math.cos(yaw)-u*Math.sin(yaw);
-       const [wx,wn]=c.xy(xx,z);
-       marks.push([wx,c.height(xx,z)+.047,-wn]);
-      }
-      const k=i*2;
-      if(prev){
-        const off=(index*2+i)*18;
-        [prev[k],marks[k],marks[k+1],prev[k],marks[k+1],prev[k+1]].forEach((a,j)=>triangles.set(a,off+j*3));
-      }
-     }
-     ss=s;prev=marks;index=(index+1)%150;trailGeo.attributes.position.needsUpdate=true;
+   // 0 on the groomed piste, 1 in the deep snow beside it.
+   const deep=clamp((Math.abs(x-c.center(s))-c.span(s)+1)/3,0,1);
+   if(air>.03){skis.forEach(e=>e.lift());board.lift()}
+   else{
+     const edge=(u,back)=>{
+      const xx=x-back*Math.sin(yaw)+u*Math.cos(yaw),z=s-back*Math.cos(yaw)-u*Math.sin(yaw);
+      const [wx,wn]=c.xy(xx,z);
+      return [wx,c.height(xx,z),-wn];
+     };
+     if(p.board){
+      // A board cuts one line on its edge and smears wide when it skids.
+      const half=mix(.05+brake*.3+Math.abs(lean)*.03,.17+brake*.2,deep),u=lean*.1;
+      board.mark(edge(u-half,.2),edge(u+half,.2),deep);
+     }else skis.forEach((e,i)=>{
+      const u=(.176+brake*.2)*(i*2-1),half=mix(.04+brake*.12+Math.abs(lean)*.016,.13+brake*.1,deep);
+      e.mark(edge(u-half,.57),edge(u+half,.57),deep);
+     });
    }
    snow.visible=true;
    const cut=Math.min(1,Math.abs(lean)*.8+brake+p.spring+p.off*.5);
@@ -87,7 +84,7 @@ function effects(scene){
    }
    emit=Math.min(emit,1);g.attributes.position.needsUpdate=true;g.attributes.spray.needsUpdate=true;
  }
- return {tick,reset};
+ return {tick,reset,tracks};
 }
 
 function disposeTree(group){
@@ -121,6 +118,11 @@ function storm(scene){
  return (t,pixel,visible)=>{flakes.visible=visible;mat.uniforms.time.value=t;mat.uniforms.pixel.value=pixel};
 }
 
+// Opening the game with #debug in the address exposes the live run to test scripts.
+const debug=location.hash==='#debug'?(window.arcticDebug={}):null;
+// Colour of the sunlit and the shaded side of a track in each kind of weather.
+const trackLight=[[0xffffff,0x4d76b3],[0xfff0dc,0x5468ad],[0xeef4ff,0x7f9cc4],[0x5a80c8,0x08122f]].map(pair=>pair.map(c=>new T.Color(c)));
+const towardSun=new T.Vector2();
 export function createView(root){
  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false});
  renderer.setClearColor(0xaccfe7);renderer.shadowMap.enabled=true;
@@ -169,6 +171,7 @@ export function createView(root){
  }
  function draw(p,dt,options,record,elapsed){
   const {s,x,y,air,speed}=p;
+  if(debug)Object.assign(debug,{p,c,camera,scene,renderer});
   tick(s,elapsed,eco);
   sky.material.uniforms.time.value=elapsed;
   flakes(elapsed,dpr,climate===2);
@@ -197,6 +200,8 @@ export function createView(root){
   camera.rotation.set(-pitch,-heading,roll,'YXZ');
   camera.fov=(helmet?76:57)+speed*.23+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20);
   camera.updateProjectionMatrix();
+  // Optional hook: lets a ride mode (lift, vehicle) place the camera itself.
+  api.onCamera?.(camera,p,dt);
   sky.position.copy(camera.position);
   contact.position.set(east,c.height(x,s)+.028,-north);
   contact.rotation.set(-Math.PI/2-grade,-p.yaw-angle,0,'YXZ');
@@ -204,8 +209,12 @@ export function createView(root){
   light.target.position.set(east+12*Math.sin(angle),y-3,-north-12*Math.cos(angle));
   const orientation=c.bearing(0);
   light.position.set(east-51*Math.cos(orientation)+36*Math.sin(orientation),y+(climate===1?23:49),-north-36*Math.cos(orientation)-51*Math.sin(orientation));
+  fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),
+    trackLight[climate][0],trackLight[climate][1],scene.fog.far);
   hills(renderer,camera,orientation,climate,eco);
   renderer.render(scene,camera);
  }
- return {draw,load,resize,quality,weather,resetCamera:()=>first=true};
+ // scene and camera let other modules (lift carrier, vehicles, other riders) add their own objects.
+ const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null};
+ return api;
 }

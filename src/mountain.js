@@ -1,7 +1,9 @@
 import * as T from 'three';
 import {elevation,liftLines,village} from './earth.js';
 import {landClass} from './range.js';
+import {cableLine} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
+import {snowMaterial} from './snow.js';
 import {mark} from './feel.js';
 // The course being built. Trees, pylons and loose rocks are reported to feel.js so the
 // riding simulation can reward close calls near them.
@@ -74,64 +76,6 @@ class Batch{
    return m;
  }
 }
-function snowMaterial(){
- const m=new T.MeshLambertMaterial({vertexColors:true,transparent:true});
- // Mipmapped, world-locked powder grain. Combine softly eroded drifts with
- // tiny streaks of compacted snow so close views stay legible in motion.
- const noise=seeded(610),bytes=new Uint8Array(256*256);
- for(let i=0;i<bytes.length;i++)bytes[i]=Math.round(noise()*255);
- const texture=new T.DataTexture(bytes,256,256,T.RedFormat);
- texture.wrapS=texture.wrapT=T.RepeatWrapping;
- texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
- texture.generateMipmaps=true;texture.needsUpdate=true;
- m.addEventListener('dispose',()=>texture.dispose());
- m.onBeforeCompile=shader=>{
-   shader.uniforms.powder={value:texture};
-   shader.vertexShader='varying vec4 piste; varying vec2 ramp; attribute vec2 jumpUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n piste = vec4(position.xz,uv);ramp=jumpUV;');
-   shader.fragmentShader='varying vec4 piste; varying vec2 ramp;uniform sampler2D powder;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-    float dist=length(vViewPosition);
-    float closeup=1.-smoothstep(3.,34.,dist);
-    float u=piste.z;
-    float s=-piste.y;
-    float rough=smoothstep(-1.,2.,piste.w);
-    // Fine groomer grooves and old sinuous pairs of cut ski tracks.
-    float groom=sin(u*51.5+sin(s*.35)*.8)*.018*closeup;
-    float trails=abs(abs(mod(u+sin(s*.062)*3.5+2.,7.)-3.5)-.16);
-    float trails2=abs(abs(mod(u+cos(s*.11)*2.5+4.,11.)-5.5)-.18);
-    float trails3=abs(abs(mod(u+cos(s*.172+1.6)*1.7+1.,5.9)-2.95)-.17);
-    float trails4=abs(abs(mod(u+sin(s*.132+.7)*4.+6.,10.5)-5.25)-.165);
-    vec2 uvSnow=piste.xy;
-    float grains=texture2D(powder,uvSnow*.167).r;
-    float gust=texture2D(powder,uvSnow*vec2(.036,.017)).r;
-    float drift=texture2D(powder,uvSnow*.0045).r;
-    float bank=texture2D(powder,uvSnow*.00049).r;
-    float textureMix=(grains-.5)*.156+(gust-.5)*.088+(drift-.5)*.068;
-    float cut=min(min(trails,trails2),min(trails3,trails4));
-    float etched=(1.-smoothstep(.022,.061+dist*.001,cut))*(1.-smoothstep(5.,40.,dist));
-    float ridge=(1.-smoothstep(.002,.047+dist*.001,abs(cut-.08)))*closeup;
-    float path=sin(u*2.7+sin(s*.19)*1.5)*.016;
-    diffuseColor.rgb*=1.+textureMix*(1.18+rough*1.5)+path+mix(groom-(.08+.18*grains)*etched+.09*ridge,0.,rough);
-    float shade=smoothstep(.43,.88,bank+.15*drift+.04*gust);
-    diffuseColor.rgb*=1.-vec3(.23,.14,.045)*shade*(1.+rough*.66);
-    float dye=(1.-smoothstep(.055,.185+dist*.0017,abs(piste.w+.7)))*(1.-smoothstep(55.,108.,dist));
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.49,.79),dye*.66);
-    diffuseColor.rgb*=mix(vec3(1.),vec3(.77,.85,.98),rough);
-    if(ramp.y>=-7.7 && ramp.y<=0.){
-      float fromEdge=abs(ramp.x);
-      float stripe=step(abs(fromEdge-2.36),.11);
-      float tip=mod(ramp.y+fromEdge*.56+.41,1.42);
-      float pointer=step(tip,.49)*step(fromEdge,1.64)*step(-6.75,ramp.y)*step(ramp.y,-2.);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.42,.012),max(stripe,pointer)*(.94+.05*grains));
-    }
-   `).replace('#include <fog_fragment>',`
-    float fade=smoothstep(fogFar*.52,fogFar*.94,length(vViewPosition));
-    gl_FragColor.a=1.-fade;
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,fade*.15);
-   `);
- };
- return m;
-}
-
 // Regular survey grid in local SWEREF coordinates. The near piste is
 // tessellated at one metre for the snow surface, with coarser rock faces beyond.
 function terrain(c,mat,group){
@@ -406,21 +350,11 @@ function liftCars(c,mat,group){
    const ends=q=>q&&Math.abs(q[0])<15&&(q[1]>c.length-40||q[1]<25);
    const start=ends(c.nearest(...l.at(0)))?34:0;
    const finish=ends(c.nearest(...l.at(L)))?L-34:L;
-   const n=Math.ceil((finish-start)/(tow?51:76)),step=(finish-start)/n,towers=[];
-   const radius=tow?6.7:11;
-   for(let i=0;i<=n;i++){
-     const [x,y]=l.at(start+i*step),[u,v]=l.at(start+i*step-2),[j,k]=l.at(start+i*step+2);
-     const angle=Math.atan2(j-u,k-v),z=elevation(x,y);
+   // One cable layout shared with the lift ride (src/lifts.js): low station terminals at both ends.
+   const {towers,n,step,position}=cableLine(l,tow,start,finish);
+   for(const {x,y,ground,h,angle} of towers){
      const q=c.nearest(x,y);
-     if(!q||abs(q[0])>c.span(q[1]))tower(b,x,y,z,z+radius,angle,tow);
-     towers.push({x,y,h:z+radius+.18,angle});
-   }
-   function position(d,s){
-     const idx=min(n-1,Math.floor(s/step)),f=s/step-idx;
-     const a=towers[idx],b=towers[idx+1],angle=mix(a.angle,b.angle,f);
-     const x=mix(a.x,b.x,f)+cos(angle)*d*2.1,y=mix(a.y,b.y,f)-sin(angle)*d*2.1;
-     const z=mix(a.h,b.h,f)-sin(f*PI)*.57;
-     return {x,y,z,angle};
+     if(!q||abs(q[0])>c.span(q[1]))tower(b,x,y,ground,h-.18,angle,tow);
    }
    for(const d of [-1,1]){
     let prev=null;

@@ -1,10 +1,12 @@
-import {trails,levels,course,newRun,simulate,stepSize,format,clamp,measureTrails,goldTime} from './ski.js';
+import {trails,levels,course,newRun,simulate,stepSize,format,clamp,mix,measureTrails,goldTime} from './ski.js';
 import {modeOf,slot} from './modes.js';
 import {loadTerrain,route,elevation} from './earth.js';
 import nativeGrid from '../assets/terrain.bin';
 import {createView} from './view.js';
 import {createOverview} from './overview.js';
 import {audioEngine} from './sound.js';
+import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
+import {createLiftView} from './liftview.js';
 
 loadTerrain(nativeGrid);
 measureTrails();
@@ -35,6 +37,8 @@ let state='menu',page='',lastFocus=null,menuIndex=0,modeIndex=selected;
 let c,p,view,record,previous,goTime=0,acc=0,clock=0,flash=0,elapsed=0,frames=0,frameSum=0;
 let savedBest=null;
 let overview,show3D=false;
+// Lift rides: the carrier model, the fast-forward rate and the state to return to after a pause.
+let liftView,rate=1,resumeTo='';
 const keys=new Set(),pointers=new Map();
 const input={steer:0,tuck:false,brake:false,jump:false};
 const pad={steer:0,buttons:[],x:0,y:0};
@@ -114,16 +118,17 @@ function settingsScreen(){
  '<div class="stack after">'+button('back','Done','check',true)+'</div>');
 }
 function pauseScreen(){
- panel('pause','<div class="label">'+badge(c.trail)+c.trail.name+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+button('retry','Restart run','retry')+button('settings','Settings','settings')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
+ panel('pause','<div class="label">'+(c.lift?icon('lift'):badge(c.trail))+c.trail.name+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+(c.lift?button('skipLift','Skip to the top','fast'):button('retry','Restart run','retry'))+button('settings','Settings','settings')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
 }
 function clearInput(){keys.clear();pointers.clear();input.jump=false;document.querySelectorAll('[data-key].active').forEach(el=>el.classList.remove('active'))}
 function pause(){
- if(!['race','ready'].includes(state))return;
+ if(!['race','ready','lift'].includes(state))return;
+ resumeTo=state==='lift'?'lift':'';
  state='paused';clearInput();audio.update(null);pauseScreen();
 }
 function resume(){
  if(state!=='paused')return;
- state=goTime>0?'ready':'race';dismiss();previous=performance.now();audio.open();
+ state=resumeTo||(goTime>0?'ready':'race');dismiss();previous=performance.now();audio.open();
 }
 function main(){
  state='menu';dismiss();hud.hidden=world.hidden=true;home.hidden=false;
@@ -141,16 +146,17 @@ function results(){
  const medal=score<=target?'Gold':score<=target*1.14?'Silver':score<=target*1.34?'Bronze':'Finished';
  const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Score',p.score]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
+ const next=c.free?hops(junction(trailEnd(t),trails)):'';
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
- panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+'</div><h2 id="heading">Run complete</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+'<div class="stack">'+button('retry','Ski again','retry',true)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+ panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+'</div><h2 id="heading">Run complete</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+button('retry','Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 function back(){
  if(page==='loading')return;
  if(page==='credits'){pickerScreen();return}
  if(page==='pause'){resume();return}
- if(page==='results'||page==='error'){main();return}
- if(state==='paused'){pick(trails.indexOf(c.trail));free=c.free;updatePicker();pauseScreen();return}
- if(state==='results'){main();return}
+ if(page==='results'||page==='error'||page==='junction'){main();return}
+ if(state==='paused'){if(!c.lift){pick(trails.indexOf(c.trail));free=c.free;updatePicker()}pauseScreen();return}
+ if(state==='results'||state==='junction'){main();return}
  dismiss();
 }
 function notice(text,duration=1,color=''){
@@ -182,14 +188,17 @@ function action(a,el){
   case 'audio':settings.sound=!settings.sound;saveSettings();audio.play('menu');if(page==='settings')settingsScreen();break;
   case 'expand':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())?.catch(()=>{});break;
   case 'start':case 'retry':start();break;
+  case 'lift':boardLift(lifts[+el.dataset.index]);break;
+  case 'goto':pick(+el.dataset.index);free=true;updatePicker();start(true);break;
+  case 'skipLift':if(state==='paused')resume();if(state==='lift')skipLift(p);break;
   case 'menu':main();break;
   case 'pause':pause();break;
   case 'resume':resume();break;
   case 'back':back();break;
  }
 }
-function start(){
- state='loading';clearInput();audio.play('start');
+function start(hop=false){
+ state='loading';clearInput();audio.play('start');liftView?.hide();touchLabels(false);
  const t=trails[selected];
  panel('loading','<div class="label">'+badge(t)+(t.legs?"Full descent":t.base)+'</div><h2 id="heading">'+t.name+'</h2><p>Preparing the slope…</p>');
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
@@ -197,13 +206,13 @@ function start(){
    if(!view)view=createView(world);
    if(c?.trail!==t||c?.free!==free)c=course(t,free);
    p=newRun(c,setup());record=read('ghost-'+slot(t.id,p),null);savedBest=read('pb-'+slot(t.id,p),null);
-   goTime=2.55;acc=elapsed=flash=frames=frameSum=0;
+   goTime=hop?.84:2.55;acc=elapsed=flash=frames=frameSum=0;
    view.load(c,settings.performance,settings.climate);
    radarPath=makeRadarPath();
    home.hidden=true;world.hidden=hud.hidden=false;
    $('trailHud').innerHTML=badge(t)+t.name;
    $('gates').dataset.value='';
-   $('notice').textContent='';$('count').textContent='3';$('hint').innerHTML='<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump';
+   $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML='<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump';
    drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
    state='ready';previous=performance.now();audio.play('count');
   }catch(error){
@@ -211,6 +220,59 @@ function start(){
     panel('error','<h2 id="heading">Unable to start</h2><p>The 3D game needs WebGL 2. Try opening the file in Chrome or Edge with graphics acceleration enabled.</p><div class="stack after">'+button('menu','Main menu','home',true)+'</div>');
   }
  }));
+}
+
+// Where a rider can go next from the end of a run or the top of a lift: lifts first, then runs.
+function hops(j){
+ const hop=(action,index,mark,label,detail,gold)=>'<button data-action="'+action+'" data-index="'+index+'" class="bar hop'+(gold?' gold':'')+'">'+mark+'<span>'+label+'<small>'+detail+'</small></span></button>';
+ return j.lifts.map(({lift},i)=>hop('lift',lifts.indexOf(lift),icon('lift'),lift.name,liftLabels[lift.kind]+' · up to '+distance(liftHeights(lift).top),!i)).join('')+
+  j.runs.map(({trail,index},i)=>hop('goto',index,badge(trail),trail.name,(trail.legs?'Full descent':levels[trail.grade])+' · '+length(trail.length),!i&&!j.lifts.length)).join('');
+}
+function touchLabels(lift){
+ const set=(key,text)=>{const b=document.querySelector('#touch [data-key="'+key+'"]');if(b)b.textContent=text};
+ set('ArrowUp',lift?'Fast':'Tuck');set('Space',lift?'Skip':'Jump');
+ const brake=document.querySelector('#touch [data-key="ArrowDown"]');if(brake)brake.style.visibility=lift?'hidden':'';
+}
+// Board a lift at its bottom station and ride the real line to the top.
+function boardLift(lift){
+ state='loading';clearInput();audio.play('start');
+ panel('loading','<div class="label">'+icon('lift')+liftLabels[lift.kind]+'</div><h2 id="heading">'+lift.name+'</h2><p>Heading for the bottom station…</p>');
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  try{
+   if(!view)view=createView(world);
+   if(!liftView){liftView=createLiftView(view.scene);view.onCamera=(camera,rider)=>liftView.aim(camera,rider,settings.view)}
+   c=liftCourse(lift,c?.trail.climate??0);p=newLiftRide(c,elapsed);record=savedBest=null;
+   goTime=acc=flash=0;rate=1;
+   view.load(c,settings.performance,settings.climate);
+   radarPath=makeRadarPath();
+   home.hidden=true;world.hidden=hud.hidden=false;
+   $('trailHud').innerHTML=icon('lift')+lift.name;
+   $('gates').dataset.value='';$('notice').textContent='';$('count').textContent='';
+   const drag=lift.kind!=='chair';
+   $('hint').innerHTML='<kbd>↑</kbd> Hold to fast-forward <kbd>Enter</kbd> Skip to the top <kbd>←</kbd><kbd>→</kbd> '+(drag?'Balance':'Look around');
+   touchLabels(true);
+   liftView.update(p,c);drawHud();view.draw(p,0,settings,null,elapsed);dismiss();
+   state='lift';previous=performance.now();
+   notice(drag?'Wait for the next '+(lift.kind==='platter'?'button':'T-bar'):'Wait for the next chair',1.6);
+  }catch(error){
+    console.error(error);state='error';home.hidden=false;hud.hidden=world.hidden=true;
+    panel('error','<h2 id="heading">Unable to start</h2><p>The 3D game needs WebGL 2. Try opening the file in Chrome or Edge with graphics acceleration enabled.</p><div class="stack after">'+button('menu','Main menu','home',true)+'</div>');
+  }
+ }));
+}
+function liftEvent(e){
+ const drag=p.lift.kind!=='chair';
+ if(e==='board'){audio.play('jump');notice(drag?'Hold on · keep your skis in the track':'Sit back and enjoy the view',1.5)}
+ if(e==='fall'){audio.play('hit');notice('Slipped off · catch the next one',1.7,'#ffb094')}
+ if(e==='hook'){audio.play('jump');notice('Back on the lift',1)}
+ if(e==='unload')notice('Top station',1);
+ if(e==='top')liftTop();
+}
+function liftTop(){
+ state='junction';audio.update(null);clearInput();audio.play('gate',2);
+ const lift=c.lift,next=hops(junction(lift.top,trails,lift));
+ panel('junction','<div class="label">'+icon('lift')+liftLabels[lift.kind]+' · '+distance(liftHeights(lift).top)+'</div><h2 id="heading">Top of '+lift.name+'</h2>'+
+  '<p>'+(next?'Choose a run or carry on up. You ski it in Free ski.':'No playable run starts here yet.')+'</p><div class="stack after">'+next+button('map','Trail map','map',!next)+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 
 const mini=$('route').getContext('2d');
@@ -226,7 +288,7 @@ function makeRadarPath(){
  };
 }
 function minimap(){
- const L=c.trail.length;
+ const L=c.lift?c.length:c.trail.length;
  const coords=radarPath;
  function line(color,width){
   mini.strokeStyle=color;mini.lineWidth=width;mini.lineCap='round';mini.beginPath();
@@ -239,6 +301,7 @@ function minimap(){
  dot(...coords(L),9,'white');dot(...coords(p.s,p.x),15,'#0c2940');dot(...coords(p.s,p.x),11,'#ffb833');
 }
 function drawHud(){
+ if(p.lift){liftHud();return}
  $('time').textContent=c.free?'Free ski':format(p.time+p.penalty);
  if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
@@ -251,6 +314,22 @@ function drawHud(){
  $('remaining').textContent=distance(Math.max(0,c.trail.length-p.s));
  if(p.time>7)$('hint').textContent='';
  if(p.time>.67)$('count').textContent='';
+ minimap();
+}
+function liftHud(){
+ const L=p.lift,left=Math.max(0,L.total-Math.max(0,L.u)),seconds=Math.ceil(left/liftMotion.speed);
+ $('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+ const fast=rate>1.5?'x'+Math.round(rate):'';
+ if($('gates').dataset.value!=='lift'+fast){
+   $('gates').innerHTML=fast?icon('fast')+'Fast-forward':icon('up')+'Top '+distance(liftHeights(c.lift).top);
+   $('gates').dataset.value='lift'+fast;
+ }
+ $('velocity').textContent=showSpeed(p.speed);
+ $('altitude').textContent=distance(p.y)+' alt';
+ document.querySelector('.meter div').style.width=Math.min(100,p.speed*2.9)+'%';
+ $('barFill').style.width=liftProgress(p)*100+'%';
+ $('remaining').textContent=distance(left);
+ if(p.time>9)$('hint').textContent='';
  minimap();
 }
 function onEvent(e){
@@ -276,7 +355,7 @@ function keyAction(code,repeated=false){
  if(code==='KeyF'&&document.fullscreenEnabled){action('expand');return}
  if(page){
   if(code==='Escape'){back();return}
-  if(page==='pause'&&code==='KeyR'){start();return}
+  if(page==='pause'&&code==='KeyR'&&!c.lift){start();return}
   if(page==='pause'&&code==='KeyP'){resume();return}
   if(code==='ArrowUp'||code==='ArrowDown'){
     const list=Array.from(dialog.querySelectorAll('button:not(.close)'));
@@ -298,6 +377,12 @@ function keyAction(code,repeated=false){
    if(document.activeElement?.matches('button'))document.activeElement.click();else action('start');
   }
   return;
+ }
+ if(state==='lift'){
+   if(code==='Escape'||code==='KeyP'){pause();return}
+   if(code==='KeyC'){action('camera');return}
+   if((code==='Enter'||code==='Space')&&!repeated){skipLift(p);notice('Skipping to the top',1)}
+   return;
  }
  if(state==='ready'||state==='race'){
    if(code==='Escape'||code==='KeyP'){pause();return}
@@ -332,6 +417,7 @@ function frame(now){
  const dt=Math.min(.1,delta);
  gamepad();
  if(state==='menu'){if(!page&&motion)drift(dt);return}
+ if(state==='lift'){liftFrame(dt);return}
  if(state!=='race'&&state!=='ready')return;
  elapsed+=dt;
  if(state==='ready'){
@@ -354,10 +440,24 @@ function frame(now){
  flash-=dt;if(flash<=0)$('notice').style.opacity=0;
  view.draw(p,dt,settings,record,elapsed);drawHud();
 }
+// A lift ride. Holding tuck runs the whole scene as a time-lapse, so the other chairs keep pace.
+function liftFrame(dt){
+ readInput();
+ rate=mix(rate,input.tuck?16:1,1-Math.exp(-dt*2.6));
+ if(!input.tuck&&rate<1.04)rate=1;
+ const step=dt*rate;
+ elapsed+=step;acc+=step;input.assist=rate>1.5;
+ while(acc>=stepSize&&!p.done){stepLift(c,p,input);acc-=stepSize}
+ const events=p.events.splice(0);
+ audio.update(p);
+ flash-=dt;if(flash<=0)$('notice').style.opacity=0;
+ liftView.update(p,c);view.draw(p,dt,settings,null,elapsed);drawHud();
+ for(const e of events)liftEvent(e);
+}
 document.addEventListener('click',event=>{
  const el=event.target.closest('[data-action]');
  if(el){action(el.dataset.action,el);return}
- if(event.target===overlay&&page!=='results')back();
+ if(event.target===overlay&&page!=='results'&&page!=='junction')back();
 });
 window.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.altKey||e.metaKey)return;
@@ -386,7 +486,7 @@ const snowCanvas=$('flakes'),flakes=snowCanvas.getContext('2d');
 const dust=Array.from({length:89},()=>[Math.random(),Math.random(),Math.random()]);
 function resize(){
  snowCanvas.width=innerWidth;snowCanvas.height=innerHeight;
- if(view){view.resize();if(state==='paused'||state==='results')view.draw(p,0,settings,record,elapsed)}
+ if(view){view.resize();if(['paused','results','junction'].includes(state))view.draw(p,0,settings,record,elapsed)}
  fitTitle();
 }
 function fitTitle(){
