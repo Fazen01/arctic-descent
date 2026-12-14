@@ -33,7 +33,7 @@ export function createLiftView(scene){
    mesh.position.lerpVectors(a,b,.5);mesh.scale.y=length;mesh.quaternion.setFromUnitVectors(up,dir.divideScalar(length));
  }
  function update(p,course){
-   const L=p.lift;
+   const L=p.onLift;
    if(!L){root.visible=false;settle=0;return}
    root.visible=true;
    const c=L.carrier,isChair=L.kind==='chair';
@@ -59,7 +59,7 @@ export function createLiftView(scene){
  // mode is the camera setting: 0 chase, 1 wide, 2 first person.
  const eye=new T.Vector3(),target=new T.Vector3(),probe=new T.Object3D();
  function aim(camera,p,mode){
-   const L=p.lift;
+   const L=p.onLift;
    if(!L)return;
    const a=L.bearing+L.look*(mode===2?1.25:.85),rise=Math.max(0,L.slope);
    if(mode===2){

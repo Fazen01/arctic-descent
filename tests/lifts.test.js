@@ -52,7 +52,7 @@ for(const [name] of reference){
    assert.equal(course.gates.length+course.bumps.length+course.obstacles.length,0);
  });
  test(name+' carries a rider from the bottom station to the top',()=>{
-   const {p,events,seconds}=ride(course,{assist:true}),geo=course.geo,L=p.lift;
+   const {p,events,seconds}=ride(course,{assist:true}),geo=course.geo,L=p.onLift;
    assert.deepEqual(events.filter(e=>e!=='fall'&&e!=='hook'),['board','unload','top']);
    assert.ok(p.done&&L.phase==='done');
    // Ride time matches the cable speed, plus the wait for a carrier.
@@ -68,15 +68,15 @@ for(const [name] of reference){
    let highest=0,furthest=0;
    for(let i=0;i<120*60;i++){
      stepLift(course,p,{});
-     highest=Math.max(highest,p.lift.clearance);
+     highest=Math.max(highest,p.onLift.clearance);
      const [e,n]=course.xy(p.x,p.s);
-     furthest=Math.max(furthest,Math.abs(p.y-p.lift.clearance-elevation(e,n)));
+     furthest=Math.max(furthest,Math.abs(p.y-p.onLift.clearance-elevation(e,n)));
      assert.ok(Number.isFinite(p.y)&&Number.isFinite(p.s)&&Number.isFinite(p.x));
    }
    assert.ok(furthest<.05,'height is measured from the real ground');
    if(lift.kind==='chair'){
      assert.ok(highest>4,'a chair lifts the rider clear of the snow');
-     assert.ok(p.lift.seated&&p.air>0);
+     assert.ok(p.onLift.seated&&p.air>0);
    }else{
      assert.equal(highest,0,'a drag lift keeps the skis on the snow');
      assert.equal(p.air,0);
@@ -89,15 +89,15 @@ test('steering out of the track drops a drag-lift rider, who catches the next ba
  const p=newLiftRide(course,0),events=[];
  let fellAt=0;
  for(let i=0;i<120*40;i++){
-   stepLift(course,p,{steer:p.lift.falls?0:1});
-   for(const e of p.events.splice(0)){events.push(e);if(e==='fall')fellAt=p.lift.r}
+   stepLift(course,p,{steer:p.onLift.falls?0:1});
+   for(const e of p.events.splice(0)){events.push(e);if(e==='fall')fellAt=p.onLift.r}
  }
  assert.deepEqual(events,['board','fall','hook']);
- assert.ok(p.lift.r>fellAt+20,'carried on up the line after the fall');
+ assert.ok(p.onLift.r>fellAt+20,'carried on up the line after the fall');
  // A chair cannot be fallen from.
  const chair=liftCourse(lifts.find(l=>l.name==='Övre stolliften')),q=newLiftRide(chair,0);
  for(let i=0;i<120*40;i++)stepLift(chair,q,{steer:1});
- assert.equal(q.lift.falls,0);assert.ok(q.lift.look>.9);
+ assert.equal(q.onLift.falls,0);assert.ok(q.onLift.look>.9);
 });
 test('skipping goes straight to the top station',()=>{
  const course=liftCourse(lifts[2]),p=newLiftRide(course,0);

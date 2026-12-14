@@ -261,7 +261,7 @@ function boardLift(lift){
  }));
 }
 function liftEvent(e){
- const drag=p.lift.kind!=='chair';
+ const drag=p.onLift.kind!=='chair';
  if(e==='board'){audio.play('jump');notice(drag?'Hold on · keep your skis in the track':'Sit back and enjoy the view',1.5)}
  if(e==='fall'){audio.play('hit');notice('Slipped off · catch the next one',1.7,'#ffb094')}
  if(e==='hook'){audio.play('jump');notice('Back on the lift',1)}
@@ -301,7 +301,7 @@ function minimap(){
  dot(...coords(L),9,'white');dot(...coords(p.s,p.x),15,'#0c2940');dot(...coords(p.s,p.x),11,'#ffb833');
 }
 function drawHud(){
- if(p.lift){liftHud();return}
+ if(p.onLift){liftHud();return}
  $('time').textContent=c.free?'Free ski':format(p.time+p.penalty);
  if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
@@ -317,7 +317,7 @@ function drawHud(){
  minimap();
 }
 function liftHud(){
- const L=p.lift,left=Math.max(0,L.total-Math.max(0,L.u)),seconds=Math.ceil(left/liftMotion.speed);
+ const L=p.onLift,left=Math.max(0,L.total-Math.max(0,L.u)),seconds=Math.ceil(left/liftMotion.speed);
  $('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
  const fast=rate>1.5?'x'+Math.round(rate):'';
  if($('gates').dataset.value!=='lift'+fast){
