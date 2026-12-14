@@ -7,6 +7,8 @@ import {createOverview} from './overview.js';
 import {audioEngine} from './sound.js';
 import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
 import {createLiftView} from './liftview.js';
+import {createTraffic} from './riders.js';
+import {createRidersView} from './ridersview.js';
 
 loadTerrain(nativeGrid);
 measureTrails();
@@ -39,6 +41,8 @@ let savedBest=null;
 let overview,show3D=false;
 // Lift rides: the carrier model, the fast-forward rate and the state to return to after a pause.
 let liftView,rate=1,resumeTo='';
+// Other riders on the piste (riders.js) and their models.
+let traffic=null,ridersView;
 const keys=new Set(),pointers=new Map();
 const input={steer:0,tuck:false,brake:false,jump:false};
 const pad={steer:0,buttons:[],x:0,y:0};
@@ -204,7 +208,11 @@ function start(hop=false){
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
   try{
    if(!view)view=createView(world);
+   ridersView??=createRidersView(view.scene);
    if(c?.trail!==t||c?.free!==free)c=course(t,free);
+   // Other skiers and snowboarders share the piste in every mode. A time trial has only a couple, near the edges.
+   traffic=c.traffic=createTraffic(c,{mode:settings.physics,trial:!free,count:settings.performance?(free?3:1):undefined});
+   c.movers=traffic.movers;
    p=newRun(c,setup());record=read('ghost-'+slot(t.id,p),null);savedBest=read('pb-'+slot(t.id,p),null);
    goTime=hop?.84:2.55;acc=elapsed=flash=frames=frameSum=0;
    view.load(c,settings.performance,settings.climate);
@@ -213,7 +221,7 @@ function start(hop=false){
    $('trailHud').innerHTML=badge(t)+t.name;
    $('gates').dataset.value='';
    $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML='<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump';
-   drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
+   drawRiders();drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
    state='ready';previous=performance.now();audio.play('count');
   }catch(error){
     console.error(error);state='error';home.hidden=false;hud.hidden=world.hidden=true;
@@ -242,6 +250,7 @@ function boardLift(lift){
    if(!view)view=createView(world);
    if(!liftView){liftView=createLiftView(view.scene);view.onCamera=(camera,rider)=>liftView.aim(camera,rider,settings.view)}
    c=liftCourse(lift,c?.trail.climate??0);p=newLiftRide(c,elapsed);record=savedBest=null;
+   traffic=null;ridersView?.hide();
    goTime=acc=flash=0;rate=1;
    view.load(c,settings.performance,settings.climate);
    radarPath=makeRadarPath();
@@ -338,6 +347,7 @@ function onEvent(e){
  if(e==='miss')notice('Missed gate  +2 s',1.22,'#ffb094');
  if(e==='powder')notice('Deep snow',.7);
  if(e==='hit')notice('Back on track',1.05);
+ if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}
  if(e==='land'&&p.spring>.7)notice('Landed',.6);
  if(e==='heavy')notice('Heavy landing',.9,'#ffb094');
  if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
@@ -429,6 +439,7 @@ function frame(now){
    readInput();acc+=dt;
    while(acc>=stepSize&&!p.done){
     simulate(c,p,input);acc-=stepSize;input.jump=false;
+    if(traffic){const [east,north]=c.xy(p.x,p.s);traffic.step({east,north,y:p.y,speed:p.speed,state:p})}
    }
    for(const e of p.events)onEvent(e);p.events.length=0;
    if(!p.done)audio.update(p);
@@ -438,7 +449,12 @@ function frame(now){
    }
  }
  flash-=dt;if(flash<=0)$('notice').style.opacity=0;
- view.draw(p,dt,settings,record,elapsed);drawHud();
+ drawRiders();view.draw(p,dt,settings,record,elapsed);drawHud();
+}
+function drawRiders(){
+ if(!ridersView)return;
+ if(!traffic||p.onLift){ridersView.hide();return}
+ ridersView.update(traffic,...c.xy(p.x,p.s),settings.performance?130:190);
 }
 // A lift ride. Holding tuck runs the whole scene as a time-lapse, so the other chairs keep pace.
 function liftFrame(dt){
