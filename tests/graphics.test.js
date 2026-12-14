@@ -59,3 +59,22 @@ test('tracks join into strokes, break on lift and wrap around the ring',()=>{
  assert.equal(tracks.count,0);
  assert.ok(position.array.every(v=>v===0));
 });
+
+test('camera answers speed, turns and rough snow within sane bounds',async()=>{
+ const {sensed,cameraKick}=await import('../src/speed.js');
+ // A run state without the feel values (a replay sample or lift ride) falls back to plain speed.
+ assert.deepEqual(sensed({speed:5}),{rush:0,gees:0,rumble:0,near:0,thrill:0});
+ assert.ok(sensed({speed:34}).rush>.95);
+ assert.equal(sensed({speed:34,rush:.2}).rush,.2);
+ const slow=cameraKick(sensed({speed:6,rush:.05}),1,false),fast=cameraKick(sensed({speed:34,rush:1.1}),1,false);
+ assert.ok(fast.fov>slow.fov+10&&fast.fov<24,'view widens with speed');
+ assert.ok(fast.pull>slow.pull);
+ for(let t=0;t<40;t+=.37){
+  const k=cameraKick({rush:1.3,gees:4,rumble:1,near:1,thrill:1},t,false);
+  assert.ok(Math.abs(k.x)<.06&&Math.abs(k.y)<.06,'shake stays within a few centimetres');
+  assert.ok(Math.abs(k.roll)<.09);
+ }
+ assert.ok(cameraKick({rush:1,gees:2,rumble:0,thrill:0},3,false).roll>0,'leans into a right turn');
+ const still=cameraKick({rush:1.3,gees:0,rumble:1,near:1,thrill:1},7,true);
+ assert.ok([still.x,still.y,still.pull,still.roll].every(v=>Math.abs(v)===0),'reduced motion removes the shake');
+});

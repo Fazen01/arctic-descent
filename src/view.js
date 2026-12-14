@@ -5,6 +5,7 @@ import {buildMountain,createSky} from './mountain.js';
 import {angleDiff} from './earth.js';
 import {makeRange} from './range.js';
 import {createTracks} from './tracks.js';
+import {createSpeed} from './speed.js';
 
 function effects(scene){
  const n=352,rand=seeded(109);
@@ -30,8 +31,11 @@ function effects(scene){
  const snow=new T.Points(g,mat);snow.frustumCulled=false;scene.add(snow);
  const tracks=createTracks(scene),skis=[tracks.emitter(),tracks.emitter()],board=tracks.emitter();
  let emit=0;
+ const bursts=[];
+ // A puff of loose snow thrown up at a point, for example where the rider brushed past a rock.
+ function burst(x,y,z,amount,vx=0,vz=0){bursts.push({x,y,z,n:amount,vx,vz})}
  function reset(){
-   tracks.reset();emit=0;
+   tracks.reset();emit=0;bursts.length=0;
    puffs.forEach(p=>p.age=0);snow.visible=false;
  }
  function tick(c,p,dt,resolution,climate){
@@ -63,7 +67,12 @@ function effects(scene){
    const [east,north]=c.xy(x,s),angle=c.bearing(s);
    for(let i=0;i<n;i++){
      const a=puffs[i];
-     if(a.age<=0&&emit>=1){
+     if(a.age<=0&&bursts.length){
+      const b=bursts[0];if(--b.n<=0)bursts.shift();
+      a.x=b.x+(rand()-.5)*.5;a.y=b.y+rand()*.7;a.z=b.z+(rand()-.5)*.5;a.life=a.age=.3+rand()*.45;
+      a.size=rand()<.5?.03+rand()*.05:.2+rand()*.3;
+      a.vx=b.vx+(rand()-.5)*4;a.vy=1+rand()*3.4;a.vz=b.vz+(rand()-.5)*4;
+     }else if(a.age<=0&&emit>=1){
       emit--;const d=rand()>.5?1:-1,dir=angle+yaw;
       a.x=east+d*.16*Math.cos(dir)-.4*Math.sin(dir);a.z=-north+.4*Math.cos(dir)+d*.16*Math.sin(dir);
       a.y=y+.09;a.life=a.age=.17+rand()*.27;
@@ -84,7 +93,7 @@ function effects(scene){
    }
    emit=Math.min(emit,1);g.attributes.position.needsUpdate=true;g.attributes.spray.needsUpdate=true;
  }
- return {tick,reset,tracks};
+ return {tick,reset,tracks,burst};
 }
 
 function disposeTree(group){
@@ -136,7 +145,7 @@ export function createView(root){
  light.shadow.mapSize.set(1536,1536);light.shadow.normalBias=.034;light.shadow.bias=-.00032;
  Object.assign(light.shadow.camera,{left:-26,right:26,bottom:-26,top:26,near:.1,far:154});
  light.shadow.camera.updateProjectionMatrix();scene.add(hemi,light,light.target);
- const athlete=makeRider(scene),ghost=makeRider(scene,true),fx=effects(scene);
+ const athlete=makeRider(scene),ghost=makeRider(scene,true),fx=effects(scene),rush=createSpeed(scene,root);
  const contact=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x466492,opacity:.2,transparent:true,depthWrite:false}));
  scene.add(contact);ghost.root.visible=false;
  let group,tick,c,eco=false,heading=0,pitch=0,bounce=0,roll=0,first=true,dpr=1,climate=0;
@@ -167,7 +176,7 @@ export function createView(root){
     sky.material.uniforms.offset.value=-.12;
     sky.rotation.y=-c.bearing(0);
    }
-   weather(condition);quality(low);fx.reset();first=true;
+   weather(condition);quality(low);fx.reset();rush.reset();first=true;
  }
  function draw(p,dt,options,record,elapsed){
   const {s,x,y,air,speed}=p;
@@ -192,13 +201,16 @@ export function createView(root){
   pitch=mix(pitch,grade+(helmet?.049:.14),damp(5.6));
   bounce=mix(bounce,air,damp(8));roll=mix(roll,p.lean*(helmet?.081:.042),damp(6));
   first=false;
-  const back=helmet?-.22:4.15*scale;
+  // Faster rides pull the camera in and low, widen the view and shake it on rough snow.
+  const kick=rush.kick(p,dt);
+  const back=helmet?-.22:4.15*scale*(1-.1*kick.pull);
   const camX=x-Math.sin(heading-angle)*back,camS=s-Math.cos(heading-angle)*back;
   const gnd=c.height(x,s)-c.lip(x,s)+c.lip(x,s)*.37;
-  const z=helmet?y+1.56-.28*p.tuck:Math.max(c.height(camX,camS)+1.18,gnd+bounce*.76+(2.18+Math.tan(grade)*back/scale)*scale);
+  const z=helmet?y+1.56-.28*p.tuck:Math.max(c.height(camX,camS)+1.18,gnd+bounce*.76+(2.18-.2*kick.pull+Math.tan(grade)*back/scale)*scale);
   camera.position.set(east-Math.sin(heading)*back,z,-north+Math.cos(heading)*back);
-  camera.rotation.set(-pitch,-heading,roll,'YXZ');
-  camera.fov=(helmet?76:57)+speed*.23+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20);
+  camera.rotation.set(-pitch,-heading,roll+kick.roll*(helmet?1.4:1),'YXZ');
+  camera.translateX(kick.x);camera.translateY(kick.y);
+  camera.fov=(helmet?76:57)+kick.fov+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20);
   camera.updateProjectionMatrix();
   // Optional hook: lets a ride mode (lift, vehicle) place the camera itself.
   api.onCamera?.(camera,p,dt);
@@ -211,6 +223,12 @@ export function createView(root){
   light.position.set(east-51*Math.cos(orientation)+36*Math.sin(orientation),y+(climate===1?23:49),-north-36*Math.cos(orientation)-51*Math.sin(orientation));
   fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),
     trackLight[climate][0],trackLight[climate][1],scene.fog.far);
+  const brushed=rush.update(p,camera,dt,renderer.domElement.height,climate,eco);
+  if(brushed){
+   // Snow flies where the rider just missed something.
+   const dir=angle+p.yaw,reach=brushed.side*(brushed.gap+.5);
+   fx.burst(east+Math.cos(dir)*reach,y+.3,-north+Math.sin(dir)*reach,26,Math.sin(dir)*speed*.3,-Math.cos(dir)*speed*.3);
+  }
   hills(renderer,camera,orientation,climate,eco);
   renderer.render(scene,camera);
  }
