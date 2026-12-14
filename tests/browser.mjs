@@ -5,7 +5,9 @@ import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {mkdirSync} from 'node:fs';
 
-const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-unsafe-swiftshader']});
+// CHROME_PATH names a Chrome binary to use instead of the installed one. CHROME_ARGS adds flags, separated by spaces.
+const chrome=process.env.CHROME_PATH, extra=(process.env.CHROME_ARGS||'').split(' ').filter(Boolean);
+const browser=await chromium.launch({...(chrome?{executablePath:chrome}:{channel:'chrome'}),headless:true,args:['--enable-unsafe-swiftshader',...extra]});
 const errors=[];
 mkdirSync('.check',{recursive:true});
 try{

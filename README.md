@@ -53,7 +53,7 @@ The starting points are at mapped runs near the upper lift terminals. The summit
 ## Sources and acknowledgements
 
 - Porter, Claire, et al. (2023). [ArcticDEM, Version 4.1](https://doi.org/10.7910/DVN/3VDC4W), Harvard Dataverse, V1. Accessed 14 December 2026. DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.
-- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The extracted and transformed route, lift, building and transport geometry in [assets/geometry.json](assets/geometry.json) is provided under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
+- Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The extracted and transformed route, lift, building and transport geometry in [assets/geometry.json](assets/geometry.json), and the piste, lift and snowmobile trail lines in [assets/pistes-osm.json](assets/pistes-osm.json), are provided under the [Open Database License 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 - Zanaga, D., et al. (2022). [ESA WorldCover 10 m 2021 v200](https://doi.org/10.5281/zenodo.7254221), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The game crops and resamples the classification raster to a local 9 m grid. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.
 - [Artwork and prompts](ART.md) covers the original illustrations and user-supplied piste map. [GeoPeaks](https://geopeaks.com/en/ski/riksgransen/#runs) served as a comparison for route lengths and drops. Its assets are not bundled. The standalone file embeds the Three.js and font licenses.
 
