@@ -1,4 +1,5 @@
-import {trails,levels,course,newRun,simulate,stepSize,format,clamp,mix,measureTrails} from './ski.js';
+import {trails,levels,course,newRun,simulate,stepSize,format,clamp,mix,measureTrails,goldTime} from './ski.js';
+import {modeOf,slot} from './modes.js';
 import {loadTerrain,route,elevation} from './earth.js';
 import nativeGrid from '../assets/terrain.bin';
 import {createView} from './view.js';
@@ -18,7 +19,15 @@ const row=(label,value)=>'<div class="row"><span>'+label+'</span>'+value+'</div>
 const close='<button class="round close" aria-label="Close" data-action="back">'+icon('close')+'</button>';
 const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('arctic-2:'+key))??fallback}catch{return fallback}};
 function save(key,value){try{localStorage.setItem('arctic-2:'+key,JSON.stringify(value));return true}catch{return false}}
-const settings={sound:true,music:true,ghost:true,metric:true,performance:false,view:0,climate:0,...read('options',{})};
+// The built jumps are gone, so times and ghosts set on the old courses no longer
+// compare. Clear them once; settings and the chosen trail are kept.
+if(!read('natural-terrain',0)){
+ try{for(const key of Object.keys(localStorage))if(/^arctic-2:(pb|ghost)-/.test(key))localStorage.removeItem(key)}catch{}
+ save('natural-terrain',1);
+}
+const settings={sound:true,music:true,ghost:true,metric:true,performance:false,view:0,climate:0,physics:'fun',...read('options',{})};
+// What the next run is ridden with. Records, ghosts and gold times are kept per setup.
+const setup=()=>({mode:settings.physics});
 const weather=['Trail default','Clear sky','Low sun','Snowfall','Aurora'];
 const views=['Chase','Wide','First person'];
 const audio=audioEngine(settings);
@@ -74,7 +83,7 @@ function pickerScreen(){
  refreshMap();
 }
 function refreshMap(){
- const t=trails[modeIndex],best=read('pb-'+t.id,null);
+ const t=trails[modeIndex],best=read('pb-'+slot(t.id,setup()),null),gold=format(goldTime(t,settings.physics))+' · '+modeOf(settings.physics).name;
  const path=t.path.split(' '),end=path.slice(-2).join(' ').replace('L',''),start=path.slice(0,2).join(' ').slice(1);
  const dot=pt=>'<circle cx="'+pt.split(' ')[0]+'" cy="'+pt.split(' ')[1]+'" r="13"/>';
  dialog.querySelector('.paths').innerHTML='<path d="'+t.path+'" stroke="#061d3a" stroke-width="14"/><path d="'+t.path+'" stroke="#ffbf36" stroke-width="7"/>'+dot(start)+dot(end)+trails.map((r,i)=>r.legs?'':'<path d="'+r.path+'" class="select" data-action="choose" data-index="'+i+'"/>').join('');
@@ -85,8 +94,8 @@ function refreshMap(){
  dialog.querySelector('[data-action="trial"]').setAttribute('aria-pressed',!free);
  dialog.querySelector('[data-action="free"]').setAttribute('aria-pressed',free);
  const via=t.legs?t.legs.map(i=>trails[i].name).join(' → '):'';
- $('modeHelp').textContent=via?via+' · '+levels[t.grade]+(free?' · Free ski':' · '+t.n+' gates · Gold in '+format(t.target)):
-   free?'Follow the piste at your own pace. No gates or timer.':t.n+' gates  ·  +2 s per miss  ·  Gold in '+format(t.target);
+ $('modeHelp').textContent=via?via+' · '+levels[t.grade]+(free?' · Free ski':' · '+t.n+' gates · Gold in '+gold):
+   free?'Follow the piste at your own pace. No gates or timer.':t.n+' gates  ·  +2 s per miss  ·  Gold in '+gold;
  $('mountain').hidden=!show3D;
  $('mapView').innerHTML=show3D?icon('map')+' Piste map':'<svg width="28" height="16" viewBox="0 0 86 48"><use href="#i-mark"/></svg> 3D terrain';
  if(show3D){
@@ -95,7 +104,7 @@ function refreshMap(){
  }
 }
 function helpScreen(){
- panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs 2 seconds. Follow the blue edges to the finish marked MÅL. Yellow arrows mark jumps.</p>'+
+ panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs 2 seconds. Follow the blue edges to the finish marked MÅL. Air comes only from the real shape of the mountain.</p>'+
  [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
  '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
 }
@@ -104,7 +113,8 @@ function settingsScreen(){
  panel('settings',close+'<h2 id="heading">Settings</h2>'+
  [['sound','Game sound'],['music','Music'],['ghost','Personal best ghost']].map(([k,label])=>row(label,toggle(k,settings[k]?'On':'Off',settings[k]))).join('')+
  row('Camera',toggle('view',views[settings.view]))+row('Conditions',toggle('climate',weather[settings.climate]))+row('Units',toggle('metric',settings.metric?'Metric':'Imperial'))+
- row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+
+ row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+row('Physics',toggle('physics',modeOf(settings.physics).name))+
+ '<p class="note">'+modeOf(settings.physics).note+'. Records are kept for each physics mode. A change applies from the next run.</p>'+
  '<div class="stack after">'+button('back','Done','check',true)+'</div>');
 }
 function pauseScreen(){
@@ -126,19 +136,19 @@ function main(){
 }
 function results(){
  state='results';audio.update(null);clearInput();
- const t=c.trail,score=p.time+p.penalty;
+ const t=c.trail,score=p.time+p.penalty,key=slot(t.id,p),target=goldTime(t,p.mode);
  const pb=!c.free&&(!savedBest||score<savedBest.score);
  let persisted=true;
  if(pb){
-  savedBest={score,raw:p.time,gates:p.passed};persisted=save('pb-'+t.id,savedBest);
-  if(persisted)save('ghost-'+t.id,p.record);
+  savedBest={score,raw:p.time,gates:p.passed};persisted=save('pb-'+key,savedBest);
+  if(persisted)save('ghost-'+key,p.record);
  }
- const medal=score<=t.target?'Gold':score<=t.target*1.14?'Silver':score<=t.target*1.34?'Bronze':'Finished';
- const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps],['Air time',p.airtime.toFixed(1)+' s']]:
+ const medal=score<=target?'Gold':score<=target*1.14?'Silver':score<=target*1.34?'Bronze':'Finished';
+ const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s']]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(trailEnd(t),trails)):'';
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
- panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+'</div><h2 id="heading">Run complete</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+button('retry','Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+ panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+'</div><h2 id="heading">Run complete</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+button('retry','Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 function back(){
  if(page==='loading')return;
@@ -162,13 +172,13 @@ function action(a,el){
   case 'help':helpScreen();break;
   case 'map':pickerScreen();break;
   case 'mapView':show3D=!show3D;refreshMap();break;
-  case 'credits':panel('credits',close+'<h2 id="heading">The terrain</h2><p>The slopes use a 2 m elevation grid. Distant ridges use a coarser 32 m grid. Heights are approximate, with smoothing on the pistes and turns. Jumps, gates, rocks, trees and buildings are stylized.</p><p>Routes, lifts and valley features © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> under the ODbL. Blåbärsbacken uses connected blue segments identified from the resort map.</p><p>Porter, Claire, et al., 2023, <a target="_blank" rel="noopener" href="https://doi.org/10.7910/DVN/3VDC4W">ArcticDEM, Version 4.1</a>, Harvard Dataverse, V1. Accessed 14 December 2026. Height correction from Lantmäteriet SWEN17_RH2000.</p><p>DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.</p><p>Land cover adapted from <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022), WorldCover 2021 v200</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p><div class="stack after">'+button('back','Trail map','map',true)+'</div>');break;
+  case 'credits':panel('credits',close+'<h2 id="heading">The terrain</h2><p>The slopes use a 2 m elevation grid. Distant ridges use a coarser 32 m grid. Heights are approximate, with smoothing on the pistes and turns. Gates, rocks, trees and buildings are stylized. There are no built jumps.</p><p>Routes, lifts and valley features © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> under the ODbL. Blåbärsbacken uses connected blue segments identified from the resort map.</p><p>Porter, Claire, et al., 2023, <a target="_blank" rel="noopener" href="https://doi.org/10.7910/DVN/3VDC4W">ArcticDEM, Version 4.1</a>, Harvard Dataverse, V1. Accessed 14 December 2026. Height correction from Lantmäteriet SWEN17_RH2000.</p><p>DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.</p><p>Land cover adapted from <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022), WorldCover 2021 v200</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p><div class="stack after">'+button('back','Trail map','map',true)+'</div>');break;
   case 'choose':modeIndex=+el.dataset.index;pick(modeIndex);refreshMap();break;
   case 'free':case 'trial':free=a==='free';updatePicker();refreshMap();break;
   case 'camera':settings.view=(settings.view+1)%3;saveSettings();view.resetCamera();notice(views[settings.view]);break;
   case 'settings':settingsScreen();break;
   case 'option':{
-   const key=el.dataset.key;settings[key]=key==='view'?(settings.view+1)%3:key==='climate'?(settings.climate+1)%weather.length:!settings[key];
+   const key=el.dataset.key;settings[key]=key==='view'?(settings.view+1)%3:key==='climate'?(settings.climate+1)%weather.length:key==='physics'?(settings.physics==='realistic'?'fun':'realistic'):!settings[key];
    saveSettings();
    if(key==='performance'&&view)view.quality(settings.performance);
    if(key==='view'&&view)view.resetCamera();
@@ -195,7 +205,7 @@ function start(hop=false){
   try{
    if(!view)view=createView(world);
    if(c?.trail!==t||c?.free!==free)c=course(t,free);
-   p=newRun(c);record=read('ghost-'+t.id,null);savedBest=read('pb-'+t.id,null);
+   p=newRun(c,setup());record=read('ghost-'+slot(t.id,p),null);savedBest=read('pb-'+slot(t.id,p),null);
    goTime=hop?.84:2.55;acc=elapsed=flash=frames=frameSum=0;
    view.load(c,settings.performance,settings.climate);
    radarPath=makeRadarPath();
@@ -329,6 +339,8 @@ function onEvent(e){
  if(e==='powder')notice('Deep snow',.7);
  if(e==='hit')notice('Back on track',1.05);
  if(e==='land'&&p.spring>.7)notice('Landed',.6);
+ if(e==='heavy')notice('Heavy landing',.9,'#ffb094');
+ if(e==='slam')notice('Wipeout',1.2,'#ffb094');
  if(e==='finish')results();
 }
 function readInput(){
