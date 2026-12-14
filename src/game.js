@@ -139,7 +139,7 @@ function results(){
   if(persisted)save('ghost-'+key,p.record);
  }
  const medal=score<=target?'Gold':score<=target*1.14?'Silver':score<=target*1.34?'Bronze':'Finished';
- const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s']]:
+ const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Score',p.score]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
  panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+'</div><h2 id="heading">Run complete</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+'<div class="stack">'+button('retry','Ski again','retry',true)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
@@ -261,6 +261,7 @@ function onEvent(e){
  if(e==='hit')notice('Back on track',1.05);
  if(e==='land'&&p.spring>.7)notice('Landed',.6);
  if(e==='heavy')notice('Heavy landing',.9,'#ffb094');
+ if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
  if(e==='slam')notice('Wipeout',1.2,'#ffb094');
  if(e==='finish')results();
 }

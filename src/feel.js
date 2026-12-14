@@ -5,7 +5,7 @@
 //  p.rumble  0..1    roughness under the skis: deep snow, skidding and landings
 //  p.near    0..1    how close the nearest thing ahead is right now, before it is passed
 //  p.thrill  0..1    jumps up on a close call and fades in about a second
-//  p.close   the last close call: {kind,gap,side,power,points,time}; side is -1 left, 1 right
+//  p.close   the last close call: {kind,gap,side,power,points,flow,time}; side is -1 left, 1 right
 //  p.flow    1..5    multiplier built by close calls in a row; p.score is the points so far
 // Every close call also pushes the event 'close'.
 import {angleDiff} from './earth.js';
@@ -44,7 +44,7 @@ function pass(c,p,m,item,east,north,ve,vn){
  if(gap<=0||gap>=m.margin||p.speed<8||p.crash||p.air>2)return;
  const power=(1-gap/m.margin)*clamp((p.speed-6)/16,.2,1.2);
  const points=round(100*power*p.flow/5)*5;
- p.close={kind:item.kind,gap,side:side>0?1:-1,power,points,time:p.time};
+ p.close={kind:item.kind,gap,side:side>0?1:-1,power,points,flow:p.flow,time:p.time};
  p.closeCalls++;p.score+=points;
  p.flow=min(5,p.flow+.5);p.flowTime=4;
  p.thrill=max(p.thrill,min(1,.45+power));
