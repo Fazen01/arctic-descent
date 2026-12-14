@@ -197,6 +197,8 @@ export function createView(root){
   camera.rotation.set(-pitch,-heading,roll,'YXZ');
   camera.fov=(helmet?76:57)+speed*.23+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20);
   camera.updateProjectionMatrix();
+  // Optional hook: lets a ride mode (lift, vehicle) place the camera itself.
+  api.onCamera?.(camera,p,dt);
   sky.position.copy(camera.position);
   contact.position.set(east,c.height(x,s)+.028,-north);
   contact.rotation.set(-Math.PI/2-grade,-p.yaw-angle,0,'YXZ');
@@ -207,5 +209,7 @@ export function createView(root){
   hills(renderer,camera,orientation,climate,eco);
   renderer.render(scene,camera);
  }
- return {draw,load,resize,quality,weather,resetCamera:()=>first=true};
+ // scene and camera let other modules (lift carrier, vehicles, other riders) add their own objects.
+ const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null};
+ return api;
 }
