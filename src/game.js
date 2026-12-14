@@ -44,8 +44,8 @@ let liftView,rate=1,resumeTo='';
 // Other riders on the piste (riders.js) and their models.
 let traffic=null,ridersView;
 const keys=new Set(),pointers=new Map();
-const input={steer:0,tuck:false,brake:false,jump:false};
-const pad={steer:0,buttons:[],x:0,y:0};
+const input={steer:0,tuck:false,brake:false,jump:false,hold:false,flip:0,side:0};
+const pad={steer:0,buttons:[],x:0,y:0,flip:0,side:0};
 const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
 const showSpeed=v=>Math.round(v*(settings.metric?3.6:2.23694));
 const unit=()=>settings.metric?'km/h':'mph';
@@ -109,7 +109,7 @@ function refreshMap(){
 }
 function helpScreen(){
  panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs 2 seconds. Follow the blue edges to the finish marked MÅL. Air comes only from the real shape of the mountain.</p>'+
- [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
+ [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Front flip / backflip, in the air','↑ ↓'],['Side flip, in the air','Q E'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
  '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
 }
 function settingsScreen(){
@@ -148,7 +148,7 @@ function results(){
   if(persisted)save('ghost-'+key,p.record);
  }
  const medal=score<=target?'Gold':score<=target*1.14?'Silver':score<=target*1.34?'Bronze':'Finished';
- const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Score',p.score]]:
+ const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Score',p.score]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(trailEnd(t),trails)):'';
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
@@ -311,7 +311,7 @@ function minimap(){
 }
 function drawHud(){
  if(p.onLift){liftHud();return}
- $('time').textContent=c.free?'Free ski':format(p.time+p.penalty);
+ $('time').textContent=c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
  if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
    $('gates').dataset.value=String(c.free?'free':p.passed);
@@ -348,8 +348,11 @@ function onEvent(e){
  if(e==='powder')notice('Deep snow',.7);
  if(e==='hit')notice('Back on track',1.05);
  if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}
- if(e==='land'&&p.spring>.7)notice('Landed',.6);
- if(e==='heavy')notice('Heavy landing',.9,'#ffb094');
+ const scored=p.trick&&p.time-p.trick.time<.2;   // a trick was just announced: keep its notice
+ if(e==='land'&&p.spring>.7&&!scored)notice('Landed',.6);
+ if(e==='heavy'&&!scored)notice('Heavy landing',.9,'#ffb094');
+ if(e==='sketchy'&&!scored)notice('Sketchy landing',.9,'#ffb094');
+ if(e==='trick')notice((p.trick.clean?'':'Sketchy ')+p.trick.name+'  +'+p.trick.points+(p.trick.flow>1?'  ×'+p.trick.flow:''),1.3,p.trick.clean?'#acffdf':'#ffe08a');
  if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
  if(e==='slam')notice('Wipeout',1.2,'#ffb094');
  if(e==='finish')results();
@@ -359,6 +362,11 @@ function readInput(){
  input.steer=clamp(held('ArrowRight','KeyD')-held('ArrowLeft','KeyA')+pad.steer,-1,1);
  input.brake=held('ArrowDown','KeyS')||!!(pad.buttons[6]||pad.buttons[13]);
  input.tuck=held('ArrowUp','KeyW')||!!(pad.buttons[7]||pad.buttons[12]);
+ // Flips, see tricks.js. In the air a fresh press of tuck or brake is a front flip or a backflip.
+ // Q and E, the shoulder buttons, or jump held with left or right, are side flips.
+ input.hold=held('Space')||!!pad.buttons[0];
+ input.side=clamp(held('KeyE')-held('KeyQ')+!!pad.buttons[5]-!!pad.buttons[4]+pad.side,-1,1);
+ input.flip=pad.flip;
 }
 function keyAction(code,repeated=false){
  if(code==='KeyM'){action('audio');return}
@@ -404,7 +412,9 @@ function keyAction(code,repeated=false){
 }
 function gamepad(){
  const g=navigator.getGamepads?.()?.[0];
- if(!g){pad.steer=0;pad.buttons=[];return}
+ if(!g){pad.steer=pad.flip=pad.side=0;pad.buttons=[];return}
+ const stick=v=>Math.abs(v||0)>.35?Math.sign(v):0;
+ pad.flip=stick(g.axes[3]);pad.side=stick(g.axes[2]);   // right stick: forward and back flip, left and right side flip
  const x=g.axes[0]||0,y=g.axes[1]||0;
  pad.steer=Math.abs(x)>.15?Math.sign(x)*(Math.abs(x)-.15)/.85:0;
  const b=g.buttons.map(v=>v.pressed);

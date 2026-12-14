@@ -1,0 +1,138 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {newRun,simulate,replayAt} from '../src/ski.js';
+import {slope} from './helpers.js';
+
+const turn=2*Math.PI;
+// Ride to speed, jump, and give the chosen input for a number of steps while in the air.
+function hop(mode,input,hold=9999,c=slope(s=>-.2*s,3000),lead={}){
+ const p=newRun(c,{mode}),seen=[];
+ for(let i=0;i<600;i++)simulate(c,p,lead);
+ p.events.length=0;
+ simulate(c,p,{...lead,jump:true});
+ let most={pitch:0,roll:0};
+ for(let k=0;p.air>0&&k<3000;k++){
+  simulate(c,p,k<hold?input:{});
+  if(Math.abs(p.pitch)>Math.abs(most.pitch))most.pitch=p.pitch;
+  if(Math.abs(p.roll)>Math.abs(most.roll))most.roll=p.roll;
+ }
+ seen.push(...p.events);p.events.length=0;
+ return Object.assign(p,{seen,most,c});
+}
+// A real drop: the ground falls away from a 10 % slope to a 70 % slope. About 1.6 s of air in Realistic.
+const edge=()=>slope(s=>s<300?-.1*s:-30-.7*(s-300),900);
+function drop(mode,input,hold){
+ const c=edge(),p=newRun(c,{mode}),seen=[];let start=null;
+ for(let i=0;i<9000&&!p.done;i++){
+  const air=p.air>0;if(air&&start===null)start=i;
+  simulate(c,p,air&&start!==null?(i-start<hold?input:{}):{tuck:true});
+  seen.push(...p.events);p.events.length=0;
+ }
+ return Object.assign(p,{seen});
+}
+
+test('Fun: a backflip, a front flip and side flips land from a simple jump',()=>{
+ for(const [input,name,key,dir] of [[{brake:true},'Backflip','pitch',1],[{tuck:true},'Front flip','pitch',-1],
+   [{side:1},'Side flip right','roll',1],[{side:-1},'Side flip left','roll',-1],
+   [{hold:true,steer:-1},'Side flip left','roll',-1],[{flip:1},'Backflip','pitch',1],[{flip:-1},'Front flip','pitch',-1]]){
+  const p=hop('fun',input);
+  assert.ok(p.seen.includes('trick')&&p.seen.includes('land')&&!p.seen.includes('slam'),name+': '+p.seen);
+  assert.equal(p.trick.name,name);
+  assert.ok(p.trick.clean&&p.trick.points>=500);
+  assert.equal(p.score,p.trick.points);assert.equal(p.tricks,1);
+  assert.ok(Math.abs(p.most[key]*dir-turn)<.3,'one full turn: '+p.most[key]);
+  assert.equal(p.crash,0);
+  // Back on the snow the rider is upright again.
+  for(let i=0;i<60;i++)simulate(p.c,p,{});
+  assert.ok(Math.abs(p.pitch)<.01&&Math.abs(p.roll)<.01);
+ }
+});
+test('Fun: a short tap is enough, and a flip and a side flip together score more',()=>{
+ const tap=hop('fun',{brake:true},20);
+ assert.equal(tap.trick.name,'Backflip');assert.ok(tap.trick.clean);
+ const both=hop('fun',{brake:true,side:1});
+ assert.equal(both.trick.name,'Backflip + side flip right');
+ assert.ok(both.trick.points>tap.trick.points*2);
+});
+test('keys held since before take-off do not start a flip',()=>{
+ for(const mode of ['fun','realistic']){
+  const tucked=hop(mode,{tuck:true},9999,undefined,{tuck:true});
+  assert.equal(tucked.most.pitch,0);assert.ok(!tucked.seen.includes('slam'),mode);
+  const braking=hop(mode,{brake:true},9999,undefined,{brake:true});
+  assert.equal(braking.most.pitch,0);
+  // Steering in the air without jump held stays steering.
+  const steer=hop(mode,{steer:1});
+  assert.equal(steer.most.roll,0);
+ }
+});
+test('Fun does not start a flip when there is too little air for it',()=>{
+ const c=slope(s=>-.2*s,3000),p=newRun(c,{mode:'fun'});
+ for(let i=0;i<600;i++)simulate(c,p,{});
+ simulate(c,p,{jump:true});
+ let k=0;for(;p.air>0&&k<2000;k++)simulate(c,p,k>90?{brake:true}:{});   // asks 0.75 s into a 1.2 s jump
+ assert.ok(Math.abs(p.pitch)<.3&&p.crash===0);
+ assert.ok(!p.events.includes('slam'));
+});
+test('Fun: a long air fits two flips and the multiplier grows with each landed trick',()=>{
+ const p=drop('fun',{brake:true},9999);
+ assert.ok(p.seen.includes('trick')&&!p.seen.includes('slam'));
+ assert.ok(/^(Double|Triple|Quad) backflip$/.test(p.trick.name)&&p.trick.flips>=2,p.trick.name);
+ assert.ok(p.trick.points>1300);
+ // The same trick again straight away is worth less than a different one.
+ const c=slope(s=>-.2*s,6000),q=newRun(c,{mode:'fun'}),got=[];
+ for(let i=0;i<600;i++)simulate(c,q,{});
+ for(const input of [{brake:true},{brake:true},{tuck:true}]){
+  simulate(c,q,{jump:true});
+  for(let k=0;q.air>0&&k<2000;k++)simulate(c,q,input);
+  got.push(q.trick.points/q.trick.flow);
+  for(let i=0;i<90;i++)simulate(c,q,{});
+ }
+ assert.ok(got[1]<got[0]*.7&&got[2]>got[1]*1.4,got.join());
+ assert.equal(q.trick.flow,2);assert.equal(q.flow,2.5);   // third landed trick in a row
+});
+test('Realistic: a jump on the flat has no room for a flip, so trying one is a wipeout',()=>{
+ const p=hop('realistic',{brake:true});
+ assert.ok(p.seen.includes('slam')&&!p.seen.includes('trick'));
+ assert.ok(p.trick.crashed&&p.trick.points===0&&p.score===0);
+ assert.ok(p.crash>0);
+ // Without asking for a flip the same jump is landed.
+ const plain=hop('realistic',{});
+ assert.ok(plain.seen.includes('land')&&!plain.seen.includes('slam'));
+});
+test('Realistic: off a real drop a backflip lands when it is held the right time',()=>{
+ const result={};
+ for(const hold of [60,135,200]){
+  const p=drop('realistic',{brake:true},hold);
+  result[hold]=p.seen.includes('slam')?'crash':p.trick?.clean?'clean':'sketchy';
+  if(hold===135){assert.equal(p.trick.name,'Backflip');assert.ok(p.trick.points>=500)}
+ }
+ assert.deepEqual(result,{60:'crash',135:'clean',200:'crash'});   // too little, right, too much
+ // The rotation has to be thrown at take-off. Asking half a second late does not bring it round.
+ const c=edge(),late=newRun(c,{mode:'realistic'});let start=null,seen=[];
+ for(let i=0;i<9000&&!late.done;i++){
+  const air=late.air>0;if(air&&start===null)start=i;
+  simulate(c,late,air?{brake:i-start>60}:{tuck:true});
+  seen.push(...late.events);late.events.length=0;
+ }
+ assert.ok(seen.includes('slam'));
+});
+test('a landing that is not quite upright is sketchy: fewer points and lost speed',()=>{
+ const p=drop('realistic',{brake:true},120);
+ assert.ok(p.seen.includes('sketchy')&&p.seen.includes('trick')&&!p.seen.includes('slam'));
+ assert.ok(!p.trick.clean&&p.trick.points>0);
+ assert.ok(p.trick.points<drop('realistic',{brake:true},135).trick.points);
+ assert.equal(p.flow,1);
+});
+test('big air without a flip is worth a little, and flips are saved in the replay',()=>{
+ const p=drop('fun',{},0);
+ assert.equal(p.trick.name,'Big air');assert.ok(p.trick.points>0&&p.trick.points<400);
+ // A time trial records the rotation for the ghost.
+ const c={...slope(s=>-.2*s,900),free:false},q=newRun(c,{mode:'fun'});
+ for(let i=0;i<600;i++)simulate(c,q,{});
+ simulate(c,q,{jump:true});
+ let half=0;
+ for(let k=0;q.air>0&&k<2000;k++){simulate(c,q,{brake:true});if(!half&&q.pitch>3)half=q.time}
+ const ghost=replayAt(q.record,half);
+ assert.ok(ghost.pitch>2&&ghost.pitch<4.5&&ghost.roll===0);
+ assert.equal(replayAt([[0,0,0,0,0,0,0],[100,0,0,0,0,0,0]],.05).pitch,0);   // older replays have no rotation
+});

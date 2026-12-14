@@ -2,7 +2,8 @@
 //   node tests/look.mjs [name] [key=value ...]
 // Options: trail=<index> free=0|1 climate=0..4 view=0..2 perf=0|1 wait=<ms,ms,...>
 //          keys=<codes held down, comma separated> w=<px> h=<px> steer=1 (weave left and right)
-//          set=<JS run before each screenshot with p (run state), c (course) and d (debug handle) in scope>
+//          set=<JS run before each screenshot with p (run state), c (course), d (debug handle) and
+//               put(s,x) (move the rider there) in scope>
 //          eval=<JS expression evaluated in the page at the end and printed>
 // Screenshots go to .check/<name>-<n>.jpg. Uses CHROME_PATH and CHROME_ARGS like tests/browser.mjs.
 import {chromium} from 'playwright-core';
@@ -46,7 +47,12 @@ try{
    }
   }else await page.waitForTimeout(w);
   total+=w;
-  if(opt.set){await page.evaluate(code=>{const d=window.arcticDebug;new Function('p','c','d',code)(d.p,d.c,d)},opt.set);await page.waitForTimeout(num('settle',400))}
+  if(opt.set){await page.evaluate(code=>{
+    const d=window.arcticDebug,{p,c}=d;
+    // put(s,x) moves the rider onto the snow at that place without a false take-off.
+    const put=(s,x=0)=>{p.s=s;p.x=x;p.y=p.ground=c.height(x,s);p.lift=p.air=0;p.vy=-13;p.yaw=0};
+    new Function('p','c','d','put',code)(p,c,d,put);
+   },opt.set);await page.waitForTimeout(num('settle',400))}
   if(opt.press)for(const k of opt.press.split(','))await page.keyboard.press(k);
   await page.screenshot({path:'.check/'+name+'-'+(n++)+'.jpg',quality:90});
  }
