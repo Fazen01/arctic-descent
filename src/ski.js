@@ -72,33 +72,22 @@ export function course(trail,free=false){
  const rnd=seeded(seed*7919),gates=[],bumps=[],rocks=[],huts=[];
  const center=()=>0;
  function span(s){return width+sin(s*.027)*1.45+cos(s*.011)*1.9+ease(L-65,L,s)*4}
- // Each jump has a smooth approach and a lip. Skiers can ride it or pop early.
- function lip(x,s){
-   let h=0;
-   for(const r of bumps){
-     let d=s-r.s;
-     if(d< -8||d>4||abs(x-r.x)>r.w)continue;
-     h+=r.h*ease(r.w,r.w*.58,abs(x-r.x))*(d<=0?((d+8)/8)**1.65:1-ease(0,4,d));
-   }
-   return h;
- }
+ // No built jumps: only the real terrain gives air. `bumps` stays empty and
+ // `lip` stays zero so code that still asks for them keeps working.
+ const lip=()=>0;
  function height(x,s,source){
    const ground=source??elevation(...xy(x,s));
    const edge=abs(x)-span(s);
    if(edge>18)return ground;
    const profile=base(s);
    const tilt=clamp(ground-profile,-abs(x)*.085,abs(x)*.085)*(.58-.5*ease(L-60,L,s));
-   const packed=profile+tilt+.055*sin(.15*s+x*.15)+lip(x,s);
+   const packed=profile+tilt+.055*sin(.15*s+x*.15);
    return mix(packed,ground,max(ease(-3,17,edge),ease(-20,-42,s),ease(L+15,L+57,s)));
  }
  const spacing=(L-100)/(n-1);
  for(let i=0;i<n;i++){
    const s=50+i*spacing,offset=i?((i%2?-1:1)*(.88+.12*sin(i*1.6))*(7.1+g*.64)):0;
    gates.push({s,x:center(s)+offset,w:[5.6,5.4,5.1,4.6][g],passed:0});
-   if(i%4===2&&i<n-1){
-     let at=s+spacing*.45;
-     bumps.push({s:at,x:center(at)+(g>1?1:-1)*cos(i)*2,w:4.7,h:1.55+g*.18});
-   }
  }
  for(let s=23;s<L+45;s+=4+rnd()*6){
    let sign=rnd()<.5?1:-1;
@@ -116,10 +105,10 @@ export function course(trail,free=false){
 export const stepSize=1/120;
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
 export function newRun(course,setup={}){
- const state={mode:modeOf(setup.mode).id,s:0,x:0,speed:6.5,y:course.height(0,0),air:0,vy:-13,ground:0,
+ const state={mode:modeOf(setup.mode).id,s:0,x:0,speed:6.5,y:course.height(0,0),air:0,lift:0,vy:-13,ground:0,
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
-  jumps:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
+  jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
  state.ground=state.y;
  for(const gate of course.gates)gate.passed=0;
  sample(state);
@@ -136,13 +125,12 @@ export function replayAt(record,t){
 }
 export function simulate(c,p,input,dt=stepSize){
  if(p.done)return;
- const {trail:t,center,height,span,lip}=c,m=modeOf(p.mode);
+ const {trail:t,center,height,span}=c,m=modeOf(p.mode);
  p.time+=dt;
  p.lock=max(0,p.lock-dt);
  p.crash=max(0,p.crash-dt);
  p.spring*=Math.exp(-dt*8);
- // Skis and legs soak up the first few centimetres, so the rider keeps control over small chatter.
- const grounded=p.air<=.05;
+ const grounded=p.air<=.001;
  const x=p.x,s=p.s,dx=x-center(s),w=span(s);
  const off=ease(w-1,w+7,abs(dx));
  if(off>.65&&!p.off)p.events.push('powder');
@@ -176,26 +164,26 @@ export function simulate(c,p,input,dt=stepSize){
  p.x+=p.speed*sin(p.yaw)*dt;
  p.x=clamp(p.x,center(p.s)-span(p.s)-11,center(p.s)+span(p.s)+11);
  // While the rider is on the snow, vy follows the vertical speed of the ground under them.
- const floor=height(p.x,p.s),drop=(floor-p.ground)/dt;
+ const floor=height(p.x,p.s),drop=(floor-p.ground)/dt,flying=p.air>0;
  p.ground=floor;
- const jump=c.bumps.find(r=>s<r.s&&p.s>=r.s&&abs(r.x-p.x)<r.w*.85);
- if(grounded&&!p.lock&&!p.crash&&(input.jump||jump)){
-   const power=input.jump?m.hop:2.5*m.gravity/11.8;
-   p.vy=power+(jump?min(5.5,.205*p.speed*lip(p.x,p.s))*m.gravity/11.8:0)-fall*p.speed*cos(p.yaw);
-   p.y=Math.max(p.y,floor+.055);p.air=.01;p.lock=.62;p.jumps++;p.launch=1;p.events.push('jump');
+ if(grounded&&!p.lock&&!p.crash&&input.jump){
+   p.vy=m.hop-fall*p.speed*cos(p.yaw);
+   p.lift=max(p.lift,m.reach+.055);p.lock=.62;p.jumps++;p.launch=1;p.events.push('jump');
  }
- if(p.air>0||p.vy-m.gravity*dt>drop){
+ if(p.lift>0||p.vy-m.gravity*dt>drop){
    // In flight, or the real ground is dropping away faster than gravity can follow.
-   p.vy-=m.gravity*dt;p.y+=p.vy*dt;
-   p.air=max(0,p.y-floor);
-   if(p.air>.05){p.airtime+=dt;p.flight+=dt}
-   if(p.air<=.001){
+   // lift is the height of the rider's weight above the snow. Legs reach down over the
+   // first part of it, so the skis only leave the snow (air) beyond that.
+   p.vy-=m.gravity*dt;
+   p.lift=max(0,p.lift+(p.vy-drop)*dt);
+   p.air=max(0,p.lift-m.reach);
+   if(p.air>0){p.airtime+=dt;p.flight+=dt}
+   else if(flying){
      // The harder the rider meets the snow, the more it costs. A landing slope that falls away is soft.
      const impact=max(0,drop-p.vy);
-     p.y=floor;p.air=0;p.vy=drop;
      p.spring=max(p.spring,min(1,impact/4.5));
      if(p.flight>.25){
-       if(!p.launch)p.jumps++;
+       if(!p.launch)p.airs++;   // air from the real terrain, not from a jump
        if(impact>m.slam){p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*.4);p.streak=0;p.events.push('slam')}
        else{
          if(impact>m.heavy){p.speed*=m.heavyKeep;p.lock=.5;p.events.push('heavy')}
@@ -204,7 +192,9 @@ export function simulate(c,p,input,dt=stepSize){
      }
      p.flight=p.launch=0;
    }
- }else{p.y=floor;p.vy=drop}
+   if(!p.lift)p.vy=drop;
+ }else p.vy=drop;
+ p.y=floor+p.air;
  if(!p.crash&&off>.01&&p.air<1.6){
    for(const obj of c.obstacles){
      if(abs(obj.s-p.s)>obj.r+1)continue;
@@ -212,7 +202,7 @@ export function simulate(c,p,input,dt=stepSize){
        p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*m.hitKeep);p.streak=0;
        p.turn=-Math.sign(dx)*.93;p.yaw=p.turn*.88;
        p.x=center(p.s)+Math.sign(dx)*min(abs(dx),w-1.6);
-       p.y=p.ground=height(p.x,p.s);p.air=0;p.vy=-13;p.events.push('hit');break;
+       p.y=p.ground=height(p.x,p.s);p.air=p.lift=0;p.vy=-13;p.events.push('hit');break;
      }
    }
  }

@@ -9,7 +9,7 @@ export const modes={
  fun:{
   id:'fun',name:'Fun',note:'Faster and forgiving, with bigger air',
   slope:[-.095,.56],speed:[1.9,37],
-  gravity:8.6,hop:5,airYaw:5,airControl:.5,steer:()=>8.6,
+  gravity:8.6,hop:5,reach:.22,airYaw:5,airControl:.5,steer:()=>8.6,
   grip:0,heavy:10,slam:Infinity,heavyKeep:.9,
   hitKeep:.29,hitTime:1.35,
   // The original arcade force: a steady pull, a strong slope term and heavy drag.
@@ -22,7 +22,7 @@ export const modes={
  realistic:{
   id:'realistic',name:'Realistic',note:'True speeds, grip and air resistance. Hard landings hurt',
   slope:[-.4,1.1],speed:[.8,50],
-  gravity:G,hop:3.2,airYaw:.35,airControl:.12,
+  gravity:G,hop:3.2,reach:.18,airYaw:.35,airControl:.12,
   // Edge changes take longer at speed, so a short tap makes a small correction.
   steer:v=>8.6/(1+v/14),
   // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².

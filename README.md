@@ -6,7 +6,7 @@ Open [index.html](index.html) directly in a WebGL 2 browser such as Chrome or Ed
 
 ## First run
 
-Choose **Start run** for the gentle descent to Katterjåkk. Make small early turns between matching flags. Tuck on straights, ease off on bends and steer toward the next gate as you clear the current one. A missed gate adds two seconds. Yellow arrows mark jumps, with automatic takeoff at the lip. The finish is marked **MÅL**.
+Choose **Start run** for the gentle descent to Katterjåkk. Make small early turns between matching flags. Tuck on straights, ease off on bends and steer toward the next gate as you clear the current one. A missed gate adds two seconds. There are no built jumps: air comes only from the real shape of the mountain. The finish is marked **MÅL**.
 
 In **Trail map**, choose **Katterjåkk** or **Riksgränsen** beside a mountain icon for an uninterrupted descent. Switch to **Free ski** for a relaxed run with other skiers and no race gates. Both modes follow the selected piste, with some freedom to ski the powder at its sides. The lifts are scenery. The 3D terrain button opens a rotatable model of the ski area. Drag to rotate, scroll or pinch to zoom, and double-click to reset the view.
 
@@ -48,7 +48,7 @@ The starting points are at mapped runs near the upper lift terminals. The summit
 - **Height reference.** Horizontal coordinates use local metre offsets from approximately 68.42° N, 18.13° E in SWEREF 99 TM (EPSG 3006). The conversion treats WGS84 and SWEREF 99 as approximately coincident. The [Lantmäteriet SWEN17_RH2000 geoid model](https://www.lantmateriet.se/sv/geodata/gps-geodesi-och-swepos/Transformationer/Geoidmodeller/) from [PROJ](https://cdn.proj.org/se_lantmateriet_SWEN17_RH2000.tif) converts ellipsoid heights to estimated RH 2000 elevations.
 - **Surrounding mountains.** The outer mesh draws on 32 m ArcticDEM tiles 30_61 and 30_62 out to roughly 25 km. The build reduces sampling density beyond 5.12 km. The renderer further simplifies distant terrain and adds snow shading and haze.
 - **Pistes and structures.** Selected OpenStreetMap ways give the routes, six lift lines, part of the E10 and rail alignment, and building locations. The racing surface smooths bends, the finish approach, small bumps and cross slopes. Physics uses the changing grade of the smoothed profile. The 3D map uses natural vertical proportions.
-- **Scenery.** ESA WorldCover guides tree and shrub patches, water and some exposed rock. The game models individual birches, rocks, snowdrifts, tracks, lift supports, cabins and spectators. Gates, artificial jumps, weather and light are game design choices. No local LiDAR survey, aerial photo texture, geological survey or custom photogrammetry is included. This is a stylized skiing game for eight routes. Use the resort's current maps and information for actual skiing.
+- **Scenery.** ESA WorldCover guides tree and shrub patches, water and some exposed rock. The game models individual birches, rocks, snowdrifts, tracks, lift supports, cabins and spectators. Gates, weather and light are game design choices. No local LiDAR survey, aerial photo texture, geological survey or custom photogrammetry is included. This is a stylized skiing game for eight routes. Use the resort's current maps and information for actual skiing.
 
 ## Sources and acknowledgements
 
