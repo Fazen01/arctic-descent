@@ -270,3 +270,11 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
  #dialog .mapControls .bar{margin-top:7px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#flakes{display:none}}
+/* Where-next buttons after a run and at the top of a lift */
+#dialog .hop{height:auto;min-height:var(--bh);padding-top:.34em;padding-bottom:.34em;justify-content:flex-start;white-space:normal;text-align:left;font-size:calc(var(--bh)*.38)}
+.hop>span{display:grid;gap:.16em}
+.hop small{font:.58em/1.1 Body;letter-spacing:.09em;opacity:.82}
+.hop .badge,.hop .summitBadge{font-size:.8em;transform:skew(10deg)}
+.hop .b3{transform:skew(10deg) rotate(45deg) scale(.8)}
+.junction p{margin-bottom:4px}
+.results .label+.stack{margin-top:0}

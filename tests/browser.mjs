@@ -20,7 +20,10 @@ try{
  const key=k=>page.keyboard.press(k);
  const visible=selector=>page.waitForSelector(selector,{state:'visible'});
  const pic=name=>page.screenshot({path:'.check/'+name+'.jpg',quality:94});
+ // A record from before the built jumps were removed must not survive the first load.
+ await page.addInitScript(()=>{if(!localStorage.getItem('arctic-2:natural-terrain')){localStorage.setItem('arctic-2:pb-14','{"score":1,"raw":1,"gates":13}');localStorage.setItem('arctic-2:ghost-14','[[0,0,0,0,0,0,0]]')}});
  await page.goto(pathToFileURL(resolve('index.html')).href);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-14')+'|'+localStorage.getItem('arctic-2:ghost-14')),'null|null');
  await page.evaluate(()=>document.fonts.ready);
  await click('help');await visible('#dialog.help');await key('Escape');
  await click('settings');await page.locator('[data-key="performance"]').click();
@@ -54,7 +57,7 @@ try{
  await page.waitForSelector('#dialog.results',{timeout:210000});
  await page.keyboard.up('w');await page.waitForTimeout(350);await pic('results');
  console.log(await page.locator('#dialog.results').innerText());
- const length=await page.evaluate(()=>JSON.parse(localStorage.getItem('arctic-2:ghost-14')).length);
+ const length=await page.evaluate(()=>JSON.parse(localStorage.getItem('arctic-2:ghost-14-fun')).length);
  assert.ok(length>350);
  await click('retry');await page.waitForSelector('#overlay',{state:'hidden'});await key('Space');
  await page.waitForTimeout(3500);await key('Escape');await click('menu');await visible('#home');

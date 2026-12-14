@@ -24,6 +24,18 @@ for(const [id,length,top,bottom] of reference){
     assert.ok(Number.isFinite(c.height(10,i)));
   }
  });
+ test(t.name+' has no built jumps',()=>{
+  assert.equal(c.bumps.length,0);
+  const r=route(t.ways);
+  for(let i=0;i<length;i+=2){
+    assert.equal(c.lip(0,i),0);
+    // On the centre line the surface is the smoothed real profile and nothing else.
+    assert.ok(Math.abs(c.height(0,i)-c.base(i))<.06,'surface at '+i+' m');
+  }
+  const p=newRun(c);
+  for(let i=0;i<20000&&!p.done;i++)simulate(c,p,{tuck:true});
+  assert.equal(p.jumps,0);
+ });
  test(t.name+' can be completed cleanly with discrete steering',()=>{
    const p=newRun(c);
    let steer=0;
@@ -60,6 +72,7 @@ for(const [id,length,top,bottom] of reference){
 }
 test('jump, landing, braking and hard steering recover without a reset',()=>{
  const c=course(trails[0]),p=newRun(c);
+ c.bumps?.splice(0);   // this test is about the rider's own jump, not a built one
  for(let i=0;i<1300;i++)simulate(c,p,{tuck:true});
  const fast=p.speed;
  simulate(c,p,{jump:true});assert.ok(p.air>0);

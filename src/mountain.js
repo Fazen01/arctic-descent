@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {elevation,liftLines,village} from './earth.js';
 import {landClass} from './range.js';
+import {cableLine} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
 import {snowMaterial} from './snow.js';
 import horizon from '../assets/horizon.png';
@@ -343,21 +344,11 @@ function liftCars(c,mat,group){
    const ends=q=>q&&Math.abs(q[0])<15&&(q[1]>c.length-40||q[1]<25);
    const start=ends(c.nearest(...l.at(0)))?34:0;
    const finish=ends(c.nearest(...l.at(L)))?L-34:L;
-   const n=Math.ceil((finish-start)/(tow?51:76)),step=(finish-start)/n,towers=[];
-   const radius=tow?6.7:11;
-   for(let i=0;i<=n;i++){
-     const [x,y]=l.at(start+i*step),[u,v]=l.at(start+i*step-2),[j,k]=l.at(start+i*step+2);
-     const angle=Math.atan2(j-u,k-v),z=elevation(x,y);
+   // One cable layout shared with the lift ride (src/lifts.js): low station terminals at both ends.
+   const {towers,n,step,position}=cableLine(l,tow,start,finish);
+   for(const {x,y,ground,h,angle} of towers){
      const q=c.nearest(x,y);
-     if(!q||abs(q[0])>c.span(q[1]))tower(b,x,y,z,z+radius,angle,tow);
-     towers.push({x,y,h:z+radius+.18,angle});
-   }
-   function position(d,s){
-     const idx=min(n-1,Math.floor(s/step)),f=s/step-idx;
-     const a=towers[idx],b=towers[idx+1],angle=mix(a.angle,b.angle,f);
-     const x=mix(a.x,b.x,f)+cos(angle)*d*2.1,y=mix(a.y,b.y,f)-sin(angle)*d*2.1;
-     const z=mix(a.h,b.h,f)-sin(f*PI)*.57;
-     return {x,y,z,angle};
+     if(!q||abs(q[0])>c.span(q[1]))tower(b,x,y,ground,h-.18,angle,tow);
    }
    for(const d of [-1,1]){
     let prev=null;

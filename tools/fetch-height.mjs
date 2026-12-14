@@ -18,9 +18,12 @@ write('.check/geoid.json',JSON.stringify({origin:[gx+(xg-6)*rx,gy+(yg-8)*ry],rx,
 const tif=await fromUrl(DEM,{allowFullFile:false,blockSize:262144});
 const tile=await tif.getImage();
 const [ox,oy]=tile.getOrigin(),[dx,dy]=tile.getResolution();
-const width=2400,X=Math.round((x-ox)/dx)-width/2,Y=Math.round((y-oy)/dy)-width/2;
-console.log('Tile',ox,oy,dx,dy,'requested window',X,Y,width);
+// 3400 px (6.8 km) centred on the origin reaches about 600 m past the Nordalsfjäll summit.
+// The window stays on the tile's own pixel grid and is shifted, never resampled, to stay inside the tile.
+const width=3400,inside=(v,size)=>Math.max(0,Math.min(size-width,v));
+const X=inside(Math.round((x-ox)/dx)-width/2,tile.getWidth()),Y=inside(Math.round((y-oy)/dy)-width/2,tile.getHeight());
+console.log('Tile',ox,oy,dx,dy,'size',tile.getWidth(),tile.getHeight(),'requested window',X,Y,width);
 const values=await tile.readRasters({window:[X,Y,X+width,Y+width],interleave:true});
 const data=Buffer.from(values.buffer,values.byteOffset,values.byteLength);
 write('.check/dem.raw',data);write('.check/dem.json',JSON.stringify({crs,x:ox+dx*(X+.5),y:oy+dy*(Y+.5),dx,dy,width}));
-console.log('Local DEM',data.length,values[1200*width+1200]);
+console.log('Local DEM',data.length,values[(width/2)*width+width/2]);

@@ -4,6 +4,16 @@ Each agent takes the items in its section in order. Read `agents/HOW-TO-WORK.md`
 
 `assets/pistes-osm.json` holds every real downhill piste, freeride line, lift and snowmobile trail in the area, in the game's local metres. The game uses the names and numbers printed on the resort map (`assets/pistes.png`), for example Skimastern (1), Kanan (2) and Smygarn (14), which differ slightly from the spellings in the map data.
 
+## Update from the owner, 15 December
+
+The detailed 2 m terrain now covers all of Nordalsfjäll. `elevation()` in `src/earth.js` is real from 2,300 m west and south of the origin to 1,700 m east and 1,300 m north. The summit is at east −1594, north −1588 and reads 1,048 m. Heights in the old area are unchanged. The built `index.html` grows to about 22 MB.
+
+Three places still hard-code the old, smaller area and need extending by the agent that owns the file:
+
+- `src/range.js` line 19 (`1550-abs(x)`, `1320-abs(y)`): the far mesh still draws Nordalsfjäll from the coarse 32 m data. Owner: `graphics`.
+- `src/overview.js` lines 8 and 33: the 3D terrain map still covers only east ±1500 and north −1440 to 1120. Owner: `transport`.
+- `src/mountain.js`: near terrain is built only within about 514 m of a course. Owner: `graphics`.
+
 ## mountain: Mountain modes
 
 Files: `src/earth.js`, the course definitions in `src/ski.js`, new files such as `src/offpiste.js` and `src/avalanche.js`, and tests.
