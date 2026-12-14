@@ -144,7 +144,7 @@ function results(){
   if(persisted)save('ghost-'+key,p.record);
  }
  const medal=score<=target?'Gold':score<=target*1.14?'Silver':score<=target*1.34?'Bronze':'Finished';
- const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s']]:
+ const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Score',p.score]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(trailEnd(t),trails)):'';
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
@@ -261,7 +261,7 @@ function boardLift(lift){
  }));
 }
 function liftEvent(e){
- const drag=p.lift.kind!=='chair';
+ const drag=p.onLift.kind!=='chair';
  if(e==='board'){audio.play('jump');notice(drag?'Hold on · keep your skis in the track':'Sit back and enjoy the view',1.5)}
  if(e==='fall'){audio.play('hit');notice('Slipped off · catch the next one',1.7,'#ffb094')}
  if(e==='hook'){audio.play('jump');notice('Back on the lift',1)}
@@ -301,7 +301,7 @@ function minimap(){
  dot(...coords(L),9,'white');dot(...coords(p.s,p.x),15,'#0c2940');dot(...coords(p.s,p.x),11,'#ffb833');
 }
 function drawHud(){
- if(p.lift){liftHud();return}
+ if(p.onLift){liftHud();return}
  $('time').textContent=c.free?'Free ski':format(p.time+p.penalty);
  if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
@@ -317,7 +317,7 @@ function drawHud(){
  minimap();
 }
 function liftHud(){
- const L=p.lift,left=Math.max(0,L.total-Math.max(0,L.u)),seconds=Math.ceil(left/liftMotion.speed);
+ const L=p.onLift,left=Math.max(0,L.total-Math.max(0,L.u)),seconds=Math.ceil(left/liftMotion.speed);
  $('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
  const fast=rate>1.5?'x'+Math.round(rate):'';
  if($('gates').dataset.value!=='lift'+fast){
@@ -340,6 +340,7 @@ function onEvent(e){
  if(e==='hit')notice('Back on track',1.05);
  if(e==='land'&&p.spring>.7)notice('Landed',.6);
  if(e==='heavy')notice('Heavy landing',.9,'#ffb094');
+ if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
  if(e==='slam')notice('Wipeout',1.2,'#ffb094');
  if(e==='finish')results();
 }

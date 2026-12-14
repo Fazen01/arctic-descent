@@ -4,6 +4,10 @@ import {landClass} from './range.js';
 import {cableLine} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
 import {snowMaterial} from './snow.js';
+import {mark} from './feel.js';
+// The course being built. Trees, pylons and loose rocks are reported to feel.js so the
+// riding simulation can reward close calls near them.
+let riding=null;
 import horizon from '../assets/horizon.png';
 
 const {PI,sin,cos,abs,min,max}=Math;
@@ -150,6 +154,7 @@ function boulder(b,c,x,s,r,rand){
 }
 function birch(b,c,x,s,h,rand){
  let y=c.height(x,s)-.14;
+ if(riding)mark(riding,'tree',...(c.xy?c.xy(x,s):[x,s]),.18);
  const bark=0x594452;
  b.line(bark,[x,y,s],[x+.08,y+h*.77,s],h*.024);
  for(let i=0;i<7;i++){
@@ -281,6 +286,7 @@ function gate(b,c,g,i){
  }
 }
 function tower(b,x,s,y,h,angle,tow){
+ if(riding)mark(riding,'pylon',x,s,tow?.22:.4);
  const offset=d=>[x+cos(angle)*d,s-sin(angle)*d];
  b.line(metal,[x,y-1,s],[x,h,s],tow?.143:.263);
  b.box(steel,x,h,s,4.9,.26,.4,0,-angle);
@@ -426,6 +432,7 @@ function sign(group,text,x,y,s,w,color,banner=false){
 }
 
 export function buildMountain(c,parent){
+ riding=c;
  const L=c.trail.length,mat=new T.MeshLambertMaterial({vertexColors:true}),snow=snowMaterial();
  const rand=seeded(223+c.trail.seed),side=c.trail.side,sections=[];
  mat.onBeforeCompile=shader=>{
@@ -455,7 +462,10 @@ export function buildMountain(c,parent){
        const rr=rand(),xx=x+d*(3+rand()*22),ss=s+rand()*18;
        const [wx,wy]=c.xy(xx,ss);
        const crag=landClass(wx,wy)===60||abs(elevation(wx,wy)-elevation(wx+3,wy-1))>1.3;
-       if(crag||rr<.31)boulder(b,c,xx,ss,crag?.52+rr*2.33:.21+rr*1.1,rand);
+       if(crag||rr<.31){
+        boulder(b,c,xx,ss,crag?.52+rr*2.33:.21+rr*1.1,rand);
+        mark(c,'rock',wx,wy,(crag?.52+rr*2.33:.21+rr*1.1)*.5);
+       }
       }
     }
     if(rand()<.22&&c.base(s)<610){

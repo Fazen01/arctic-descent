@@ -12,6 +12,8 @@ export const modes={
   gravity:8.6,hop:5,reach:.22,airYaw:5,airControl:.5,steer:()=>8.6,
   grip:0,heavy:10,slam:Infinity,heavyKeep:.9,
   hitKeep:.29,hitTime:1.35,
+  // A close call counts inside this gap in metres, and gives this much speed at most.
+  margin:1.6,kick:1.5,
   // The original arcade force: a steady pull, a strong slope term and heavy drag.
   drive(p,fall,off){
    return 1.84+fall*11.4+p.tuck*.46-(.011-.004*p.tuck+.016*off)*p.speed*p.speed
@@ -27,7 +29,7 @@ export const modes={
   steer:v=>8.6/(1+v/14),
   // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².
   grip:17,gripDeep:9,heavy:4.6,slam:7.6,heavyKeep:.72,
-  hitKeep:.1,hitTime:2.1,
+  hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,
   friction:.03,deep:.085,drag:.0042,tuckDrag:.0028,
   drive(p,fall,off){
    const flat=1/sqrt(1+fall*fall),v=p.speed;

@@ -66,14 +66,14 @@ export function newLiftRide(course,clock=0){
  const spacing=lift.tow?liftMotion.spacing.tow:liftMotion.spacing.chair;
  const phase=(clock*liftMotion.speed+spacing/2)%spacing;
  p.record=[];p.speed=0;
- p.lift={id:lift.id,name:lift.name,kind:lift.kind,seated:false,phase:'wait',spacing,
+ p.onLift={id:lift.id,name:lift.name,kind:lift.kind,seated:false,phase:'wait',spacing,
    u:phase-spacing,r:0,v:0,lat:1.7,vlat:0,look:0,off:0,falls:0,total:geo.total,clearance:0,slope:0,
    carrier:{x:0,y:0,z:0,angle:0,visible:false},grip:{x:0,y:0,z:0}};
  place(course,p);
  return p;
 }
 function place(course,p){
- const L=p.lift,{geo}=course,chair=L.kind==='chair';
+ const L=p.onLift,{geo}=course,chair=L.kind==='chair';
  const car=geo.position(1,L.u),here=geo.position(1,L.r);
  Object.assign(L.carrier,{x:car.x,y:car.y,z:car.z,angle:car.angle,visible:L.u>-12&&L.u<geo.total+6});
  const east=here.x+cos(here.angle)*L.lat,north=here.y-sin(here.angle)*L.lat;
@@ -91,9 +91,9 @@ function place(course,p){
  L.east=east;L.north=north;L.ground=ground;L.bearing=here.angle;
  Object.assign(L.grip,{x:car.x,y:car.y,z:car.z});
 }
-export const liftProgress=p=>clamp(p.lift.r/p.lift.total,0,1);
+export const liftProgress=p=>clamp(p.onLift.r/p.onLift.total,0,1);
 export function skipLift(p){
- const L=p.lift;
+ const L=p.onLift;
  if(L.phase==='unload'||L.phase==='done')return;
  L.phase='ride';L.u=L.total-.5;L.r=L.u-(L.kind==='chair'?0:1.6);L.v=liftMotion.speed;L.lat=L.vlat=0;p.crash=0;
 }
@@ -101,7 +101,7 @@ export function skipLift(p){
 // input.steer looks around on a chair and balances on a drag lift.
 // input.assist keeps a drag-lift rider centred (used while fast-forwarding).
 export function stepLift(course,p,input={},dt=1/120){
- const L=p.lift,{geo}=course,chair=L.kind==='chair',speed=liftMotion.speed;
+ const L=p.onLift,{geo}=course,chair=L.kind==='chair',speed=liftMotion.speed;
  if(L.phase==='done')return;
  p.time+=dt;p.crash=max(0,p.crash-dt);p.spring*=exp(-dt*8);
  const steer=clamp(input.steer||0,-1,1);
