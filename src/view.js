@@ -39,7 +39,7 @@ function effects(scene){
    mat.uniforms.tint.value.setRGB(...[[1,1,1],[1,.965,.94],[.95,.98,1],[.53,.71,1]][climate]);
    const {x,y,s,yaw,speed,air,brake,lean}=p;
    // 0 on the groomed piste, 1 in the deep snow beside it.
-   const deep=clamp((Math.abs(x-c.center(s))-c.span(s)+1)/3,0,1);
+   const deep=c.powder?c.powder(x,s):clamp((Math.abs(x-c.center(s))-c.span(s)+1)/3,0,1);
    if(air>.03){skis.forEach(e=>e.lift());board.lift()}
    else{
      const edge=(u,back)=>{
@@ -47,7 +47,7 @@ function effects(scene){
       const [wx,wn]=c.xy(xx,z);
       return [wx,c.height(xx,z),-wn];
      };
-     if(p.board){
+     if(p.gear==='board'||p.board){
       // A board cuts one line on its edge and smears wide when it skids.
       const half=mix(.05+brake*.3+Math.abs(lean)*.03,.17+brake*.2,deep),u=lean*.1;
       board.mark(edge(u-half,.2),edge(u+half,.2),deep);
@@ -215,6 +215,7 @@ export function createView(root){
   renderer.render(scene,camera);
  }
  // scene and camera let other modules (lift carrier, vehicles, other riders) add their own objects.
- const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null};
+ // tracks lets them cut their own tracks in the snow (see src/tracks.js).
+ const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null,tracks:fx.tracks};
  return api;
 }
