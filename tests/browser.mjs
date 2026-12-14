@@ -63,8 +63,29 @@ try{
  await page.waitForTimeout(3500);await key('Escape');await click('menu');await visible('#home');
  await page.reload();await click('map');await visible('#mapArt');
  assert.match(await page.locator('.mapData').innerText(),/\d\d:\d\d\.\d\d/);
+ // Free ski to a lift, ride two lifts and choose a run at the top without returning to the menu.
+ await page.locator('.tab',{hasText:/Skimastern\s*Expert/i}).click();await click('free');await click('start');
+ await page.waitForSelector('#overlay',{state:'hidden'});
+ await page.keyboard.down('w');
+ await page.waitForSelector('#dialog.results',{timeout:120000});
+ await page.keyboard.up('w');
+ assert.match(await page.locator('#dialog.results').innerText(),/Nedre stolliften/i);
+ await click('lift');await page.waitForSelector('#overlay',{state:'hidden'});
+ assert.match(await page.locator('#trailHud').innerText(),/Nedre stolliften/i);
+ await page.keyboard.down('ArrowUp');await page.waitForTimeout(4000);await pic('lift');await page.keyboard.up('ArrowUp');
+ assert.ok(parseInt(await page.locator('#altitude').innerText())>parseInt('540'),'the chair has climbed');
+ await key('c');await key('Escape');await visible('#dialog.pause');await click('resume');
+ await key('Enter');await visible('#dialog.junction');
+ assert.match(await page.locator('#dialog.junction').innerText(),/Övre stolliften/i);
+ await click('lift');await page.waitForSelector('#overlay',{state:'hidden'});
+ await page.waitForTimeout(600);await key('Space');await visible('#dialog.junction');await pic('liftTop');
+ assert.match(await page.locator('#dialog.junction').innerText(),/Gränsleden/i);
+ await page.locator('#dialog.junction button[data-action="goto"]').first().click();
+ await page.waitForSelector('#overlay',{state:'hidden'});await page.waitForTimeout(1500);
+ assert.match(await page.locator('#time').innerText(),/free ski/i);
+ await key('Escape');await visible('#dialog.pause');await click('menu');await visible('#home');
  assert.equal(errors.length,0);
- console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost and record checks.');
+ console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record and lift ride checks.');
 }finally{
  console.log('Browser errors:',errors.length,errors.slice(0,2));await browser.close();
 }
