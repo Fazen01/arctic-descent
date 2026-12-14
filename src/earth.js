@@ -17,7 +17,9 @@ export function loadTerrain(data){
 }
 export function elevation(east,north){
  // Local SWEREF 99 TM -> ArcticDEM fractional pixel and geoid separation.
- const gx=clamp(16+east*.01,0,32.99999),gy=clamp(15+north*.01,0,27.99999);
+ // The 100 m lattice runs from 2,300 m west and south of the origin to 1,700 m east and
+ // 1,300 m north (41 x 37 nodes, written by tools/export.mjs). Points outside read the edge.
+ const gx=clamp(23+east*.01,0,39.99999),gy=clamp(23+north*.01,0,35.99999);
  const col=floor(gx),row=floor(gy),u=gx-col,v=gy-row;
  const a=lattice[row][col],b=lattice[row][col+1],c=lattice[row+1][col],d=lattice[row+1][col+1];
  const interp=i=>lerp(lerp(a[i],b[i],u),lerp(c[i],d[i],u),v);
