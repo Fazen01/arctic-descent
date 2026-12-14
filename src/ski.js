@@ -1,5 +1,6 @@
 import {survey,route,elevation,angleDiff} from './earth.js';
 import {modeOf,pace} from './modes.js';
+import {feel,startFeel} from './feel.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
 export const trails = [
@@ -109,7 +110,7 @@ export function newRun(course,setup={}){
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
   jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
- state.ground=state.y;
+ state.ground=state.y;startFeel(state);
  for(const gate of course.gates)gate.passed=0;
  sample(state);
  return state;
@@ -206,6 +207,7 @@ export function simulate(c,p,input,dt=stepSize){
      }
    }
  }
+ feel(c,p,dt);   // sense of speed and close calls, see feel.js
  p.top=max(p.top,p.speed);
  if(!c.free&&p.next<c.gates.length){
    const gate=c.gates[p.next];

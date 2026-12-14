@@ -3,6 +3,11 @@ import {elevation,liftLines,village} from './earth.js';
 import {landClass} from './range.js';
 import {cableLine} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
+import {snowMaterial} from './snow.js';
+import {mark} from './feel.js';
+// The course being built. Trees, pylons and loose rocks are reported to feel.js so the
+// riding simulation can reward close calls near them.
+let riding=null;
 import horizon from '../assets/horizon.png';
 
 const {PI,sin,cos,abs,min,max}=Math;
@@ -71,64 +76,6 @@ class Batch{
    return m;
  }
 }
-function snowMaterial(){
- const m=new T.MeshLambertMaterial({vertexColors:true,transparent:true});
- // Mipmapped, world-locked powder grain. Combine softly eroded drifts with
- // tiny streaks of compacted snow so close views stay legible in motion.
- const noise=seeded(610),bytes=new Uint8Array(256*256);
- for(let i=0;i<bytes.length;i++)bytes[i]=Math.round(noise()*255);
- const texture=new T.DataTexture(bytes,256,256,T.RedFormat);
- texture.wrapS=texture.wrapT=T.RepeatWrapping;
- texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
- texture.generateMipmaps=true;texture.needsUpdate=true;
- m.addEventListener('dispose',()=>texture.dispose());
- m.onBeforeCompile=shader=>{
-   shader.uniforms.powder={value:texture};
-   shader.vertexShader='varying vec4 piste; varying vec2 ramp; attribute vec2 jumpUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n piste = vec4(position.xz,uv);ramp=jumpUV;');
-   shader.fragmentShader='varying vec4 piste; varying vec2 ramp;uniform sampler2D powder;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
-    float dist=length(vViewPosition);
-    float closeup=1.-smoothstep(3.,34.,dist);
-    float u=piste.z;
-    float s=-piste.y;
-    float rough=smoothstep(-1.,2.,piste.w);
-    // Fine groomer grooves and old sinuous pairs of cut ski tracks.
-    float groom=sin(u*51.5+sin(s*.35)*.8)*.018*closeup;
-    float trails=abs(abs(mod(u+sin(s*.062)*3.5+2.,7.)-3.5)-.16);
-    float trails2=abs(abs(mod(u+cos(s*.11)*2.5+4.,11.)-5.5)-.18);
-    float trails3=abs(abs(mod(u+cos(s*.172+1.6)*1.7+1.,5.9)-2.95)-.17);
-    float trails4=abs(abs(mod(u+sin(s*.132+.7)*4.+6.,10.5)-5.25)-.165);
-    vec2 uvSnow=piste.xy;
-    float grains=texture2D(powder,uvSnow*.167).r;
-    float gust=texture2D(powder,uvSnow*vec2(.036,.017)).r;
-    float drift=texture2D(powder,uvSnow*.0045).r;
-    float bank=texture2D(powder,uvSnow*.00049).r;
-    float textureMix=(grains-.5)*.156+(gust-.5)*.088+(drift-.5)*.068;
-    float cut=min(min(trails,trails2),min(trails3,trails4));
-    float etched=(1.-smoothstep(.022,.061+dist*.001,cut))*(1.-smoothstep(5.,40.,dist));
-    float ridge=(1.-smoothstep(.002,.047+dist*.001,abs(cut-.08)))*closeup;
-    float path=sin(u*2.7+sin(s*.19)*1.5)*.016;
-    diffuseColor.rgb*=1.+textureMix*(1.18+rough*1.5)+path+mix(groom-(.08+.18*grains)*etched+.09*ridge,0.,rough);
-    float shade=smoothstep(.43,.88,bank+.15*drift+.04*gust);
-    diffuseColor.rgb*=1.-vec3(.23,.14,.045)*shade*(1.+rough*.66);
-    float dye=(1.-smoothstep(.055,.185+dist*.0017,abs(piste.w+.7)))*(1.-smoothstep(55.,108.,dist));
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.49,.79),dye*.66);
-    diffuseColor.rgb*=mix(vec3(1.),vec3(.77,.85,.98),rough);
-    if(ramp.y>=-7.7 && ramp.y<=0.){
-      float fromEdge=abs(ramp.x);
-      float stripe=step(abs(fromEdge-2.36),.11);
-      float tip=mod(ramp.y+fromEdge*.56+.41,1.42);
-      float pointer=step(tip,.49)*step(fromEdge,1.64)*step(-6.75,ramp.y)*step(ramp.y,-2.);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.42,.012),max(stripe,pointer)*(.94+.05*grains));
-    }
-   `).replace('#include <fog_fragment>',`
-    float fade=smoothstep(fogFar*.52,fogFar*.94,length(vViewPosition));
-    gl_FragColor.a=1.-fade;
-    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,fade*.15);
-   `);
- };
- return m;
-}
-
 // Regular survey grid in local SWEREF coordinates. The near piste is
 // tessellated at one metre for the snow surface, with coarser rock faces beyond.
 function terrain(c,mat,group){
@@ -207,6 +154,7 @@ function boulder(b,c,x,s,r,rand){
 }
 function birch(b,c,x,s,h,rand){
  let y=c.height(x,s)-.14;
+ if(riding)mark(riding,'tree',...(c.xy?c.xy(x,s):[x,s]),.18);
  const bark=0x594452;
  b.line(bark,[x,y,s],[x+.08,y+h*.77,s],h*.024);
  for(let i=0;i<7;i++){
@@ -338,6 +286,7 @@ function gate(b,c,g,i){
  }
 }
 function tower(b,x,s,y,h,angle,tow){
+ if(riding)mark(riding,'pylon',x,s,tow?.22:.4);
  const offset=d=>[x+cos(angle)*d,s-sin(angle)*d];
  b.line(metal,[x,y-1,s],[x,h,s],tow?.143:.263);
  b.box(steel,x,h,s,4.9,.26,.4,0,-angle);
@@ -483,6 +432,7 @@ function sign(group,text,x,y,s,w,color,banner=false){
 }
 
 export function buildMountain(c,parent){
+ riding=c;
  const L=c.trail.length,mat=new T.MeshLambertMaterial({vertexColors:true}),snow=snowMaterial();
  const rand=seeded(223+c.trail.seed),side=c.trail.side,sections=[];
  mat.onBeforeCompile=shader=>{
@@ -512,7 +462,10 @@ export function buildMountain(c,parent){
        const rr=rand(),xx=x+d*(3+rand()*22),ss=s+rand()*18;
        const [wx,wy]=c.xy(xx,ss);
        const crag=landClass(wx,wy)===60||abs(elevation(wx,wy)-elevation(wx+3,wy-1))>1.3;
-       if(crag||rr<.31)boulder(b,c,xx,ss,crag?.52+rr*2.33:.21+rr*1.1,rand);
+       if(crag||rr<.31){
+        boulder(b,c,xx,ss,crag?.52+rr*2.33:.21+rr*1.1,rand);
+        mark(c,'rock',wx,wy,(crag?.52+rr*2.33:.21+rr*1.1)*.5);
+       }
       }
     }
     if(rand()<.22&&c.base(s)<610){
