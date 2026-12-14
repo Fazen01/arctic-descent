@@ -9,6 +9,7 @@ import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailEnd,liftLab
 import {createLiftView} from './liftview.js';
 import {createTraffic} from './riders.js';
 import {createRidersView} from './ridersview.js';
+import {createRace,raceLevels,levelOf,fieldSizes,ordinal} from './race.js';
 
 loadTerrain(nativeGrid);
 measureTrails();
@@ -27,7 +28,7 @@ if(!read('natural-terrain',0)){
  try{for(const key of Object.keys(localStorage))if(/^arctic-2:(pb|ghost)-/.test(key))localStorage.removeItem(key)}catch{}
  save('natural-terrain',1);
 }
-const settings={sound:true,music:true,ghost:true,metric:true,performance:false,view:0,climate:0,physics:'fun',...read('options',{})};
+const settings={sound:true,music:true,ghost:true,metric:true,performance:false,view:0,climate:0,physics:'fun',rivals:5,raceLevel:'medium',...read('options',{})};
 // What the next run is ridden with. Records, ghosts and gold times are kept per setup.
 const setup=()=>({mode:settings.physics});
 const weather=['Trail default','Clear sky','Low sun','Snowfall','Aurora'];
@@ -43,6 +44,9 @@ let overview,show3D=false;
 let liftView,rate=1,resumeTo='';
 // Other riders on the piste (riders.js) and their models.
 let traffic=null,ridersView;
+// Racing against computer riders (race.js). `racing` is the mode of the next start.
+let racing=false,race=null,lastPlace=0;
+const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
 const keys=new Set(),pointers=new Map();
 const input={steer:0,tuck:false,brake:false,jump:false,hold:false,flip:0,side:0};
 const pad={steer:0,buttons:[],x:0,y:0,flip:0,side:0};
@@ -139,6 +143,7 @@ function main(){
  audio.update(null);updatePicker();clearInput();menuIndex=0;fitTitle();
 }
 function results(){
+ if(c.race){raceResults();return}
  state='results';audio.update(null);clearInput();
  const t=c.trail,score=p.time+p.penalty,key=slot(t.id,p),target=goldTime(t,p.mode);
  const pb=!c.free&&(!savedBest||score<savedBest.score);
@@ -191,9 +196,19 @@ function action(a,el){
   }
   case 'audio':settings.sound=!settings.sound;saveSettings();audio.play('menu');if(page==='settings')settingsScreen();break;
   case 'expand':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())?.catch(()=>{});break;
-  case 'start':case 'retry':start();break;
+  case 'start':racing=false;start();break;
+  case 'retry':start();break;
+  case 'race':raceScreen();break;
+  case 'startRace':racing=true;start();break;
+  case 'racePiste':pick(selected+ +el.dataset.step);raceScreen();focusButton(dialog.querySelector('[data-step="'+el.dataset.step+'"]'));break;
+  case 'raceOption':{
+   const key=el.dataset.key;
+   if(key==='rivals')settings.rivals=fieldSizes[(fieldSizes.indexOf(settings.rivals)+1)%fieldSizes.length];
+   else settings.raceLevel=raceLevels[(raceLevels.indexOf(levelOf(settings.raceLevel))+1)%raceLevels.length].id;
+   saveSettings();raceScreen();focusButton(dialog.querySelector('[data-key="'+key+'"]'));break;
+  }
   case 'lift':boardLift(lifts[+el.dataset.index]);break;
-  case 'goto':pick(+el.dataset.index);free=true;updatePicker();start(true);break;
+  case 'goto':pick(+el.dataset.index);free=true;racing=false;updatePicker();start(true);break;
   case 'skipLift':if(state==='paused')resume();if(state==='lift')skipLift(p);break;
   case 'menu':main();break;
   case 'pause':pause();break;
@@ -209,11 +224,19 @@ function start(hop=false){
   try{
    if(!view)view=createView(world);
    ridersView??=createRidersView(view.scene);
-   if(c?.trail!==t||c?.free!==free)c=course(t,free);
-   // Other skiers and snowboarders share the piste in every mode. A time trial has only a couple, near the edges.
-   traffic=c.traffic=createTraffic(c,{mode:settings.physics,trial:!free,count:settings.performance?(free?3:1):undefined});
+   if(racing){
+    // A mass-start race: the rivals line up beside the player on the same piste, without gates.
+    race=createRace(t,{mode:settings.physics,level:settings.raceLevel,opponents:settings.rivals,course:c?.race&&c.trail===t?c:undefined});
+    c=race.course;traffic=c.traffic=race;
+   }else{
+    race=null;
+    if(c?.trail!==t||c?.free!==free||c.race)c=course(t,free);
+    // Other skiers and snowboarders share the piste in every mode. A time trial has only a couple, near the edges.
+    traffic=c.traffic=createTraffic(c,{mode:settings.physics,trial:!free,count:settings.performance?(free?3:1):undefined});
+   }
    c.movers=traffic.movers;
-   p=newRun(c,setup());record=read('ghost-'+slot(t.id,p),null);savedBest=read('pb-'+slot(t.id,p),null);
+   p=newRun(c,setup());record=racing?null:read('ghost-'+slot(t.id,p),null);savedBest=racing?null:read('pb-'+slot(t.id,p),null);
+   if(racing){p.x=race.playerSlot;p.y=p.ground=c.height(p.x,p.s);lastPlace=0}
    goTime=hop?.84:2.55;acc=elapsed=flash=frames=frameSum=0;
    view.load(c,settings.performance,settings.climate);
    radarPath=makeRadarPath();
@@ -230,6 +253,31 @@ function start(hop=false){
  }));
 }
 
+// Race setup: piste, number of rivals and their level.
+function raceScreen(){
+ const t=trails[selected],best=read(raceKey(t),null);
+ const toggle=(key,val)=>'<button data-action="raceOption" data-key="'+key+'">'+val+icon('right')+'</button>';
+ const arrow=(step,image,label)=>'<button data-action="racePiste" data-step="'+step+'" aria-label="'+label+'">'+icon(image)+'</button>';
+ panel('race',close+'<h2 id="heading">Race</h2><p>A mass start down the piste against computer riders. No gates: first across the line wins. Run into a rival and you both go down.</p>'+
+  row('Piste','<span class="pickRow">'+arrow(-1,'left','Previous piste')+'<b>'+badge(t)+t.name+'</b>'+arrow(1,'right','Next piste')+'</span>')+
+  row('Rivals',toggle('rivals',settings.rivals))+row('Level',toggle('raceLevel',levelOf(settings.raceLevel).name))+
+  row('Best result','<b class="value">'+(best?ordinal(best.place)+' · '+format(best.time):'—')+'</b>')+
+  '<p class="note">'+length(t.length)+' · '+distance(t.drop)+' drop · '+modeOf(settings.physics).name+' physics</p>'+
+  '<div class="stack after">'+button('startRace','Start race','flag',true)+'</div>');
+}
+function raceResults(){
+ state='results';audio.update(null);clearInput();
+ race.settle();
+ const t=c.trail,rows=race.standings(p),me=rows.find(r=>r.you),place=me.place,winner=rows[0];
+ const key=raceKey(t),old=read(key,null),better=!old||place<old.place||(place===old.place&&p.time<old.time);
+ const persisted=!better||save(key,{place,time:p.time});
+ const medal=['Gold','Silver','Bronze'][place-1]??'Finished';
+ const gap=r=>r===winner?format(r.time):'+'+(r.time-winner.time).toFixed(2)+' s';
+ panel('results','<div class="label">'+badge(t)+t.name+' · Race · '+race.level.name+' · '+modeOf(p.mode).name+'</div><h2 id="heading">'+(place===1?'You win':ordinal(place)+' place')+'</h2>'+
+  '<div class="resultTime">'+format(p.time)+'</div><div class="medal">'+icon('cup')+medal+(better&&old?' · New best':'')+'</div>'+
+  '<div class="standings">'+rows.map(r=>'<span'+(r.you?' class="you"':'')+'>'+r.place+'</span><b'+(r.you?' class="you"':'')+'>'+r.name+'</b><span'+(r.you?' class="you"':'')+'>'+gap(r)+'</span>').join('')+'</div>'+
+  (!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+'<div class="stack">'+button('startRace','Race again','retry',true)+button('race','Race setup','cup')+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+}
 // Where a rider can go next from the end of a run or the top of a lift: lifts first, then runs.
 function hops(j){
  const hop=(action,index,mark,label,detail,gold)=>'<button data-action="'+action+'" data-index="'+index+'" class="bar hop'+(gold?' gold':'')+'">'+mark+'<span>'+label+'<small>'+detail+'</small></span></button>';
@@ -307,12 +355,24 @@ function minimap(){
  function dot(x,y,r,color){mini.fillStyle=color;mini.beginPath();mini.arc(x,y,r,0,Math.PI*2);mini.fill()}
  mini.clearRect(0,0,216,420);line('#b9deff49',30);line('#bfdaef',3);
  if(!c.free)c.gates.forEach((g,i)=>dot(...coords(g.s,g.x),i===p.next?9:5,g.passed?(g.passed>0?'#62f2bb':'#fa7359'):i===p.next?'#ffbf36':'white'));
+ if(c.race)for(const r of race.riders)dot(...coords(Math.min(r.q.s,L),r.q.x),7,'#'+r.coat.toString(16).padStart(6,'0'));
  dot(...coords(L),9,'white');dot(...coords(p.s,p.x),15,'#0c2940');dot(...coords(p.s,p.x),11,'#ffb833');
 }
 function drawHud(){
  if(p.onLift){liftHud();return}
  $('time').textContent=c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
- if($('gates').dataset.value!==String(c.free?'free':p.passed)){
+ if(c.race){
+   const place=race.placeOf(p);
+   if(p.time>=.6&&$('gates').dataset.value!=='race'+place){
+     $('gates').innerHTML=icon('cup')+ordinal(place)+' of '+(race.riders.length+1);
+     $('gates').dataset.value='race'+place;
+   }
+   // On the start line everyone is level.
+   if(p.time<.6&&$('gates').dataset.value!=='grid'){$('gates').innerHTML=icon('cup')+(race.riders.length+1)+' riders';$('gates').dataset.value='grid'}
+   // Say so when the player gains or loses a place, once the start has shaken out.
+   if(lastPlace&&place!==lastPlace&&p.time>4&&!p.done)notice(place<lastPlace?'Up to '+ordinal(place):'Down to '+ordinal(place),.9,place<lastPlace?'#acffdf':'#ffb094');
+   lastPlace=place;
+ }else if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
    $('gates').dataset.value=String(c.free?'free':p.passed);
  }
@@ -380,6 +440,8 @@ function keyAction(code,repeated=false){
     let k=list.indexOf(document.activeElement);
     focusButton(list[(k+(code==='ArrowDown'?1:-1)+list.length)%list.length]);
     document.activeElement?.scrollIntoView?.({block:'nearest'});
+  }else if(page==='race'&&(code==='ArrowLeft'||code==='ArrowRight')){
+    pick(selected+(code==='ArrowRight'?1:-1));raceScreen();
   }else if(page==='map'&&(code==='ArrowLeft'||code==='ArrowRight')){
     modeIndex=(modeIndex+trails.length+(code==='ArrowRight'?1:-1))%trails.length;pick(modeIndex);refreshMap();focusButton(dialog.querySelector('.tab.active'));
   }else if((code==='Enter'||code==='Space')&&!repeated)document.activeElement?.click();
@@ -389,7 +451,8 @@ function keyAction(code,repeated=false){
   if(code==='ArrowRight')action('next');
   if(code==='ArrowLeft')action('prev');
   if(code==='ArrowDown'||code==='ArrowUp'){
-    menuIndex=(menuIndex+3+(code==='ArrowDown'?1:-1))%3;focusButton($('menu').children[menuIndex]);
+    const bars=$('menu').children.length;
+    menuIndex=(menuIndex+bars+(code==='ArrowDown'?1:-1))%bars;focusButton($('menu').children[menuIndex]);
   }
   if((code==='Enter'||code==='Space')&&!repeated){
    if(document.activeElement?.matches('button'))document.activeElement.click();else action('start');

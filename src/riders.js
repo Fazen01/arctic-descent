@@ -7,11 +7,11 @@ import {modeOf} from './modes.js';
 
 const {abs,sin,cos,atan,sign,min,max,hypot,floor}=Math;
 export const coats=[0x1f7fbf,0xe9a332,0x218089,0x8c3fb0,0xd94b8a,0x3aa655,0xd23e28,0xf0f0e8];
-const body=.34;   // radius of a rider seen from above, in metres
+export const body=.34;   // radius of a rider seen from above, in metres
 
 // A private copy of the piste for the riders: same line and surface, but no gates,
 // and its own close-call bookkeeping so it never disturbs the player's.
-function laneFor(source){
+export function laneFor(source){
  const base=source.open||source.lift||!source.trail?null:source;
  const c=base??buildCourse(source.trail??source,false);
  return {...c,free:true,gates:[],hazards:new Map(),seeded:true,movers:null,traffic:null};
@@ -54,19 +54,8 @@ export function createTraffic(source,setup={}){
  }
  function steer(r,others){
    const q=r.q,input=r.input,[x,slope]=target(r,q.s+2);
-   // Give way to whoever is ahead and close: move over, and brake if it is tight.
-   let brake=false,want=0;
-   for(const o of others){
-     if(o===q)continue;
-     const ds=o.s-q.s,dx=o.x-q.x;
-     if(ds<-2.5||ds>16+q.speed*.5||abs(dx)>2.8)continue;
-     want=(dx>0||(dx===0&&r.index%2)?-1:1)*3.4;
-     // Someone alongside only needs room. Someone ahead and slower needs the brakes as well.
-     if(ds>.5&&ds<8&&q.speed>o.speed-1)brake=true;
-   }
-   r.dodge=mix(r.dodge,want,want?.06:.012);
-   const heading=atan(slope+(x-q.x)*.9/max(q.speed,4));
-   input.steer=clamp(heading/.8-q.yaw*.35,-1,1);
+   const brake=giveWay(r,others);
+   aim(q,input,x,slope);
    input.brake=brake||q.speed>r.pace+1.2;
    input.tuck=!input.brake&&q.speed<r.pace-2.5;
  }
@@ -100,17 +89,43 @@ export function createTraffic(source,setup={}){
      simulate(lane,q,r.input,dt);
      q.events.length=0;
      locate(r);
-     if(me&&!r.cool&&hypot(r.east-me.east,r.north-me.north)<body*2+.08&&abs(q.y-me.y)<1.3){
-       const state=player.state;
-       if(!state||!state.crash){
-         collide(q,state,sign(q.x-me.x)||1);
-         r.cool=2.5;hit=r;
-       }
-     }
+     if(touch(r,me,player))hit=r;
    }
    return hit;
  }
  return {lane,riders,movers,step,target,mode};
+}
+// Give way to whoever is ahead and close: move the rider's line over (r.dodge),
+// and say whether it is tight enough to brake. others are {s,x,speed} on the same piste.
+export function giveWay(r,others){
+ const q=r.q;
+ let brake=false,want=0;
+ for(const o of others){
+   if(o===q)continue;
+   const ds=o.s-q.s,dx=o.x-q.x;
+   if(ds<-2.5||ds>16+q.speed*.5||abs(dx)>2.8)continue;
+   want=(dx>0||(dx===0&&r.index%2)?-1:1)*3.4;
+   // Someone alongside only needs room. Someone ahead and slower needs the brakes as well.
+   if(ds>.5&&ds<8&&q.speed>o.speed-1)brake=true;
+ }
+ r.dodge=mix(r.dodge,want,want?.06:.012);
+ return brake;
+}
+// Steer toward a line: x is where the rider wants to be a little ahead, slope its sideways drift per metre.
+export function aim(q,input,x,slope=0){
+ const heading=atan(slope+(x-q.x)*.9/max(q.speed,4));
+ input.steer=clamp(heading/.8-q.yaw*.35,-1,1);
+}
+// The player (me, in world metres, with player.state as the run state) and rider r have met.
+// Returns true on the step they collide. Riders already down, or far apart in height, do not count.
+export function touch(r,me,player){
+ const q=r.q;
+ if(!me||r.cool||q.done||hypot(r.east-me.east,r.north-me.north)>=body*2+.08||abs(q.y-me.y)>=1.3)return false;
+ const state=player.state;
+ if(state&&state.crash)return false;
+ collide(q,state,sign(q.x-me.x)||1);
+ r.cool=2.5;
+ return true;
 }
 // Both riders go down. `side` is +1 when rider a is to the right of rider b.
 // Until the riding agent's crash state lands this uses the same knock as hitting a rock.

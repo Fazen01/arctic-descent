@@ -84,8 +84,21 @@ try{
  await page.waitForSelector('#overlay',{state:'hidden'});await page.waitForTimeout(1500);
  assert.match(await page.locator('#time').innerText(),/free ski/i);
  await key('Escape');await visible('#dialog.pause');await click('menu');await visible('#home');
+ // A mass-start race against computer riders on the short Skimastern piste.
+ await click('race');await visible('#dialog.race');
+ for(let i=0;i<40&&!/Skimastern/i.test(await page.locator('.pickRow b').innerText());i++)await page.locator('[data-step="1"]').click();
+ await page.locator('[data-key="rivals"]').click();
+ const rivals=parseInt(await page.locator('[data-key="rivals"]').innerText());
+ await click('startRace');await page.waitForSelector('#overlay',{state:'hidden'});
+ assert.match(await page.locator('#gates').innerText(),new RegExp((rivals+1)+' riders','i'));
+ await page.keyboard.down('w');await page.waitForTimeout(6000);await pic('race');
+ assert.match(await page.locator('#gates').innerText(),/\d(st|nd|rd|th) of \d/i);
+ await page.waitForSelector('#dialog.results',{timeout:180000});await page.keyboard.up('w');await pic('raceResults');
+ const table=await page.locator('.standings').innerText();
+ assert.match(table,/You/i);assert.equal(table.trim().split('\n').length,(rivals+1)*3);
+ await click('menu');await visible('#home');
  assert.equal(errors.length,0);
- console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record and lift ride checks.');
+ console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, lift ride and race checks.');
 }finally{
  console.log('Browser errors:',errors.length,errors.slice(0,2));await browser.close();
 }
