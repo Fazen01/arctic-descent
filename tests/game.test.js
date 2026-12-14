@@ -60,6 +60,7 @@ for(const [id,length,top,bottom] of reference){
 }
 test('jump, landing, braking and hard steering recover without a reset',()=>{
  const c=course(trails[0]),p=newRun(c);
+ c.bumps?.splice(0);   // this test is about the rider's own jump, not a built one
  for(let i=0;i<1300;i++)simulate(c,p,{tuck:true});
  const fast=p.speed;
  simulate(c,p,{jump:true});assert.ok(p.air>0);

@@ -54,7 +54,7 @@ try{
  await page.waitForSelector('#dialog.results',{timeout:210000});
  await page.keyboard.up('w');await page.waitForTimeout(350);await pic('results');
  console.log(await page.locator('#dialog.results').innerText());
- const length=await page.evaluate(()=>JSON.parse(localStorage.getItem('arctic-2:ghost-14')).length);
+ const length=await page.evaluate(()=>JSON.parse(localStorage.getItem('arctic-2:ghost-14-fun')).length);
  assert.ok(length>350);
  await click('retry');await page.waitForSelector('#overlay',{state:'hidden'});await key('Space');
  await page.waitForTimeout(3500);await key('Escape');await click('menu');await visible('#home');

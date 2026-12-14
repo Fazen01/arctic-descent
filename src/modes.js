@@ -1,0 +1,59 @@
+// Physics modes. Fun keeps the original arcade handling, with lighter gravity for bigger air.
+// Realistic follows the forces on a real skier: gravity along the line of travel,
+// snow friction, air drag, limited edge grip and landings that have to be absorbed.
+const {abs,sqrt,cos,min,max}=Math;
+const clamp=(n,a,b)=>max(a,min(n,b));
+const fade=(a,b,t)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u)};
+const G=9.81;
+export const modes={
+ fun:{
+  id:'fun',name:'Fun',note:'Faster and forgiving, with bigger air',
+  slope:[-.095,.56],speed:[1.9,37],
+  gravity:8.6,hop:5,airYaw:5,airControl:.5,steer:()=>8.6,
+  grip:0,heavy:10,slam:Infinity,heavyKeep:.9,
+  hitKeep:.29,hitTime:1.35,
+  // The original arcade force: a steady pull, a strong slope term and heavy drag.
+  drive(p,fall,off){
+   return 1.84+fall*11.4+p.tuck*.46-(.011-.004*p.tuck+.016*off)*p.speed*p.speed
+    -abs(p.turn)**1.7*2.7-p.brake*(10+p.speed*.46);
+  },
+  glide(p,fall){return fall*5}
+ },
+ realistic:{
+  id:'realistic',name:'Realistic',note:'True speeds, grip and air resistance. Hard landings hurt',
+  slope:[-.4,1.1],speed:[.8,50],
+  gravity:G,hop:3.2,airYaw:.35,airControl:.12,
+  // Edge changes take longer at speed, so a short tap makes a small correction.
+  steer:v=>8.6/(1+v/14),
+  // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².
+  grip:17,gripDeep:9,heavy:4.6,slam:7.6,heavyKeep:.72,
+  hitKeep:.1,hitTime:2.1,
+  friction:.03,deep:.085,drag:.0042,tuckDrag:.0028,
+  drive(p,fall,off){
+   const flat=1/sqrt(1+fall*fall),v=p.speed;
+   return G*flat*(fall*cos(p.yaw)-this.friction-this.deep*off)
+    -(this.drag-this.tuckDrag*p.tuck+.002*off)*v*v
+    -abs(p.turn)**1.6*(.6+.024*v)-p.skid*(1.6+.09*v)-p.brake*(3.4+.21*v)
+    +1.7*fade(8,2,v)*(1-p.brake);   // poling and skating away from a standstill
+  },
+  glide(p){return -(this.drag-this.tuckDrag*p.tuck)*p.speed*p.speed}
+ }
+};
+export const modeList=[modes.realistic,modes.fun];
+export const modeOf=id=>modes[id]??modes.fun;
+// Records, ghosts and gold times are kept apart for every setup that changes how fast a run can be.
+export function slot(trailId,setup={}){
+ return trailId+'-'+modeOf(setup.mode).id+(setup.gear==='board'?'-board':'')+(setup.rocket?'-rocket':'')+(setup.level?'-'+setup.level:'');
+}
+// Time for a straight, tucked descent of a height profile. It compares what the
+// same slope gives in each mode, so a gold time set for one can be scaled to another.
+export function pace(profile,length,mode){
+ const m=modeOf(mode),p={speed:6.5,tuck:1,turn:0,brake:0,yaw:0,skid:0},dt=1/30;
+ let s=0,t=0;
+ while(s<length&&t<1200){
+  const fall=clamp((profile(s-3)-profile(s+3))/6,...m.slope);
+  p.speed=clamp(p.speed+m.drive(p,fall,0)*dt,...m.speed);
+  s+=p.speed*dt/sqrt(1+fall*fall);t+=dt;
+ }
+ return t;
+}
