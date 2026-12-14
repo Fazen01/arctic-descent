@@ -12,7 +12,7 @@ const latticeRows=lattice.length,latticeCols=lattice[0].length;
 let heights,rows=0;
 // Lattice node of the local origin. Confirmed against the surveyed heights in
 // pistes-osm.json when the terrain loads (see locate).
-let i0=16,j0=15;
+let i0=23,j0=23;
 export const extent={ready:false};
 export function loadTerrain(data){
  if(heights)return;

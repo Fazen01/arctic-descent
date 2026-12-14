@@ -24,11 +24,13 @@ for(const id of [...ids,...lifts,...roads,...rails]){
 }
 // Compact 2m native grid. Keep 0.1 m precision in the stored samples.
 // Apply the height correction at runtime using the same transformation lattice.
+// The lattice has a node every 100 m from 2,300 m west and south of the origin to 1,700 m east
+// and 1,300 m north, which takes in Nordalsfjäll. src/earth.js assumes the same start (-23,-23) and size.
 let minX=1e5,maxX=0,minY=1e5,maxY=0;
 const lattice=[];
-for(let j=-15;j<=13;j++){
+for(let j=-23;j<=13;j++){
  let row=[];
- for(let i=-16;i<=17;i++){
+ for(let i=-23;i<=17;i++){
    const [u,v,g]=transform(i*100,j*100);
    if(!Number.isFinite(g))throw Error('Missing geoid data');
    minX=Math.min(minX,u);minY=Math.min(minY,v);maxX=Math.max(maxX,u);maxY=Math.max(maxY,v);
