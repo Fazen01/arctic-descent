@@ -1,6 +1,7 @@
 import {survey,route,elevation,angleDiff} from './earth.js';
 import {modeOf,pace} from './modes.js';
 import {feel,startFeel} from './feel.js';
+import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
 export const trails = [
@@ -110,19 +111,19 @@ export function newRun(course,setup={}){
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
   jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
- state.ground=state.y;startFeel(state);
+ state.ground=state.y;startFeel(state);startTricks(state);
  for(const gate of course.gates)gate.passed=0;
  sample(state);
  return state;
 }
 function sample(p){
- p.record.push([p.s,p.x,p.y,p.air,p.lean,p.yaw,p.tuck].map(v=>Math.round(v*100)));
+ p.record.push([p.s,p.x,p.y,p.air,p.lean,p.yaw,p.tuck,p.pitch,p.roll].map(v=>Math.round(v*100)));
 }
 export function replayAt(record,t){
  if(!record||t*10>=record.length-1)return null;
  const i=Math.floor(t*10),a=record[i],b=record[i+1],f=t*10-i;
- const [s,x,y,air,lean,yaw,tuck]=a.map((v,k)=>mix(v,b[k],f)*.01);
- return {s,x,y,air,lean,yaw,tuck,brake:0,crash:0,spring:0};
+ const [s,x,y,air,lean,yaw,tuck,pitch=0,roll=0]=a.map((v,k)=>mix(v,b[k],f)*.01);
+ return {s,x,y,air,lean,yaw,tuck,pitch,roll,brake:0,crash:0,spring:0};
 }
 export function simulate(c,p,input,dt=stepSize){
  if(p.done)return;
@@ -138,7 +139,7 @@ export function simulate(c,p,input,dt=stepSize){
  p.off=off>.65;
  const control=grounded?1:m.airControl;
  let steering=input.steer||0;
- if(p.crash>.42)steering=0;
+ if(p.crash>.42||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
  p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)));
@@ -178,16 +179,22 @@ export function simulate(c,p,input,dt=stepSize){
    p.vy-=m.gravity*dt;
    p.lift=max(0,p.lift+(p.vy-drop)*dt);
    p.air=max(0,p.lift-m.reach);
-   if(p.air>0){p.airtime+=dt;p.flight+=dt}
+   if(p.air>0){
+     const rise=p.vy-drop;   // time to touchdown if the ground keeps its slope
+     p.airtime+=dt;p.flight+=dt;airTricks(p,input,dt,m,(rise+sqrt(rise*rise+2*m.gravity*p.air))/m.gravity);
+   }
    else if(flying){
      // The harder the rider meets the snow, the more it costs. A landing slope that falls away is soft.
-     const impact=max(0,drop-p.vy);
+     // landed is the verdict on the rider's rotation: 0 clean, 1 sketchy, 2 not on their feet.
+     // What counts is the speed into the snow, at right angles to the slope the rider lands on.
+     const run=max(1,p.speed/sqrt(1+fall*fall)),impact=max(0,drop-p.vy)/sqrt(1+(drop/run)**2);
+     const landed=landTricks(p,m,impact>m.slam);
      p.spring=max(p.spring,min(1,impact/4.5));
-     if(p.flight>.25){
-       if(!p.launch)p.airs++;   // air from the real terrain, not from a jump
-       if(impact>m.slam){p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*.4);p.streak=0;p.events.push('slam')}
+     if(p.flight>.25||landed){
+       if(!p.launch&&p.flight>.25)p.airs++;   // air from the real terrain, not from a jump
+       if(landed>1){p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*.4);p.streak=0;p.events.push('slam')}
        else{
-         if(impact>m.heavy){p.speed*=m.heavyKeep;p.lock=.5;p.events.push('heavy')}
+         if(impact>m.heavy||landed){p.speed*=m.heavyKeep;p.lock=.5;p.events.push(landed?'sketchy':'heavy')}
          p.events.push('land');
        }
      }
@@ -196,6 +203,7 @@ export function simulate(c,p,input,dt=stepSize){
    if(!p.lift)p.vy=drop;
  }else p.vy=drop;
  p.y=floor+p.air;
+ if(!p.air)settleTricks(p,dt);
  if(!p.crash&&off>.01&&p.air<1.6){
    for(const obj of c.obstacles){
      if(abs(obj.s-p.s)>obj.r+1)continue;

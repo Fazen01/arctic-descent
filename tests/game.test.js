@@ -75,7 +75,8 @@ test('jump, landing, braking and hard steering recover without a reset',()=>{
  c.bumps?.splice(0);   // this test is about the rider's own jump, not a built one
  for(let i=0;i<1300;i++)simulate(c,p,{tuck:true});
  const fast=p.speed;
- simulate(c,p,{jump:true});assert.ok(p.air>0);
+ // Brake is already down at take-off. A fresh press in the air would start a backflip.
+ simulate(c,p,{jump:true,brake:true});assert.ok(p.air>0);
  for(let i=0;i<345;i++)simulate(c,p,{brake:true});
  assert.ok(p.speed<fast*.5);assert.equal(p.air,0);
  for(let i=0;i<1500;i++){
