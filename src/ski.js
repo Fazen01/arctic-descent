@@ -56,33 +56,22 @@ export function course(trail,free=false){
  const rnd=seeded(seed*7919),gates=[],bumps=[],rocks=[],huts=[];
  const center=()=>0;
  function span(s){return width+sin(s*.027)*1.45+cos(s*.011)*1.9+ease(L-65,L,s)*4}
- // Each jump has a smooth approach and a lip. Skiers can ride it or pop early.
- function lip(x,s){
-   let h=0;
-   for(const r of bumps){
-     let d=s-r.s;
-     if(d< -8||d>4||abs(x-r.x)>r.w)continue;
-     h+=r.h*ease(r.w,r.w*.58,abs(x-r.x))*(d<=0?((d+8)/8)**1.65:1-ease(0,4,d));
-   }
-   return h;
- }
+ // No built jumps: only the real terrain gives air. `bumps` stays empty and
+ // `lip` stays zero so code that still asks for them keeps working.
+ const lip=()=>0;
  function height(x,s,source){
    const ground=source??elevation(...xy(x,s));
    const edge=abs(x)-span(s);
    if(edge>18)return ground;
    const profile=base(s);
    const tilt=clamp(ground-profile,-abs(x)*.085,abs(x)*.085)*(.58-.5*ease(L-60,L,s));
-   const packed=profile+tilt+.055*sin(.15*s+x*.15)+lip(x,s);
+   const packed=profile+tilt+.055*sin(.15*s+x*.15);
    return mix(packed,ground,max(ease(-3,17,edge),ease(-20,-42,s),ease(L+15,L+57,s)));
  }
  const spacing=(L-100)/(n-1);
  for(let i=0;i<n;i++){
    const s=50+i*spacing,offset=i?((i%2?-1:1)*(.88+.12*sin(i*1.6))*(7.1+g*.64)):0;
    gates.push({s,x:center(s)+offset,w:[5.6,5.4,5.1,4.6][g],passed:0});
-   if(i%4===2&&i<n-1){
-     let at=s+spacing*.45;
-     bumps.push({s:at,x:center(at)+(g>1?1:-1)*cos(i)*2,w:4.7,h:1.55+g*.18});
-   }
  }
  for(let s=23;s<L+45;s+=4+rnd()*6){
    let sign=rnd()<.5?1:-1;
@@ -117,7 +106,7 @@ export function replayAt(record,t){
 }
 export function simulate(c,p,input,dt=stepSize){
  if(p.done)return;
- const {trail:t,center,height,span,lip}=c;
+ const {trail:t,center,height,span}=c;
  p.time+=dt;
  p.lock=max(0,p.lock-dt);
  p.crash=max(0,p.crash-dt);
@@ -150,10 +139,8 @@ export function simulate(c,p,input,dt=stepSize){
  p.x+=p.speed*sin(p.yaw)*dt;
  p.x=clamp(p.x,center(p.s)-span(p.s)-11,center(p.s)+span(p.s)+11);
  const floor=height(p.x,p.s);
- const jump=c.bumps.find(r=>s<r.s&&p.s>=r.s&&abs(r.x-p.x)<r.w*.85);
- if(grounded&&!p.lock&&!p.crash&&(input.jump||jump)){
-   const power=(input.jump?4.7:2.5)+(jump?min(5.5,.205*p.speed*lip(p.x,p.s)):0);
-   p.vy=power-fall*p.speed*cos(p.yaw);
+ if(grounded&&!p.lock&&!p.crash&&input.jump){
+   p.vy=4.7-fall*p.speed*cos(p.yaw);
    p.y=Math.max(p.y,floor+.055);p.air=.01;p.lock=.62;p.jumps++;p.events.push('jump');
  }
  if(p.air>0){
