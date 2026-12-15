@@ -124,8 +124,9 @@ const surface=`#include <color_fragment>
   float clock=snowWeather.w;
   vec2 blown=vec2(ground.x*.021+ground.y*.006-clock*.33,ground.y*.085-ground.x*.024+clock*.021);
   float snake=texture2D(snowMap,blown).b;
-  float sheet=texture2D(snowMap,blown*vec2(.37,.41)+vec2(-clock*.05,.3)).b;
-  float drifting=smoothstep(.5,.72,snake)*smoothstep(.32,.62,sheet)*snowWeather.y*(1.-rock)*(1.-smoothstep(60.,150.,dist));
+  // The snakes come and go in sheets as wide as the drifts (no further lookup: the drift field is to hand).
+  float sheet=dune.b+.5*sin(clock*.4+bank.b*12.)*.3;
+  float drifting=smoothstep(.5,.72,snake)*smoothstep(.36,.6,sheet)*snowWeather.y*(1.-rock)*(1.-smoothstep(60.,150.,dist));
   diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.06*snowWeather.y),vec3(1.04),drifting*.7);
   relief*=1.-.6*drifting;
  }

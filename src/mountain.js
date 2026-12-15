@@ -526,7 +526,8 @@ export function createSky(){
       // from a wandering lower edge in fine rays that shimmer and drift,
       // green below and violet toward the top.
       vec3 lights=vec3(0.);
-      for(int k=0;k<2;k++){
+      // Below the horizon the ground hides the sky, so nothing is worked out there.
+      if(sky>0.)for(int k=0;k<2;k++){
         float f=float(k);
         float phase=x*(6.-2.3*f)+sin(x*(4.5+1.9*f)+time*(.12+.05*f))*1.8+f*2.1;
         float edge=.13+.12*f+.072*sin(phase+time*.18)+.017*cos(x*18.+1.+f)+.022*cos(phase*3.+1.);

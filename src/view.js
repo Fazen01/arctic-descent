@@ -219,7 +219,7 @@ export function createView(root){
   const w=weathers[climate];
   if(w.reach)scene.fog.far=w.reach*(.8+.36*gust(elapsed));
   hemi.color.copy(airColor(w,elapsed));
-  snowWeather.value.set(w.fresh,w.blow,w.night,elapsed%3600);
+  snowWeather.value.set(w.fresh,eco?0:w.blow,w.night,elapsed%3600);   // Performance mode leaves the blowing snow out
   sky.material.uniforms.pulse.value=auroraPulse(elapsed);
   const helmet=options.view===2;
   athlete.root.visible=!helmet;
