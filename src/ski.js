@@ -6,6 +6,7 @@ import {startCrash,crash,fallen,slide,strike,stunned,touch} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
 import {startRocket,rocket,boosting,topSpeed} from './rocket.js';
 import {startCarve,carving,bite,bank} from './carve.js';
+import {stepRagdoll} from './ragdoll.js';
 import {openMountain} from './offpiste.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
@@ -213,6 +214,13 @@ export function simulate(c,p,input,dt=stepSize){
  if(boost&&input.tuck&&input.brake)input={...input,tuck:false,brake:false};
  p.spring*=Math.exp(-dt*8);
  const grounded=p.air<=.001;
+ const free=open&&p.exploring&&!p.escape;
+ // A short buffer tolerates input just before contact and small gaps over
+ // ripples. One press still produces one take-off, even at low frame rates.
+ if(free){
+   p.jumpBuffer=p.crash?0:input.jump?.155:max(0,(p.jumpBuffer||0)-dt);
+   if(grounded)p.snowTime=p.time;
+ }
  const x=p.x,s=p.s,dx=x-center(s),w=span(s);
  // On an open course (offpiste.js) the deep snow is wherever there is no groomed piste.
  const off=open?c.powder(x,s):ease(w-1,w+7,abs(dx));
@@ -229,6 +237,7 @@ export function simulate(c,p,input,dt=stepSize){
  p.tuck=mix(p.tuck,input.brake?0:amount(input.tuck),1-Math.exp(-dt*6.5));
  p.brake=mix(p.brake,grounded?amount(input.brake):0,1-Math.exp(-dt*9));
  const swung=m.board&&board(p,m,input,dt,grounded);   // a snowboard: edges, stance and riding switch
+ if(swung)p.jumpBuffer=0;
  // Open course: the rider holds a line of their own instead of the piste's. `line` is that
  // line and `yaw` the skis' angle from it, so the steering below works the same way for both.
  // p.yaw itself is then the whole heading from the course's fixed frame, and the slope that
@@ -237,12 +246,21 @@ export function simulate(c,p,input,dt=stepSize){
  const fall=open?clamp(c.slope(x,s,p.yaw),-1.1,m.slope[1]):clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
  if(open)p.yaw=0;   // the slope is already measured along the skis
  const thrust=p.rocket?rocket(p,m.rocket,boost,dt):0,rebound=carving(p,m,dt,grounded,off);   // linked turns give a little back
- p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust+slipstream(p,m))*dt+rebound,m.speed[0],topSpeed(p,m,thrust));
+ let accel=out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall);
+ if(free&&grounded&&!out){
+   // On flats, pole forward with tuck. Full braking holds both edges on
+   // the snow and allows a standing pivot, including on steep approaches.
+   accel+=p.tuck*ease(5,0,p.speed)*3.2;
+   if(p.brake>.88)accel=min(accel,-5);
+ }
+ p.speed=clamp(p.speed+(accel+thrust+slipstream(p,m))*dt+rebound,free?0:m.speed[0],topSpeed(p,m,thrust));
  if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
  if(open)p.yaw=line+yaw;
  const homestretch=open?0:ease(t.length-65,t.length-10,s);
  const finishSteer=-Math.sign(dx)*ease(8,12,abs(dx))*homestretch;
- const heading=mix(p.turn*(.84+.22*p.brake-.10*p.tuck)*arcOf(p,m),finishSteer,Math.abs(finishSteer));
+ // On the open mountain, integrate the turn into the rider's line.
+ // Returning the stick to centre releases the edge without undoing it.
+ const heading=free?0:mix(p.turn*(.84+.22*p.brake-.10*p.tuck)*arcOf(p,m),finishSteer,Math.abs(finishSteer));
  let swing=(clamp(heading,-1.15,1.15)-yaw)*(1-Math.exp(-dt*(grounded?10:m.airYaw)));
  if(m.grip){
    // Edges hold only so much sideways force. Asking for more makes the skis skid and scrub speed.
@@ -255,6 +273,10 @@ export function simulate(c,p,input,dt=stepSize){
    const early=.45*p.brake;
    p.skid=mix(p.skid,grounded&&abs(swing)>limit?ease(m.slip[0]*(1-early),m.slip[1]*(1-early),slip):0,1-Math.exp(-dt*9));
    swing=clamp(swing,-limit,limit);
+ }
+ if(free){
+   if(!grounded)swing=0;
+   else if(!m.grip)swing=-yaw*(1-Math.exp(-dt*21));
  }
  if(out)swing=0;   // sliding on the snow: the rider keeps going the way they were thrown
  p.yaw+=swing;
@@ -272,9 +294,13 @@ export function simulate(c,p,input,dt=stepSize){
  // While the rider is on the snow, vy follows the vertical speed of the ground under them.
  const floor=height(p.x,p.s),drop=(floor-p.ground)/dt,flying=p.air>0;
  p.ground=floor;
- if(grounded&&!p.lock&&!p.crash&&input.jump&&!swung){
-   p.vy=m.hop-fall*p.speed*(open?1:cos(p.yaw));
-   p.lift=max(p.lift,m.reach+.055);p.lock=.62;p.jumps++;p.launch=1;p.events.push('jump');
+ const push=free?p.jumpBuffer>0&&(grounded||(!p.launch&&p.time-p.snowTime<.083)):grounded&&input.jump;
+ if(push&&!p.lock&&!p.crash&&!swung){
+   p.jumpBuffer=0;
+   // Launch relative to the moving surface. Taking the vertical component
+   // of the actual speed avoids losing the jump on a steep descent.
+   p.vy=free?m.hop+clamp(drop,-p.speed,p.speed):m.hop-fall*p.speed*(open?1:cos(p.yaw));
+   p.lift=max(p.lift,m.reach+.055);p.lock=free?.23:.62;p.jumps++;p.launch=1;p.events.push('jump');
  }
  if(p.lift>0||p.vy-m.gravity*dt>drop){
    // In flight, or the real ground is dropping away faster than gravity can follow.
@@ -296,7 +322,7 @@ export function simulate(c,p,input,dt=stepSize){
      // landed is the verdict on the rider's rotation: 0 clean, 1 sketchy, 2 not on their feet.
      // What counts is the speed into the snow, at right angles to the slope the rider lands on.
      const run=max(1,p.speed/sqrt(1+fall*fall)),impact=max(0,drop-p.vy)/sqrt(1+(drop/run)**2);
-     const landed=p.crash?0:landTricks(p,m,impact>m.slam);   // a rider already down just lands in a heap
+     const landed=p.crash?0:landTricks(p,m,impact>(free?min(m.slam,12.5):m.slam));   // a rider already down just lands in a heap
      p.spring=max(p.spring,min(1,impact/4.5));
      if(p.flight>.25||landed){
        if(!p.launch&&p.flight>.25)p.airs++;   // air from the real terrain, not from a jump
@@ -331,6 +357,7 @@ export function simulate(c,p,input,dt=stepSize){
    }
  }
  fallen(p,dt);
+ if(free&&p.crash)stepRagdoll(c,p,dt);
  if(open&&out)p.line=p.yaw;   // a rider who is down has been turned by the fall: they get up facing that way
  feel(c,p,dt,[x,s]);   // sense of speed and close calls, see feel.js
  p.top=max(p.top,p.speed);

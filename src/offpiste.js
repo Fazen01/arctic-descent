@@ -105,6 +105,15 @@ export function openMountain(guide,descent=null){
        groomed=(1-depth)*max(0,cos(away))**2;
        rate-=groomed*openRules.seek*max(steep,openRules.track)*sin(away);
      }
+     // Quicker short turns at walking speed, longer arcs as speed rises.
+     // Keep the new heading when the player releases the edge.
+     if(p.exploring&&!p.vehicle){
+       const pivot=clamp(1-p.speed/8,0,1);
+       const response=(1.34+1.42*pivot-.46*clamp((p.speed-13)/20,0,1))*
+         (1+.28*p.brake-.09*p.tuck)*(p.gear==='board'?1.09:1);
+       rate=rate*.25+p.turn*(response-.25*openRules.sweep);
+       groomed=1-(1-groomed)*.32*(1-pivot);
+     }
      if(steep>.015)rate-=(1-groomed)*openRules.seek*steep*sin(angleDiff(p.line,atan2(-gx,-gs)));
      p.line=angleDiff(p.line+rate*dt,0);
      p.steep=steep;
@@ -145,9 +154,19 @@ export function openMountain(guide,descent=null){
      }
      return false;
    }
-   // Explore stays on the same terrain across piste junctions and lift
-   // stations. Reaching the DEM boundary still ends the ride.
-   if(p.exploring&&edge>=openRules.edge){p.where=null;return false}
+   if(p.exploring){
+     p.where=null;
+     // Let the player turn back at the map edge without ending the session.
+     if(edge<openRules.edge){
+       const dx=edgeDistance(east+2,north)-edgeDistance(east-2,north);
+       const dy=edgeDistance(east,north+2)-edgeDistance(east,north-2);
+       const a=atan2(dx,dy);
+       if(cos(p.heading-a)<.15){
+         p.heading=a;p.yaw=p.line=angleDiff(a,axis);p.speed=min(p.speed,3);
+       }
+     }
+     return false;
+   }
    let where=null;
    const finish=inFinish(east,north,p.x,p.s,p.toGo);
    if(!finish)p.leavingFinish=false;

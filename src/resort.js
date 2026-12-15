@@ -86,13 +86,23 @@ export function face(batch,color,a,b,c,d){
  u.normalize();shade.set(color);
  for(const p of pts){
    batch.pos.push(p[0],p[2],-p[1]);batch.norm.push(u.x,u.y,u.z);batch.col.push(shade.r,shade.g,shade.b);
-   batch.glow?.push(color===0xf9bc72||color===0xffdd90?1:0);
+   batch.glow?.push(finishOf(color));
  }
  batch.idx.push(k,k+1,k+2);
  if(d)batch.idx.push(k,k+2,k+3);
 }
 const timber=[0x772c27,0x864032,0x593434,0x502f28,0x8b3f32,0x694337,0x613031];
 const trim=0xe1dfd2,slate=0x323944,snow=0xeff6ff;
+// Surface codes for the shared scenery shader. Keep the distant valley
+// renderer on the same daylight palette without extra material switches.
+const paintColors=new Set([...timber,0x983f30,0x8a4439]);
+const windows=new Set([0x283b54,0x344659,0x2d3f51,0x405771,0x637b93]);
+function finishOf(color){
+ if(color===0xf9bc72||color===0xffdd90)return 1;
+ if(windows.has(color))return -1;
+ if(paintColors.has(color))return -2;
+ return color===snow?-3:0;
+}
 function split(triangle,cross,sign){
  const out=[];
  for(let i=0;i<3;i++){
@@ -144,12 +154,26 @@ export function drawBuilding(batch,h,height=elevation,detail=true,plaque){
        panel(length*(i+.5)/n,top-level*3.1-2,1.48,1.25,.075,0x263645);
      continue;
    }
-   panel(length/2,base-1.6,length,1.93,.014,0x4c4849);
+   panel(length/2,bottom,length,base+.33-bottom,.014,0x4c4849);
    for(const d of [.085,length-.085])panel(d,base+.23,.17,roof(walk(d))-base-.23,.036,trim);
-   if(chalet||id===430805045||id===430805046){
-     // Board and batten around Katterjåkk. The battens stop at the rake.
-     for(let d=.31;d<length-.23;d+=.244)
-       panel(d,base+.34,.037,roof(walk(d))-base-.56,.015,0x5c3029);
+   // Narrow cover strips over the vertical timber siding. Use a dark
+   // joint and a lighter arris, both behind the frames, all in one batch.
+   if(length>1){
+     const pitch=h.large?.32:.227;
+     for(let d=.28;d<length-.21;d+=pitch){
+       const end=roof(walk(d))-base-.57;
+       panel(d,base+.34,.029,end,.016,0x522927);
+       panel(d+.023,base+.34,.018,end,.017,id%2?0xa35d49:0x9b513e);
+     }
+     if(Math.abs(cross(a)-cross(b))<.2){
+       const edgeZ=roof(a);
+       face(batch,0x3e3538,walk(0,edgeZ-.08),walk(length,edgeZ-.08),walk(length,edgeZ-.08,.31),walk(0,edgeZ-.08,.31));
+       panel(length/2,edgeZ-.08,length,.11,.31,slate);
+       for(const end of [.23,length-.23]){
+         const [x,y]=walk(end,0,.115);
+         batch.box(0x515158,x,(base+edgeZ)/2,y,.096,edgeZ-base,.096);
+       }
+     }
      if(chalet&&length>9&&dy>0)
        plaque?.('Katterjåkk',walk(length/2,top-.38,.17),Math.atan2(dy,dx),3.12);
      if(id===430805046&&length>20&&dy<0)
@@ -161,13 +185,30 @@ export function drawBuilding(batch,h,height=elevation,detail=true,plaque){
      const d=length*(i+.5)/n,z=top-(storeys-level)*3.1;
      const front=edge===long&&i===floor(n/2)&&level===0;
      const lit=(id+i*13+level*5+floor(abs(a[0])))%9<2;
-     const glass=lit?0xf9bc72:0x35485c;
+     const glass=lit?0xf9bc72:[0x283b54,0x344659,0x2d3f51,0x405771][(i+level+id)%4];
      if(front){
        panel(d,z,1.58,2.52,.04,trim);panel(d,z,1.36,2.41,.06,slate);
        panel(d,z+1.2,.92,.84,.09,glass);
        panel(d+.51,z+1.02,.16,.065,.093,0xdda455);
-       if(chalet){
+       if(length>5){
          const angle=Math.atan2(dy,dx);
+         const beam=(color,u,v,f,w,h,depth)=>{
+           const [x,y]=walk(d+u,z,v);
+           batch.box(color,x,z+f,y,w,h,depth,0,angle);
+         };
+         // Snow-loaded porch on the principal facade. Recessed door,
+         // wall lantern, timber uprights and a dark fascia below the snow.
+         beam(slate,0,.76,2.61,2.67,.17,1.58);
+         beam(snow,0,.75,2.776,2.73,.19,1.64);
+         beam(trim,0,1.53,2.565,2.69,.105,.087);
+         for(const side of [-1,1]){
+           beam(trim,side*1.1,1.22,1.21,.124,2.67,.124);
+           beam(0x68423a,side*1.1,.69,.68,.095,.089,1.16);
+           beam(snow,side*1.1,.69,.746,.102,.056,1.16);
+           beam(0x693629,side*.457,.072,.584,.37,.784,.033);
+         }
+         beam(slate,.946,.135,2.08,.22,.35,.19);
+         beam(0xffdd90,.946,.179,2.09,.149,.207,.16);
          for(let j=0;j<2;j++){
            const [x,y]=walk(d,z,.57+j*.32);
            batch.box(slate,x,z-.06-j*.17,y,2.29,.21,.65,0,angle);
@@ -182,14 +223,23 @@ export function drawBuilding(batch,h,height=elevation,detail=true,plaque){
        panel(d,z+1.14,.065,1.2,.09,trim);
        panel(d,z+1.854,w,.055,.092,trim);
        panel(d,z+.985,w+.25,.098,.107,0xc0cfdd);
+       // Projecting snowy sill and shade under the lintel.
+       const [x,y]=walk(d,z,.113);
+       batch.box(snow,x,z+1.055,y,w+.29,.072,.206,0,Math.atan2(dy,dx));
+       panel(d,z+2.434,w+.27,.061,.092,0x512d28);
+       if(lit){
+         for(const k of [-1,1])panel(d+k*w*.376,z+1.19,w*.114,1.06,.08,0x9b6b57);
+       }
      }
    }
  }
- if(detail&&!h.large&&long.length>=6&&(h.ring.length===4||chalet)){
+ if(detail&&long.length>=6&&(h.ring.length===4||chalet||h.large)){
    const pt=interpolate(long.a,long.b,.71),step=min(half*.78,3);
    const x=pt[0]-long.dy*step,y=pt[1]+long.dx*step,z=roof([x,y]);
    batch.box(slate,x,z+.63,y,.57,1.66,.58);
    batch.box(0x1f2c3c,x,z+1.45,y,.75,.19,.78);
+   batch.box(snow,x,z+1.584,y,.78,.093,.82);
+   batch.box(0x181e24,x,z+1.27,y,.62,.18,.62);
  }
  return highest+.33;
 }

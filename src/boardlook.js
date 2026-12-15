@@ -62,6 +62,6 @@ export function makeBoardLook(root,limbs,mesh){
   root.quaternion.multiply(lean).multiply(turn);
  }
  // The board comes up with the feet when the rider pulls them in (a grab or a flip).
- function raise(y){board.position.y=y}
- return {wear,pose,raise};
+ function raise(y){board.position.set(0,y,0);board.rotation.set(0,PI/2,0)}
+ return {wear,pose,raise,board};
 }

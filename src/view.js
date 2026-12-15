@@ -1,6 +1,6 @@
 import * as T from 'three';
 import {sunPosition,sunlightMaps} from './sun.js';
-import {clamp,ease,mix,replayAt,seeded} from './ski.js';
+import {clamp,ease,mix,seeded} from './ski.js';
 import {makeRider} from './rider.js';
 import {buildMountain,createSky} from './mountain.js';
 import {angleDiff,elevation,edgeDistance} from './earth.js';
@@ -49,7 +49,7 @@ function effects(scene){
    const {x,y,s,yaw,speed,air,brake,lean}=p;
    // 0 on the groomed piste, 1 in the deep snow beside it.
    const deep=c.powder?c.powder(x,s):clamp((Math.abs(x-c.center(s))-c.span(s)+1)/3,0,1);
-   if(air>.03||p.vehicle){skis.forEach(e=>e.lift());board.lift()}   // a vehicle cuts its own tracks (vehicleview.js)
+   if(air>.03||p.vehicle||p.onLift?.seated||p.crash){skis.forEach(e=>e.lift());board.lift()}   // a vehicle cuts its own tracks (vehicleview.js)
    else{
      const edge=(u,back)=>{
       const xx=x-back*Math.sin(yaw)+u*Math.cos(yaw),z=s-back*Math.cos(yaw)-u*Math.sin(yaw);
@@ -67,7 +67,7 @@ function effects(scene){
    }
    snow.visible=true;
    const cut=Math.min(1,Math.abs(lean)*.8+brake+p.spring+p.off*.5);
-   const amount=speed*(2.5+17*cut);
+   const amount=speed*(2.5+17*cut+deep*5+12*(p.down||0));
    if(air===0)emit+=dt*amount;
    const [east,north]=c.xy(x,s),angle=c.bearing(s);
    for(let i=0;i<n;i++){
@@ -80,8 +80,8 @@ function effects(scene){
      }else if(a.age<=0&&emit>=1){
       emit--;const d=rand()>.5?1:-1,dir=angle+yaw;
       a.x=east+d*.16*Math.cos(dir)-.4*Math.sin(dir);a.z=-north+.4*Math.cos(dir)+d*.16*Math.sin(dir);
-      a.y=y+.09;a.life=a.age=.17+rand()*.27;
-      a.size=(rand()<.55?.024+rand()*.045:.19+rand()*.24)*(.54+cut);
+      a.y=y+.09;a.life=a.age=.18+rand()*.26+.13*deep;
+      a.size=(rand()<.56?.019+rand()*.037:.18+rand()*.28)*(.47+cut+.18*deep);
       const side=d*(.26+rand()*(1.3+cut*2))-lean*3.2;
       a.vy=rand()*(1.65+2.35*cut);
       const behind=speed*(.06+rand()*.22);
@@ -134,11 +134,11 @@ export function createView(root){
  light.shadow.mapSize.set(1536,1536);light.shadow.normalBias=.034;light.shadow.bias=-.00032;
  Object.assign(light.shadow.camera,{left:-26,right:26,bottom:-26,top:26,near:.1,far:154});
  light.shadow.camera.updateProjectionMatrix();scene.add(hemi,light,light.target);
- const athlete=makeRider(scene),ghost=makeRider(scene,true),fx=effects(scene),rush=createSpeed(scene,root),slides=createAvalancheView(scene);
+ const athlete=makeRider(scene),fx=effects(scene),rush=createSpeed(scene,root),slides=createAvalancheView(scene);
  // The drawn ground at a world point: the course's own surface where it has one, the elevation data elsewhere.
  const groundAt=(east,north)=>{const q=c.nearest(east,north),h=elevation(east,north);return q?c.height(q[0],q[1],h):h};
  const contact=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x466492,opacity:.2,transparent:true,depthWrite:false}));
- scene.add(contact);ghost.root.visible=false;
+ scene.add(contact);
  let group,tick,c,eco=false,heading=0,pitch=0,bounce=0,roll=0,first=true,dpr=1,climate=0;
  // A look behind while an avalanche is coming down on the rider: a small picture in the corner.
  const rear=new T.PerspectiveCamera(60,16/9,.3,740),mirror=document.createElement('div');
@@ -213,10 +213,10 @@ export function createView(root){
    weather(condition);quality(low);fx.reset();rush.reset();slides.reset();first=true;
    if(mirrorOn){mirrorOn=false;mirror.style.display='none'}
  }
- function draw(p,dt,options,record,elapsed){
+ function draw(p,dt,options,elapsed){
   const {s,x,y,air,speed}=p;
   if(debug)Object.assign(debug,{p,c,camera,scene,renderer,view:api,traceSlide,slideAt});
-  tick(s,elapsed,eco,x);
+  tick(s,elapsed,eco,x,p.onLift);
   sky.material.uniforms.time.value=elapsed;
   // The weather of the moment: gusts close the view in during snowfall, the
   // northern lights tint the light on the snow, the wind moves loose snow.
@@ -228,9 +228,6 @@ export function createView(root){
   const helmet=options.view===2;
   athlete.root.visible=!helmet;
   if(!helmet)athlete.update(p,c);
-  let sample=record&&options.ghost&&!c.free&&p.time>1?replayAt(record,p.time):null;
-  ghost.root.visible=!!(sample&&Math.abs(sample.s-s)<100&&Math.hypot(sample.x-x,sample.s-s)>1.5);
-  if(ghost.root.visible){sample.gear=p.gear;ghost.update(sample,c)}   // the ghost rode what the rider rides: records are kept per gear
   fx.tick(c,p,dt,renderer.domElement.height,climate);
   // An avalanche (p.slide, set by the mountain agent's logic): see avalancheview.js.
   slides.update(p.slide||null,dt,groundAt,climate,scene.fog);

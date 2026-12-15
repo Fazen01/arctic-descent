@@ -189,31 +189,60 @@ function finish(out){
  return geometry;
 }
 const P=(x,y,z)=>new T.Vector3(x,y,z);
-// A leafless mountain birch one metre tall: a leaning trunk, a crown of branches and fine twigs.
+// Crooked, multi-stem mountain birch. The forks start low and the tips
+// sweep up through the crown. Each tree shares one of a few instanced meshes.
 export function birchShape(seed=3){
- const rand=seeded(seed),out={position:[],color:[]},bark=new T.Color(0x594452),pale=new T.Color(0x9b8788),white=new T.Color(0xc9c8d2),grey=new T.Color(0x8f8795);
- const top=P(.05,.82,.02);
- // Pale bark low on the trunk, darkening toward the crown.
- tube(out,P(0,-.06,0),P(.012,.24,.005),.03,.025,5,white);
- tube(out,P(.012,.24,.005),P(.024,.46,.012),.025,.019,5,grey);
- tube(out,P(.024,.46,.012),top,.019,.008,5,bark);
- for(let i=0;i<7;i++){
-  const f=.26+.5*i/6,a=i*2.4+rand()*.8,reach=.2+.16*rand(),dx=cos(a)*reach,dz=sin(a)*reach;
-  const start=P(.02+.03*f,f,.01),end=P(dx,f+.24+.1*rand(),dz);
-  tube(out,start,end,.012,.006,3,bark);
-  tube(out,end,P(dx*1.4,end.y+.2,dz*.8),.006,.002,3,pale);
-  tube(out,end,P(dx*.9+dz*.3,end.y+.15,dz*1.5-dx*.3),.005,.002,3,pale);
+ const rand=seeded(seed),out={position:[],color:[]};
+ const bark=new T.Color(0x584441),silver=new T.Color(0xc2b7ad),twig=new T.Color(0x694e46);
+ const drift=.08+.15*rand();
+ for(let j=0;j<3;j++){
+   const yaw=j*2.35+rand(),rise=j?(.48+.42*rand()):1,radius=j?.013:.021;
+   const spread=j?.21+.14*rand():.075;
+   let a=P(0,-.076,0);
+   for(let i=1;i<=6;i++){
+     const f=i/6,r=spread*Math.pow(f,.81);
+     const b=P(drift*f*f+r*cos(yaw)+.052*(rand()-.5),f*rise,r*sin(yaw)+.075*(rand()-.5));
+     const grey=silver.clone().lerp(bark,min(1,f*.96+.24*rand()));
+     tube(out,a,b,radius*(1.16-f*.94),radius*(1-f*.94),i<4?5:3,grey);
+     if(i===2||i===3){
+       const knot=a.clone().lerp(b,.31);
+       tube(out,knot,knot.clone().lerp(b,.085),radius*(1.18-f*.94),radius*(1.15-f*.94),5,bark);
+     }
+     if(i>1){
+       const dir=yaw+i*2.41+rand()*.63,reach=(.11+.15*rand())*rise;
+       const x=cos(dir)*reach,z=sin(dir)*reach;
+       const start=a.clone().lerp(b,rand()*.35),fork=start.clone().add(P(x*.66,.07+.065*rand(),z*.66));
+       tube(out,start,fork,.008*rise,.0048,3,bark);
+       for(const side of [-1,1]){
+         const k=.51*side;
+         const end=fork.clone().add(P(.032+x*.4-k*z,.05+.12*rand(),.46*z+k*x));
+         tube(out,fork,end,.0047,.0019,3,twig);
+         for(let n=0;n<2;n++){
+           const tip=end.clone().add(P(.05*(rand()-.35)+n*x*.23,.03+.09*rand(),.08*(rand()-.5)+z*.26));
+           tube(out,n?end:fork.clone().lerp(end,.55),tip,.0023,.00056,3,twig);
+         }
+       }
+     }
+     a=b;
+   }
  }
- tube(out,top,P(.09,1,.05),.007,.002,3,pale);
  return finish(out);
 }
-// Scrub one metre tall: a fan of bare shoots.
+// Low, reddish willow shoots. Several offset fans emerge through one drift.
 export function scrubShape(seed=5){
- const rand=seeded(seed),out={position:[],color:[]},shoot=new T.Color(0x6f4338),tip=new T.Color(0x9a6a55);
- for(let i=0;i<8;i++){
-  const a=i*.785+rand(),lean=.25+.5*rand(),h=.6+.4*rand(),mid=P(cos(a)*lean*.5,h*.55,sin(a)*lean*.5),end=P(cos(a)*lean,h,sin(a)*lean);
-  tube(out,P(cos(a)*.03,-.05,sin(a)*.03),mid,.012,.008,3,shoot);
-  tube(out,mid,end,.008,.002,3,tip);
+ const rand=seeded(seed),out={position:[],color:[]},shoot=new T.Color(0x503635),tip=new T.Color(0x905848);
+ for(let i=0;i<11;i++){
+   const a=i*2.4+rand(),lean=.24+.39*rand(),h=.33+.63*rand();
+   const base=P((i%3-1)*.26,-.063,.09*cos(i));
+   const mid=base.clone().add(P(cos(a)*lean*.59,h*.62,sin(a)*lean*.5));
+   const end=mid.clone().add(P(.11+cos(a)*lean*.31,h*.46,sin(a)*lean*.32));
+   tube(out,base,mid,.016,.009,3,shoot);
+   tube(out,mid,end,.009,.0023,3,tip);
+   for(const side of [-1,1]){
+     const stem=mid.clone().lerp(end,.15+.46*rand());
+     const bud=stem.clone().add(P(.1+.14*cos(a+side),.12+.14*rand(),.19*sin(a+side)));
+     tube(out,stem,bud,.006,.0014,3,tip);
+   }
  }
  return finish(out);
 }
@@ -277,7 +306,7 @@ function fading(near,far,side=T.FrontSide){
 // poles and sign the course draws itself.
 export function createScenery(c,group,kit,skip=[]){
  const {landClass,height}=kit,tiles=new Map(),queue=[];
- const birches=[birchShape(3),birchShape(8)],scrub=scrubShape(),rock=[rockShape(2,1),rockShape(5,1)],stone=rockShape(3,0);
+ const birches=[3,8,19,77].map(birchShape),scrub=scrubShape(),rock=[rockShape(2,1),rockShape(5,1)],stone=rockShape(3,0);
  const reach={trees:[150,235],small:[140,205]};
  const treeMaterial=fading(...reach.trees,T.DoubleSide),smallMaterial=fading(...reach.small,T.DoubleSide),rockMaterial=kit.rockMaterial??kit.material;
  const marked=c.sceneryMarked??=new Set();
@@ -292,17 +321,19 @@ export function createScenery(c,group,kit,skip=[]){
  function build(t){
   const data=sceneryIn(t.i,t.j,landClass,height),g=new T.Group(),key=tileKey(t.i,t.j),first=!marked.has(key);
   marked.add(key);
-  // Trees in two shapes, each leaning its own way.
-  t.trees=[0,1].map(k=>instanced(g,birches[k],treeMaterial,data.trees.filter((_,n)=>n%2===k),tree=>{
-   at.set(tree.east,tree.height,-tree.north);quaternion.setFromEuler(euler.set(.1*sin(tree.turn*3),tree.turn,.1*cos(tree.turn*5)));size.setScalar(tree.tall);
+  // Vary the width and lean, retaining the mapped tree positions.
+  t.trees=birches.map((shape,k)=>instanced(g,shape,treeMaterial,data.trees.filter((_,n)=>n%birches.length===k),tree=>{
+   at.set(tree.east,tree.height,-tree.north);quaternion.setFromEuler(euler.set(.1*sin(tree.turn*3),tree.turn,.1*cos(tree.turn*5)));size.set(1+.22*sin(tree.turn*4),1,.85+.3*cos(tree.turn)).multiplyScalar(tree.tall);
   })).filter(Boolean);
   t.small=[instanced(g,scrub,smallMaterial,data.bushes,bush=>{
-   at.set(bush.east,bush.height,-bush.north);quaternion.setFromEuler(euler.set(0,bush.turn,0));size.set(bush.size*1.3,bush.size,bush.size*1.3);
+   at.set(bush.east,bush.height,-bush.north);quaternion.setFromEuler(euler.set(0,bush.turn,0));size.set(1.34+.35*sin(bush.turn*3),.82+.21*cos(bush.turn*5),1.04).multiplyScalar(bush.size);
   },false),instanced(g,stone,smallMaterial,data.rocks.filter(r=>!r.solid),r=>{
    at.set(r.east,r.height-r.burial*r.size,-r.north);quaternion.setFromEuler(euler.set(.16,r.turn,.34*cos(r.turn*4)));size.setScalar(r.size);
   },false)].filter(Boolean);
   const solid=data.rocks.filter(r=>r.solid);
-  t.outcrops=solid;
+  // Transfer diffuse occlusion to the snow even beyond the shadow map.
+  t.outcrops=[...solid,...data.trees.map(o=>({...o,size:.43*o.tall,strength:88})),
+    ...data.bushes.map(o=>({...o,strength:52}))];
   t.rocks=[0,1].map(k=>instanced(g,rock[k],rockMaterial,solid.filter((_,n)=>n%2===k),r=>{
    at.set(r.east,r.height-(.09+r.burial)*r.size,-r.north);
    quaternion.setFromEuler(euler.set(min(.66,r.slope*(.32+r.burial)),r.turn,.17*cos(r.turn*7),'YXZ'));

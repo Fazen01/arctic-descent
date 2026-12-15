@@ -11,7 +11,7 @@ export const liftLabels={chair:'Chairlift',tbar:'T-bar lift',platter:'Button lif
 // Shared with the lift scenery in mountain.js (liftCars), which draws the towers,
 // cables and passing chairs. Keep the two in step.
 export const liftMotion={speed:2.9,inset:34,offset:2.1,sag:.57,seat:2.935,
- spacing:{chair:32,tow:18},gap:{chair:76,tow:51},mast:{chair:11.18,tow:6.88},station:{chair:3.5,tow:3.2}};
+ spacing:{chair:32,tow:18},gap:{chair:50,tow:51},mast:{chair:11.18,tow:6.88},station:{chair:3.5,tow:3.2}};
 
 export const lifts=osm.lifts.map(l=>{
  const line=route([l.id]),kind=kinds[l.type]||'tbar';
@@ -77,7 +77,15 @@ export function newLiftRide(course,clock=0,setup={}){
 function place(course,p){
  const L=p.onLift,{geo}=course,chair=L.kind==='chair';
  const car=geo.position(1,L.u),here=geo.position(1,L.r);
- Object.assign(L.carrier,{x:car.x,y:car.y,z:car.z,angle:car.angle,visible:L.u>-12&&L.u<geo.total+6});
+ // Bring the incoming grip around the lower bullwheel, tangent to the
+ // departing cable. It should never approach through the queue.
+ const radius=liftMotion.offset;
+ if(L.u<0){
+   const t=geo.towers[0],a=L.u/radius;
+   car.x=t.x+radius*cos(t.angle-a);car.y=t.y-radius*sin(t.angle-a);
+   car.z=t.h;car.angle=t.angle-a;
+ }
+ Object.assign(L.carrier,{x:car.x,y:car.y,z:car.z,angle:car.angle,visible:L.u>=-PI*radius&&L.u<geo.total+6&&L.off<2.8});
  const east=here.x+cos(here.angle)*L.lat,north=here.y-sin(here.angle)*L.lat;
  const ground=elevation(east,north),q=course.nearest(east,north);
  if(q){p.x=q[0];p.s=q[1]}

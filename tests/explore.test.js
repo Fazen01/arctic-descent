@@ -5,6 +5,7 @@ import {loadTerrain,elevation,highestPoint,extent} from '../src/earth.js';
 import {measureTrails,trails,openCourse,newRun,simulate} from '../src/ski.js';
 import {descents} from '../src/descents.js';
 import {dropPoint,liftDirection,stationOrder,boardingDistance} from '../src/explore.js';
+import {queue} from '../src/boarding.js';
 import {lifts,liftGeometry} from '../src/lifts.js';
 import {buildings} from '../src/resort.js';
 import {cliff,coverWithStands,openWood} from '../src/landscape.js';
@@ -28,7 +29,7 @@ test('only an explicit Avalanche Escape starts a slide, even if an ordinary run 
  for(let i=0;i<1200;i++)simulate(c,p,{steer:0,tuck:true});
  assert.ok(!p.slide&&!p.escape&&p.dist>5);
 });
-test('Explore crosses the finish and stops beside lift bases without ending, until the terrain edge',()=>{
+test('Explore crosses the finish and stops beside lift bases without ending, including a turn at the terrain edge',()=>{
  const c=openCourse(trails[0]),p=newRun(c);
  p.exploring=true;p.dist=180;
  for(const [x,y] of [c.finish,...lifts.map(l=>l.bottom)]){
@@ -40,12 +41,12 @@ test('Explore crosses the finish and stops beside lift bases without ending, unt
  c.place(p,...c.finish,0,0);p.leavingFinish=false;
  assert.ok(c.arrive(p)&&p.where.kind==='finish');
  p.exploring=true;c.place(p,...extent.corners[0],0,0);
- assert.ok(c.arrive(p)&&p.where.kind==='edge');
+ assert.ok(!c.arrive(p)&&!p.where);
 });
 test('map numbering, station compass and Katterjåkk queue match the terrain',()=>{
  assert.deepEqual(new Set(stationOrder),new Set(lifts));
  for(const lift of lifts){
-   const [east,north]=lift.bottom,near=liftDirection({east,north:north-5,heading:0});
+   const {east,north}=queue(lift),near=liftDirection({east,north:north-5,heading:0});
    assert.equal(near.lift,lift);assert.equal(near.arrow,'↑');assert.ok(near.metres<boardingDistance);
  }
  const house=buildings().find(h=>h.id===970732947),wheel=liftGeometry(stationOrder[0]).towers[0];

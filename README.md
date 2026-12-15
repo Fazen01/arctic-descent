@@ -6,15 +6,15 @@ On this development branch, run `npm ci` once and `npm run build` to refresh [in
 
 ## First run
 
-Choose **Start run** for the gentle descent to Katterjåkk. Make small early turns between matching flags. Tuck on straights, ease off on bends and steer toward the next gate as you clear the current one. A missed gate adds two seconds. There are no built jumps: air comes only from the real shape of the mountain. The finish is marked **MÅL**.
+Choose **Start run** for continuous free skiing. Follow the piste or pick your own line. Crossing a finish keeps you on the mountain. **Race** against computer skiers and **Avalanche Escape** are optional challenges with their own results. Ordinary descents including Nordalsfjäll have no avalanches.
 
-Choose **Explore** to start at Nordalsfjäll, select another point on the terrain, or ride any of the six lifts. The blue arrow marks your position and the red pin marks your next start. **Full area** includes the back of Nordalsfjäll. Cross between pistes without ending the run. The compass points to the nearest lower station. When the ride prompt appears, use **Enter** or tap the prompt. Where two lifts are close, choose one. Use **Space** to skip the ride and **Ski from here** to continue at the top.
+**Ride a lift** by following the compass to a bottom station and gliding between the blue flags below 15 km/h. Slow down with S or the down arrow. You skate into position, take the next carrier and glide clear at the top. Hold W to fast-forward, or use Space to skip the ride. Ski to the next lift or head downhill anywhere.
 
-In **Trail map**, select **Katterjåkk** or **Riksgränsen** beside a mountain icon for a full descent. **Free ski** has no gates and ends at the finish, at a lift stop or at the edge of the terrain. Press **T** and choose **Explore from here** to keep skiing past finishes. Use the 3D terrain button to rotate the model, scroll or pinch to zoom, and double-click to reset the view.
+**Explore** opens the travel map. The blue arrow marks your position and the red pin marks your next start. Select a spot on open terrain, a summit or a numbered lift to move there. **Full area** includes the back of Nordalsfjäll. Close the map to continue riding. The separate **Trail map** offers named runs and a rotatable 3D terrain view.
 
-**Off-piste** opens the ordinary freeride lines, including Nordalsfjäll. Avalanches occur only when you explicitly choose **Avalanche Escape** and start a challenge.
+**Tricks** work anywhere you can jump. In Fun, tap a direction just after takeoff for a full rotation. Release and tap again to chain rotations if you have enough height. A late flip, incomplete spin or hard landing can send you tumbling. In Realistic, hold Jump while starting a front or back flip, tuck to rotate and release to slow down. Look for natural drops for longer air.
 
-Use **Settings** to choose clear sky, low sun, snowfall or aurora, change units and camera, toggle audio or hide the personal best ghost. Performance mode reduces resolution and removes dynamic shadows. Auto adjusts quality on slower devices. The game saves each time trial record and replay in local browser storage when available. Moving the HTML file or changing browsers can give you a fresh score history.
+Use **Settings** to choose clear sky, low sun, snowfall or aurora, change units and camera or toggle audio. Performance mode reduces resolution and removes dynamic shadows. Auto adjusts quality on slower devices.
 
 | Action | Keyboard | Standard gamepad |
 | --- | --- | --- |
@@ -25,13 +25,17 @@ Use **Settings** to choose clear sky, low sun, snowfall or aurora, change units 
 | Change view | C | Y |
 | Pause or resume | Esc or P | Menu |
 | Restart | R | Pause menu |
-| Explore in Free ski | T | Pause → Explore |
-| Board a nearby lift | Enter | Select |
+| Travel map | T | Select |
+| Front flip / backflip | W / S in the air | Right stick up / down |
+| Side flip | Q / E | LB / RB |
+| Grab | Hold G | Hold LB + RB |
+| Spin | X | X |
+| Fast-forward lift | Hold W | Hold RT |
 | Skip the ride | Space | A |
 | Scenic view | H | Settings |
 | Sound or fullscreen | M or F | On-screen buttons |
 
-Touch controls appear on devices with a coarse pointer. Landscape orientation gives a wider view of upcoming gates.
+Touch controls appear on devices with a coarse pointer. Landscape orientation gives a wider view of the slope.
 
 ## Terrain and course measurements
 
@@ -79,7 +83,7 @@ node tests/browser.mjs
 node tests/explore.mjs
 ```
 
-The build only needs the supplied assets and installed packages. The tests sample each course profile every two metres against its source and check race and free ski behavior. They check the game against the bundled elevation data. They cannot establish real-world survey accuracy. The Chrome test opens the same standalone file, checks for unexpected network requests, completes a race and verifies that the record and replay survive.
+The build only needs the supplied assets and installed packages. The tests sample each course profile every two metres against its source and check race and free ski behavior. They check the game against the bundled elevation data. They cannot establish real-world survey accuracy. The Chrome tests open the standalone file, check for unexpected network requests and exercise tricks, uninterrupted skiing, map travel, chairlifts, surface lifts, vehicles and optional challenges.
 
 ### Optional data refresh
 

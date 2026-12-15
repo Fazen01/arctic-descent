@@ -1,13 +1,13 @@
 import * as T from 'three';
 import {elevation,liftLines,village,nearestPiste} from './earth.js';
 import {landClass} from './range.js';
-import {liftGeometry,liftMotion} from './lifts.js';
+import {liftById,liftGeometry,liftMotion} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
 import {snowMaterial,snowWeather} from './snow.js';
 import {createTerrain} from './terrain.js';
 import {mark} from './feel.js';
 import {jumpMarkers} from './jumpmarks.js';
-import {createScenery,gradeColors,clearOf} from './scenery.js';
+import {createScenery,gradeColors,clearOf,rockShape} from './scenery.js';
 import {buildings,obstructs,drawBuilding as cabin,registerBuilding} from './resort.js';
 import {roadPiece} from './railway.js';
 // The course being built. Trees, pylons and loose rocks are reported to feel.js so the
@@ -27,24 +27,9 @@ const white=0xf5faff,steel=0x25384c,metal=0x4e6278,red=0xe83e2f,blue=0x096ace,in
 const vector=(x,y,s)=>new T.Vector3(x,y,-s);
 const cube=new T.BoxGeometry(),tube=new T.CylinderGeometry(1,1,1,6),axis=new T.Vector3(0,1,0);
 const vertex=new T.Vector3(),normal=new T.Vector3(),rot=new T.Quaternion(),tint=new T.Color(),size=new T.Vector3();
-// Reuse a few angular, fractured outcrop shapes with separate snow caps.
-function outcrop(seed){
- const geo=new T.IcosahedronGeometry(1,1),p=geo.attributes.position;
- for(let i=0;i<p.count;i++){
-   const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-   const r=.97+.18*sin(seed+x*7+z*2.7+y*4)+.09*cos(seed*3+9.1*z-y*8);
-   p.setXYZ(i,x*r+.14*y,y*(.95+.13*r)+.18*x,z*r);
- }
- geo.computeVertexNormals();
- const cap=geo.clone(),v=cap.attributes.position;
- for(let i=0;i<v.count;i++){
-   const y=v.getY(i),x=v.getX(i),z=v.getZ(i);
-   v.setXYZ(i,x*.94,.32+.77*y+.123*sin(z*3.1+x*4+seed),z*.94);
- }
- cap.computeVertexNormals();
- return [geo,cap];
-}
-const crags=Array.from({length:6},(_,i)=>outcrop(i+2));
+// The smaller blocks beside the marked piste use the same chipped
+// edges and snow caps as the larger rock bands around the resort.
+const crags=Array.from({length:5},(_,i)=>rockShape(i+2,1));
 
 // The colours of window panes. After dark they shine with the light inside.
 const lit=new Set([0xffc252,0xfdb650,0xffc255,0xffba57]);
@@ -67,7 +52,10 @@ class Batch{
     if(quaternion){vertex.applyQuaternion(quaternion);normal.applyQuaternion(quaternion)}
     vertex.add(pos);
     this.pos.push(vertex.x,vertex.y,vertex.z);this.norm.push(normal.x,normal.y,normal.z);
-    this.col.push(tint.r,tint.g,tint.b);this.glow.push(lamp);
+    const stone=geo.attributes.color;
+    if(stone)this.col.push(stone.getX(i),stone.getY(i),stone.getZ(i));
+    else this.col.push(tint.r,tint.g,tint.b);
+    this.glow.push(lamp);
    }
    if(geo.index)for(const i of geo.index.array)this.idx.push(i+o);
    else for(let i=0;i<a.count;i++)this.idx.push(i+o);
@@ -93,12 +81,9 @@ class Batch{
  }
 }
 function boulder(b,c,x,s,r,rand){
- const y=c.height(x,s),h=r*(.37+rand()*.53),d=r*(.77+rand()*.51);
- const angle=rand()*6.2,rock=rand()<.4?0x435573:0x303f53;
- const q=rot.setFromEuler(new T.Euler(rand()*.29,angle,rand()*.36));
- const [base,cap]=crags[Math.floor(rand()*crags.length)];
- b.part(base,rock,vector(x,y-.07,s),r,h,d,q);
- b.part(cap,0xe5f2ff,vector(x-.067*r,y+h*.19,s),r*.97,h,d,q);
+ const y=c.height(x,s),a=rand()*6.28,shape=crags[Math.floor(rand()*crags.length)];
+ const q=rot.setFromEuler(new T.Euler(rand()*.18,a,rand()*.22));
+ b.part(shape,white,vector(x,y-r*.22,s),r*1.14,r*.81,r*.91,q);
 }
 function birch(b,c,x,s,h,rand){
  if(riding&&groomedElsewhere(riding,...(c.xy?c.xy(x,s):[x,s])))return;
@@ -179,14 +164,45 @@ function gate(b,c,g,i){
 }
 function tower(b,x,s,y,h,angle,tow){
  if(riding)mark(riding,'pylon',x,s,tow?.22:.4);
- const offset=d=>[x+cos(angle)*d,s-sin(angle)*d];
- b.line(metal,[x,y-1,s],[x,h,s],tow?.143:.263);
- b.box(steel,x,h,s,4.9,.26,.4,0,-angle);
- b.box(0xf95422,x,y+.8,s,.72,2.55,.72);
+ const at=(d,z,f=0)=>[x+cos(angle)*d+sin(angle)*f,z,s-sin(angle)*d+cos(angle)*f];
+ const zinc=0x87919b,iron=0x343b44;
+ if(tow){
+   b.line(iron,at(0,y-.8),at(0,h),.138);
+   // Service ladder and its standoffs.
+   for(const d of [-.145,.145])b.line(zinc,at(d,y+.42,.23),at(d,h+.39,.23),.019);
+   for(let z=y+.54;z<h;z+=.39)b.line(zinc,at(-.15,z,.23),at(.15,z,.23),.021);
+ }else{
+   // Open, tapering steel trestle with alternating diagonals.
+   const corner=(d,f,t)=>at(d*(.66-.42*t),mix(y-.45,h,t),f*(.57-.36*t));
+   for(const d of [-1,1])for(const f of [-1,1]){
+     b.line(iron,corner(d,f,0),corner(d,f,1),.072);
+     for(let j=0;j<9;j++){
+       const t=j/9;
+       const a=corner(d,f,t),u=corner(-d,f,t),v=corner(d,-f,t);
+       if(d===1)b.line(zinc,a,u,.028);
+       if(f===1)b.line(zinc,a,v,.028);
+       b.line(steel,a,corner(j%2?-d:d,j%2?f:-f,t+1/9),.035);
+     }
+   }
+ }
+ b.box(iron,x,h,s,4.95,.22,.38,0,-angle);
+ b.box(zinc,x,h+.13,s,5.08,.06,.47,0,-angle);
+ const pad=tow?.55:1.55;
+ b.box(0xd75024,x,y+.55,s,pad,2.4,pad,0,-angle);
+ for(const z of [.33,1.29])b.box(0x752f25,x,y+z,s,pad+.02,.061,pad+.02,0,-angle);
  for(const d of [-1,1]){
-  const [u,v]=offset(1.7*d),[p,q]=offset(2.1*d);
-  b.line(metal,[x,h-1.6,s],[u,h,v],.082);
-  b.box(metal,p,h+.14,q,.38,.28,1.65,0,-angle);
+   b.line(iron,at(0,h-1.6),at(1.7*d,h),.075);
+   const p=at(2.1*d,h-.08);
+   b.box(iron,p[0],p[1],p[2],.24,.13,1.62,0,-angle);
+   for(const k of [-.61,-.205,.205,.61]){
+     const z=h+.006;
+     b.line(ink,at(2.1*d-.087,z,k),at(2.1*d+.087,z,k),.174);
+     b.line(zinc,at(2.1*d-.106,z,k),at(2.1*d+.106,z,k),.113);
+   }
+   for(const f of [-.63,.63]){
+     b.line(zinc,at(d*1.65,h,f),at(d*1.65,h+.82,f),.024);
+     b.line(zinc,at(0,h+.82,f),at(d*1.65,h+.82,f),.024);
+   }
  }
 }
 // A low return wheel spans the two cable ends. If a groomed approach
@@ -218,15 +234,64 @@ function terminal(b,t,tow,clear){
  }
  const [e,,n]=post,z=elevation(e,n);
  b.line(steel,post,[e,z-.8,n],tow?.25:.39);
- b.box(0xf37825,e,z+.77,n,.91,1.93,.91,0,-angle);
+ b.box(0xdd522b,e,z+.77,n,.91,1.93,.91,0,-angle);
+ for(const a of [.13,1.14])b.box(steel,e,z+a,n,.94,.062,.94,0,-angle);
+ // Bolted gear case, vents, a shallow lip of snow over the housing.
+ const w=tow?2.45:5,d=tow?1.83:4.7;
+ for(const side of [-1,1]){
+   for(let i=0;i<6;i++)b.box(steel,...at(0,side*(d/2+.012),.42+.062*i),w*.42,.03,.045,0,-angle);
+   b.line(metal,at(side*w*.48,-d/2,.27),at(side*w*.48,-d/2,1.02),.043);
+   b.line(metal,at(side*r-.2,0,-.17),at(side*r+.2,0,-.17),.16);
+ }
 }
-function riderOnLift(b,x,y,col){
- b.box(col,x,y+1.04,0,.4,.59,.275);
- b.box(ink,x,y+1.49,0,.29,.3,.28);
+function loadingLane(b,t,lift,parent){
+ const {x,y,angle}=t;
+ const at=(d,f,z=0)=>{
+   const e=x+cos(angle)*d+sin(angle)*f,n=y-sin(angle)*d+cos(angle)*f;
+   return [e,elevation(e,n)+z,n];
+ };
+ for(const side of [-1,1]){
+   const d=3.8+side*2.15;
+   for(const f of [-5,-2.5,0]){
+     b.line(ink,at(d,f,-.36),at(d,f,f===-5?3.04:1.13),.04);
+     b.line(0x309bc3,at(d,f,.1),at(d,f,.88),.052);
+     if(f<0)b.line(0xc03c27,at(d,f,.92),at(d,f+2.5,.92),.017);
+   }
+   const flag=at(d+side*.31,-5,1.9);
+   b.box(0x086aa1,...flag,.63,1.43,.045,0,-angle);
+   for(const z of [-.53,.52])b.box(white,flag[0],flag[1]+z,flag[2],.64,.075,.05,0,-angle);
+   for(const k of [-1,1])b.box(white,flag[0]+cos(angle)*k*.113,flag[1],flag[2]-sin(angle)*k*.113,.32,.084,.06,-k*.84,-angle);
+ }
+ const [e,z,n]=at(3.8,-5,3.04);
+ b.box(ink,e,z,n,4.4,.85,.11,0,-angle);
+ for(const side of [-1,1]){
+   const f=-5+side*.064,[a,,b0]=at(3.8,f);
+   plaque(parent)(lift.name,[a,b0,z],-angle+(side===1?PI:0),4.3);
+ }
+}
+// Small passengers are batched into their carriers. Rounded shells,
+// helmets and bent limbs read through the moving cables at a distance.
+const padded=new T.SphereGeometry(1,9,6);
+function riderOnLift(b,x,y,col,sitting=false){
+ const shell=(color,h,z,a,breadth,depth)=>b.part(padded,color,vector(x,y+h,z),a,breadth,depth);
+ const mid=sitting?.86:1.04;
+ shell(col,mid,.025,.225,.348,.159);
+ shell(steel,mid-.02,-.13,.147,.206,.078);
+ shell(ink,mid+.44,.083,.15,.17,.162);
+ shell(0xe19740,mid+.43,.142,.16,.058,.13);
+ shell(ink,mid+.502,.075,.159,.124,.173);
  for(const d of [-1,1]){
-  b.line(steel,[x+.1*d,y+.81,0],[x+.155*d,y+.093,0],.082);
-  b.box(0xea4a2d,x+.156*d,y+.057,0,.094,.069,1.68);
-  b.line(col,[x+d*.205,y+1.22,0],[x+.3*d,y+.86,-.25],.075);
+   const u=x+.154*d,ankle=sitting?.48:.016;
+   const hip=[x+.109*d,y+mid-.259,0],knee=[u,y+mid-(sitting?.272:.56),sitting?.38:.145];
+   b.line(steel,hip,knee,.11);b.line(steel,knee,[u,y+.157,ankle],.093);
+   b.box(ink,u,y+.128,ankle,.15,.184,.314);
+   b.box(0xd23e24,u,y+.038,ankle,.099,.037,1.66);
+   b.line(0xe15d2b,[u,y+.038,ankle+.83],[u,y+.135,ankle+.948],.05);
+   const elbow=[x+.305*d,y+mid-.105,-.039],hand=[x+.245*d,y+mid-.178,.216];
+   b.line(col,[x+.182*d,y+mid+.17,0],elbow,.092);
+   b.line(col,elbow,hand,.078);
+   b.line(ink,hand,[hand[0],hand[1]+.067,.257],.073);
+   b.line(ink,hand,[x+d*.37,y+.16,-.72],.014);
  }
 }
 function finishCrowd(b,c,rng){
@@ -261,7 +326,8 @@ function liftCars(c,mat,group,everywhere=false){
    const near=everywhere||c.pieces.some((a,i)=>i%8===0&&l.pts.some(([x,y])=>(x-a.x)**2+(y-a.y)**2<400**2));
    if(!near)continue;
    // One cable layout shared with the lift ride (src/lifts.js): low station terminals at both ends.
-   const {towers,n,step,position}=liftGeometry(l);
+   const {towers,n,step,position}=liftGeometry(l),lift=liftById(l.id);
+   if(everywhere)loadingLane(b,towers[0],lift,group);
    for(const t of towers){
      const {x,y,ground,h,angle}=t;
      const q=c.nearest(x,y);
@@ -282,16 +348,26 @@ function liftCars(c,mat,group,everywhere=false){
    for(let i=0;i<count;i++){
     const seat=new Batch(),d=i%2?1:-1;
     if(tow){
-     seat.line(steel,[0,0,0],[0,2.08,0],.027);
-     seat.box(steel,0,.68,0,1.05,.068,.07);
-     if(d>0)riderOnLift(seat,.005,.06,[red,blue,steel,gold][Math.floor(rand()*4)]);
+     seat.line(steel,[0,d>0?.68:.85,0],[0,2.08,0],.027);
+     seat.line(ink,[0,1.84,0],[0,2.12,0],.106);
+     if(lift.kind==='platter')seat.line(red,[0,.615,0],[0,.68,0],.175);
+     else seat.box(ink,0,.68,0,1.05,.078,.09);
+     if(d>0)riderOnLift(seat,lift.kind==='platter'?0:.29,.013,[red,blue,steel,gold,0x117f84][Math.floor(rand()*5)]);
     }else{
      seat.line(metal,[0,0,0],[0,-1.31,0],.053);
      seat.box(metal,0,-1.26,0,2.68,.084,.085);
      for(const side of [-1,1])seat.line(metal,[side*1.31,-1.26,0],[side*1.31,-3.04,0],.051);
      seat.box(ink,0,-3.03,0,2.74,.19,.66);
      seat.box(steel,0,-2.61,d*.32,2.64,.72,.11);
-     seat.box(red,0,-2.4,d*.32,2.64,.16,.13);
+     seat.box(red,0,-2.4,d*.32,2.64,.125,.13);
+     for(const i of [-1,0,1]){
+       seat.box(0x35485c,i*.837,-2.92,0,.803,.09,.63);
+       seat.box(ink,i*.837,-2.64,d*.25,.803,.42,.09);
+     }
+     seat.line(metal,[-1.28,-2.42,-.45*d],[1.28,-2.42,-.45*d],.035);
+     for(const side of [-1,1])seat.line(metal,[1.28*side,-2.42,-.45*d],[1.28*side,-2.42,.3*d],.035);
+     seat.box(steel,0,0,0,.19,.16,.56);
+     if(d>0&&i%3!==0)riderOnLift(seat,-.44,-3.47,[red,blue,steel,gold][i%4],true);
     }
     const car=seat.mesh(mat);group.add(car);cars.push(car);
     if(tow){
@@ -299,18 +375,19 @@ function liftCars(c,mat,group,everywhere=false){
      cable.position.y=2;car.add(cable);
     }
    }
-   lines.push((ex,ny,time,limit)=>{
+   lines.push((ex,ny,time,limit,rider)=>{
     let m=Infinity,at=0;
     for(let i=0;i<=n;i++){
      const a=towers[i],r=(a.x-ex)**2+(a.y-ny)**2;
      if(r<m){m=r;at=i*step}
     }
     frames.visible=m<(limit+40)**2;
-    const spacing=tow?18:32;
+    const spacing=tow?liftMotion.spacing.tow:liftMotion.spacing.chair;
     cars.forEach((car,i)=>{
      const d=i%2?1:-1;
-     const s=spacing*(Math.floor(at/spacing)+Math.floor(i/2)-5)+d*((time*2.9)%spacing);
-     car.visible=s>=0&&s<n*step&&m<170**2;
+     const s=spacing*(Math.floor(at/spacing)+Math.floor(i/2)-5)+d*((time*liftMotion.speed)%spacing);
+     const occupied=d===1&&rider?.id===l.id&&Math.abs(s-rider.u)<spacing*.39;
+     car.visible=!occupied&&s>=0&&s<n*step&&m<170**2;
      if(!car.visible)return;
      const {x,y,z,angle}=position(d,s);
      let h=z;
@@ -351,7 +428,11 @@ function stoneMaterial(shadows){
   Object.assign(shader.uniforms,{slabColor,slabNormal,snowNormal});
   shader.vertexShader='varying vec3 rockSite;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
-   rockSite=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+   #ifdef USE_INSTANCING
+    rockSite=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+   #else
+    rockSite=(modelMatrix*vec4(position,1.)).xyz;
+   #endif
   `);
   shader.fragmentShader='varying vec3 rockSite; uniform sampler2D slabColor, slabNormal, snowNormal;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
    #include <color_fragment>
@@ -389,10 +470,42 @@ export function buildMountain(c,parent,shadows){
  const L=c.trail.length,mat=new T.MeshLambertMaterial({vertexColors:true}),snow=snowMaterial(shadows);
  const rand=seeded(223+c.trail.seed),side=c.trail.side,sections=[];
  mat.onBeforeCompile=shader=>{
-  // Window panes glow after dark (snowWeather.z is the darkness, see snow.js).
+  // Use world-space grain so the timber, glass and roof snow can share
+  // the existing batched geometry and light sources.
   shader.uniforms.snowWeather=snowWeather;
-  shader.vertexShader='attribute float glow;\nvarying float lamp;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n lamp=glow;');
-  shader.fragmentShader='uniform vec4 snowWeather;\nvarying float lamp;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vColor.rgb*lamp*snowWeather.z*1.7;').replace('#include <fog_fragment>',`
+  shader.uniforms.snowNormal=shadows.uniforms.snowNormal;
+  const vary='varying float lamp; varying vec3 site;\n';
+  shader.vertexShader='attribute float glow;\n'+vary+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   lamp=glow;
+   site=(modelMatrix*vec4(position,1.)).xyz;
+  `);
+  shader.fragmentShader='uniform vec4 snowWeather; uniform sampler2D snowNormal;\n'+vary+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+   #include <emissivemap_fragment>
+   if(lamp < -2.5){
+     vec2 drift=texture2D(snowNormal,site.xz*.19).rg-.5;
+     float wind=sin(site.x*.81+site.z*.73+.47*sin(site.z));
+     diffuseColor.rgb*=.978+.032*wind+.39*drift.g;
+     normal=normalize(normal+.37*(viewMatrix[0].xyz*drift.x+viewMatrix[2].xyz*drift.y));
+   }else if(lamp < -1.5){
+     // Direction of the wall in the horizontal plane.
+     vec3 across=normalize(vec3(normal*mat3(viewMatrix)).zyx*vec3(1.,0.,-1.)+vec3(.0001));
+     float u=dot(site,across);
+     float seam=u*4.38+.015*sin(site.y*2.7+u);
+     float board=fract(sin(floor(seam)*1.712)*153.14);
+     float fibers=sin(seam*47.+1.8*sin(site.y*1.3+seam*3.));
+     float close=1.-smoothstep(.026,.25,fwidth(seam));
+     diffuseColor.rgb*=.93+.116*board+.057*fibers*close;
+   }else if(abs(lamp)>.5){
+     vec3 eye=normalize(vViewPosition);
+     vec3 ray=reflect(-eye,normal)*mat3(viewMatrix);
+     float horizon=smoothstep(.04,.21,ray.y+.045*sin(ray.x*21.));
+     float glancing=pow(1.-abs(dot(eye,normal)),3.);
+     vec3 sky=mix(vec3(.13,.185,.245),vec3(.34,.48,.68),horizon);
+     totalEmissiveRadiance+=sky*(.19+.52*glancing)*(1.-snowWeather.z);
+     if(lamp>0.)totalEmissiveRadiance+=vColor.rgb*snowWeather.z*1.7;
+   }
+  `).replace('#include <fog_fragment>',`
    float drop=smoothstep(fogFar*.57,fogFar*.98,length(vViewPosition));
    vec2 px=gl_FragCoord.xy;
    if(fract(52.982*fract(dot(px,vec2(.06711,.005838))))<drop)discard;
@@ -407,13 +520,15 @@ export function buildMountain(c,parent,shadows){
  // along its own piste.
  const open=!!whole.open;
  const drawn=(east,north)=>{const q=whole.nearest(east,north),h=elevation(east,north);return q?whole.height(q[0],q[1],h):h};
- const scenery=open?createScenery(whole,parent,{material:mat,rockMaterial:stoneMaterial(shadows),contacts:snow.contacts,landClass,height:drawn,Batch,cabin,roadPiece,sign,plaque},c.trail.ways??[]):null;
+ const rockMaterial=stoneMaterial(shadows);
+ const scenery=open?createScenery(whole,parent,{material:mat,rockMaterial,contacts:snow.contacts,landClass,height:drawn,Batch,cabin,roadPiece,sign,plaque},c.trail.ways??[]):null;
  if(!open)valley(c,parent,mat);
  for(let start=-36;start<L+100;start+=108){
    const end=start+108,section=new T.Group();parent.add(section);sections.push({section,start,end});
    section.course=c;
    const b=new Batch(c),inSection=s=>s>=start&&s<end;
-   for(const obj of c.rocks)if(inSection(obj.s))boulder(b,c,obj.x,obj.s,obj.r,rand);
+   const slabs=new Batch(c);
+   for(const obj of c.rocks)if(inSection(obj.s))boulder(slabs,c,obj.x,obj.s,obj.r,rand);
    if(!c.free)c.gates.forEach((g,i)=>{if(inSection(g.s))gate(b,c,g,i)});
    // Slender piste markers, paired windswept rocks and a few leafless birches.
    for(let s=max(0,start);s<min(L+6,end);s+=18){
@@ -427,7 +542,7 @@ export function buildMountain(c,parent,shadows){
        const [wx,wy]=c.xy(xx,ss);
        const crag=landClass(wx,wy)===60||abs(elevation(wx,wy)-elevation(wx+3,wy-1))>1.3;
        if((crag||rr<.31)&&clearOf(wx,wy,2)&&!groomedElsewhere(c,wx,wy)){
-        boulder(b,c,xx,ss,crag?.52+rr*2.33:.21+rr*1.1,rand);
+        boulder(slabs,c,xx,ss,crag?.52+rr*2.33:.21+rr*1.1,rand);
         mark(c,'rock',wx,wy,(crag?.52+rr*2.33:.21+rr*1.1)*.5);
        }
       }
@@ -463,14 +578,15 @@ export function buildMountain(c,parent,shadows){
      b.box((i+k)%2?ink:white,xx,c.height(xx,ss)+.03,ss,.5,.05,.5);
     }
    }
+   if(slabs.pos.length)section.add(slabs.mesh(rockMaterial));
    if(b.pos.length)section.add(b.mesh(mat));
  }
  const lift=liftCars(c,mat,parent,open);
  parent.add(jumpMarkers(whole));   // poles beside the natural jumps (jumps.js)
  // s and across place the rider on the course. The ground is drawn around that point.
- return (s,time,eco,across=0)=>{
+ return (s,time,eco,across=0,rider)=>{
    const [x,y]=whole.xy(across,s),limit=eco?255:445;
-   lift(x,y,time,limit);ground.update(x,y,limit);scenery?.update(x,y,limit);
+   lift(x,y,time,limit,rider);ground.update(x,y,limit);scenery?.update(x,y,limit);
    // On an open course s is not a distance along the piste, so its sections stay switched on.
    for(const {section,start,end} of sections)section.visible=whole!==c||(end>s-15&&start<s+(eco?240:440));
  };

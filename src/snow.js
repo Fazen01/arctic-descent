@@ -68,7 +68,15 @@ const surface=`#include <color_fragment>
  vec2 ripples=texture2D(snowNormal,scarp*.48).rg*2.-1.;
  vec2 folds=texture2D(snowNormal,vec2(.037*ground.x+.016*ground.y,-.034*ground.x+.078*ground.y)+dune.b*.044,-.4).rg*2.-1.;
  vec2 hollows=texture2D(snowNormal,ground*.012+bank.b*.048,-.55).rg*2.-1.;
- vec2 scuffs=ripples*.19+folds*.42+hollows*.47;
+ vec2 scuffs=ripples*.24+folds*.39+hollows*.41;
+ // Short wind lips break up into streaks along the prevailing wind. A
+ // second field offsets the crests, avoiding the look of regular waves.
+ vec2 flow=vec2(dot(ground,vec2(.923,.384)),dot(ground,vec2(-.384,.923)));
+ vec4 crustField=texture2D(snowMap,flow*vec2(.085,.61)+.073*mid.bg);
+ float ledge=crustField.b+.25*(wind.b-.5)+.095*(fine.b-.5);
+ float margin=.024+min(.16,fwidth(ledge));
+ float hollowLip=smoothstep(.57-margin,.59,ledge)*(1.-smoothstep(.59,.62+margin,ledge));
+ float windBed=smoothstep(.34,.75,bank.b+.37*(mid.b-.5))*(1.-smoothstep(8.,54.,dist));
  // Let the blown snow cross the grooming line in soft, uneven scallops.
  float broken=(dune.b-.5)*5.+(wind.b-.5)*1.8+(mid.b-.5)*.8;
  rough=smoothstep(-2.2,2.8,snowLane.y+broken);
@@ -90,7 +98,8 @@ const surface=`#include <color_fragment>
  vec4 gust=texture2D(snowMap,vec2(ground.x*.037+ground.y*.101,ground.y*.24-ground.x*.64)+.031*mid.b);
  float crust=smoothstep(.33,.68,.52*bank.b+.29*wind.b+.19*gust.b);
  relief+=(gust.rg*2.-1.)*(.06+.075*powder)*crust;
- relief+=scuffs*(.13+.39*powder);
+ relief+=scuffs*(.24+.34*powder);
+ relief+=vec2(-.38,.92)*(crustField.g-.5)*(.22+.55*hollowLip)*windBed*(.25+.75*powder);
  // Corduroy: the groomer combs ridges along the piste, a hand's width apart.
  vec2 dxg=dFdx(ground),dyg=dFdy(ground);
  float det=dxg.x*dyg.y-dxg.y*dyg.x;
@@ -133,15 +142,18 @@ const surface=`#include <color_fragment>
  combed*=regular*(1.-.72*fresh);etched*=kept;ridge*=kept;tone*=regular*(1.-.6*fresh);seam*=regular*(1.-.6*fresh);
  combed*=1.-.8*etched;
  relief+=across*cos(comb)*combed*.13;
- float grain=(fine.a-.5)*.13*closeup+(mid.b-.5)*.116+(dune.b-.5)*.078+(gust.b-.5)*.18*crust;
- float worked=sin(comb)*.034*combed+tone-.028*seam-(.115+.125*fine.a)*etched+.103*ridge;
+ // Leave a shallow cobalt shadow under each lip and a brighter crest.
+ float sastrugi=(.078*smoothstep(.60,.66,ledge)-.102*hollowLip)*windBed;
+ float grain=(fine.a-.5)*.104*closeup+(mid.b-.5)*.069+(dune.b-.5)*.052+(gust.b-.5)*.091*crust;
+ grain+=sastrugi*(.18+.82*powder);
+ float worked=sin(comb)*.034*combed+tone-.023*seam-(.082+.115*fine.a)*etched+.073*ridge;
  diffuseColor.rgb*=1.+grain*(1.+.21*powder)+mix(worked,0.,rough);
  // Hollows between the drifts hold cold blue shade.
  float hollow=smoothstep(.43,.88,bank.b+.3*(dune.b-.5));
  diffuseColor.rgb*=1.-vec3(.2,.12,.04)*hollow*(1.+rough*.66);
  float dye=(1.-smoothstep(.055,.185+dist*.0017,abs(snowLane.y+.7)))*(1.-smoothstep(55.,108.,dist))*step(.5,snowLane.w);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.49,.79),dye*.66);
- diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.915,.99),rough);
+ diffuseColor.rgb*=mix(vec3(1.),vec3(.918,.953,1.),rough);
  // Dark slate fractures with snow pockets catching on the exposed ledges.
  float scree=rock*smoothstep(.28,.65,.38*wind.b+.4*mid.b+.22*fine.b);
  diffuseColor.rgb*=1.-scree*vec3(.65,.62,.56);
@@ -195,7 +207,9 @@ const expose=`
  float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
  float excess=max(0.,peak-.56);
  outgoingLight*=1.-(excess-.49*excess/(.49+excess))/max(.001,peak);
- float textureLight=scoured*.22+(chips-.11)*.082+(fine.b-.5)*.13;
+ float textureLight=scoured*.21+(chips-.11)*.089+(fine.b-.5)*.098;
+ // Compress the snow at the bottom of the cut and turn up a softer rim.
+ textureLight+=regular*kept*(1.-powder)*(ridge-etched)*(.038+.068*scuff.b);
  textureLight+=(1.-rough)*(-.086*etched+.067*ridge+.054*combed*sin(comb));
  outgoingLight*=1.+textureLight*(1.-rock)*(1.-smoothstep(10.,48.,dist));
  float driftLight=clamp(dot(scuffs,vec2(.62,-.48))-.19*lip+.12*(wind.b-.5),-.24,.19);
@@ -249,7 +263,7 @@ export function snowMaterial(shadows){
        const dx=i+.5-x,dy=j+.5-y;
        const u=(dx*b-dy*a)/r.size,v=(dx*a+dy*b)/r.size;
        const weight=Math.exp(-.62*u*u-1.15*v*v);
-       mask[j*width+i]=Math.max(mask[j*width+i],Math.round(weight*250));
+       mask[j*width+i]=Math.max(mask[j*width+i],Math.round(weight*(r.strength??250)));
      }
    }
    shade.needsUpdate=true;

@@ -1,5 +1,6 @@
 // Free navigation uses the same local metres as the skiing simulation.
 import {pistes,covered,elevation,nearestPiste,angleDiff,byInfrastructure} from './earth.js';
+import {queue} from './boarding.js';
 import {lifts} from './lifts.js';
 import {buildings} from './resort.js';
 
@@ -10,7 +11,7 @@ export const boardingDistance=55;
 export function nearbyLift(east,north){
  let best;
  for(const lift of lifts){
-   const dx=lift.bottom[0]-east,dy=lift.bottom[1]-north;
+   const q=queue(lift),dx=q.east-east,dy=q.north-north;
    const metres=hypot(dx,dy);
    if(!best||metres<best.metres)best={lift,metres,angle:atan2(dx,dy)};
  }

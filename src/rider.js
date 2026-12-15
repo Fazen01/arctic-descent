@@ -10,7 +10,7 @@ function group(parent,...xyz){
  const g=new T.Group();parent.add(g);if(xyz.length)g.position.set(...xyz);return g;
 }
 // Elliptical sections describe the folded fabric, helmet and curved ski profile.
-function loft(rings,n=12){
+function loft(rings,n=18){
  const verts=[],tri=[];
  for(let j=0;j<rings.length;j++){
   const [y,a,b,z=0]=rings[j];
@@ -53,13 +53,13 @@ export function joint(a,b,l1,l2,toward){
 }
 export function makeRider(parent,ghost=false){
  const root=group(parent),body=group(root),head=group(body);
- const orange=0xf34921,red=0xb5261f,fire=0xff722d,navy=0x102239,slate=0x244061,
+ const orange=0xed421d,red=0xac2419,fire=0xff742a,navy=0x1a283a,slate=0x35475d,
   black=0x071626,white=0xfff1cc,gold=0xffb521;
  const palette=new Map();
  function mesh(g,geo,col,x=0,y=0,z=0){
   if(!palette.has(col)){
     const mat=ghost?new T.MeshBasicMaterial({color:new T.Color(col).lerp(new T.Color(0x55deff),.72),transparent:true,opacity:.32,depthWrite:false}):
-     new T.MeshPhongMaterial({color:col,shininess:col===gold?60:9,specular:col===gold?0xffde80:0x151515,flatShading:true});
+     new T.MeshPhongMaterial({color:col,shininess:col===gold?60:9,specular:col===gold?0xffde80:0x151515,flatShading:false});
     palette.set(col,mat);
   }
   let m=new T.Mesh(geo,palette.get(col));
@@ -71,8 +71,8 @@ export function makeRider(parent,ghost=false){
  // eighty. Gold parts keep their own shine in a mesh of their own.
  const tintOf=col=>ghost?new T.Color(col).lerp(new T.Color(0x55deff),.72):new T.Color(col);
  const fusedPlain=ghost?new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.32,depthWrite:false}):
-   new T.MeshPhongMaterial({vertexColors:true,shininess:9,specular:0x151515,flatShading:true});
- const fusedGold=ghost?fusedPlain:new T.MeshPhongMaterial({vertexColors:true,shininess:60,specular:0xffde80,flatShading:true});
+   new T.MeshPhongMaterial({vertexColors:true,shininess:9,specular:0x222935,flatShading:false});
+ const fusedGold=ghost?fusedPlain:new T.MeshPhongMaterial({vertexColors:true,shininess:60,specular:0xffde80,flatShading:false});
  const fused=[],point=new T.Vector3();
  function fuse(g){
   for(const shiny of [false,true]){
@@ -112,7 +112,7 @@ export function makeRider(parent,ghost=false){
    }
   }
  }
- const sphere=new T.SphereGeometry(1,12,8),boxGeo=new T.BoxGeometry();
+ const sphere=new T.SphereGeometry(1,20,13),boxGeo=new T.BoxGeometry();
  function box(g,c,x,y,z,w,h,d){
   const m=mesh(g,boxGeo,c,x,y,z);m.scale.set(w,h,d);return m;
  }
@@ -124,7 +124,7 @@ export function makeRider(parent,ghost=false){
   m.position.lerpVectors(a,b,.5);m.quaternion.setFromUnitVectors(up,b.clone().sub(a).normalize());return m;
  }
  function limb(c,bands){
-   return mesh(root,loft(bands,9),c);
+   return mesh(root,loft(bands,15),c);
  }
  function pose(m,a,b){
    m.position.copy(a);const d=b.clone().sub(a);m.scale.y=d.length();m.quaternion.setFromUnitVectors(up,d.normalize());
@@ -138,7 +138,20 @@ export function makeRider(parent,ghost=false){
  ell(body,navy,0,.28,.181,.18,.245,.111);
  mesh(body,loft([[.07,.116,.08,.186],[.12,.152,.093,.194],[.39,.157,.109,.19],[.465,.127,.072,.186]]),slate);
  ell(body,navy,0,.366,.249,.145,.096,.061);
+ // Compression straps, stitched edging and twin zipper pulls.
+ for(const d of [-1,1]){
+   rod(body,0x495e71,v(.09*d,.108,.257),v(.111*d,.35,.264),.012);
+   for(const y of [.196,.297]){
+     rod(body,black,v(.164*d,y,.174),v(.084*d,y,.285),.014);
+     box(body,0x6c7278,.112*d,y,.269,.032,.037,.023);
+   }
+   rod(body,black,v(.052*d,.43,.294),v(.055*d,.34,.31),.009);
+   rod(body,red,v(.177*d,.495,.123),v(.098*d,.587,.21),.013);
+ }
  box(body,gold,0,.32,.312,.034,.064,.011);
+ box(body,white,0,.394,.31,.08,.008,.009);
+ box(body,0x70869b,0,.147,.294,.105,.018,.009);
+ rod(body,black,v(0,.01,-.165),v(0,.532,-.148),.011);
  box(body,black,0,.187,.284,.196,.016,.015);
  box(body,fire,.068,.174,.298,.012,.038,.015);
  for(const side of [-1,1]){
@@ -151,8 +164,15 @@ export function makeRider(parent,ghost=false){
  ell(head,black,0,-.013,-.012,.151,.172,.143);
  mesh(head,loft([[-.022,.159,.178], [.048,.172,.192],[.118,.148,.156],[.16,.101,.102],[.174,.038,.042]],14),navy);
  mesh(head,loft([[-.026,.167,.185],[.02,.173,.194]],14),slate);
- box(head,white,0,-.003,.192,.066,.013,.008);
- ell(head,gold,0,-.006,-.144,.164,.071,.061);
+ box(head,black,0,-.005,.193,.083,.061,.009);
+ box(head,white,0,-.003,.199,.066,.013,.008);
+ for(const d of [-1,1]){
+   for(const k of [.069,.104])box(head,black,d*k,.105,.129,.015,.068,.018).rotation.x=-.681;
+   box(head,0xa7bebf,d*.108,.008,.15,.03,.01,.015);
+ }
+ ell(head,black,0,-.006,-.141,.173,.082,.065);
+ ell(head,gold,0,-.006,-.15,.164,.071,.068);
+ ell(head,0xffdb91,0,.028,-.176,.148,.019,.036);
  for(const side of [-1,1]){
    ell(head,navy,.139*side,-.053,0,.028,.075,.061);
    box(head,black,.064*side,.152,.025,.02,.014,.078).rotation.z=-side*.37;
@@ -171,11 +191,18 @@ export function makeRider(parent,ghost=false){
    box(boot,navy,0,.10,-.04,.142,.138,.306);
    mesh(boot,loft([[.107,.09,.11],[.227,.079,.094,-.032],[.3,.085,.092,-.041]],10),black);
    for(const y of [.155,.244])box(boot,gold,0,y,-.024,.164,.024,.178);
+   for(const d of [-1,1]){
+     box(boot,0x919ba4,d*.086,.155,-.025,.016,.034,.069);
+     box(boot,0x919ba4,d*.083,.244,-.025,.015,.034,.069);
+   }
+   box(ski,slate,0,.066,.224,.098,.047,.093);
+   box(ski,white,0,.067,-.237,.123,.052,.095);
+   box(ski,red,0,.101,.208,.09,.028,.083);
    const thigh=limb(navy,[[0,.11,.115],[.25,.126,.136],[.71,.105,.116],[.93,.115,.113],[1,.09,.10]]);
    const calf=limb(slate,[[0,.083,.09],[.15,.095,.102],[.55,.1,.094],[.68,.087,.09],[.88,.104,.09],[1,.094,.093]]);
    const cuff=limb(navy,[[0,.102,.107],[1,.094,.10]]);
-   const upper=limb(orange,[[0,.078,.09],[.2,.102,.098],[.6,.083,.082],[.87,.094,.081],[1,.079,.081]]);
-   const arm=limb(orange,[[0,.082,.084],[.27,.09,.079],[.75,.074,.069],[.91,.083,.079],[1,.062,.059]]);
+   const upper=limb(orange,[[0,.078,.09],[.2,.105,.1],[.5,.093,.099],[.54,.088,.085],[.6,.092,.093],[.8,.081,.079],[.88,.094,.082],[1,.079,.081]]);
+   const arm=limb(orange,[[0,.082,.084],[.16,.093,.091],[.24,.082,.076],[.3,.092,.087],[.68,.083,.079],[.75,.073,.064],[.87,.081,.078],[.94,.062,.059],[1,.06,.058]]);
    const elbow=ell(root,red,0,0,0,.078,.082,.079),shoulder=ell(root,fire,0,0,0,.097,.098,.096);
    const hand=group(root);ell(hand,black,0,0,0,.074,.075,.092);box(hand,slate,0,.043,0,.119,.052,.109);
    const pole=group(hand);
@@ -200,7 +227,53 @@ export function makeRider(parent,ghost=false){
  // settled onto a chair, and onto the bar or button of a drag lift.
  let sit=0,towed=0;
  const pivot=v(0,0,0),axis=v(0,1,0);
+ // Convert the physics joints to the existing model's local frame. Keep
+ // the bindings with the boots and blend to the normal stance on recovery.
+ function tumble(p,c,doll,amount,board){
+   const backToLocal=root.quaternion.clone().invert();
+   const q=backToLocal.clone().multiply(new T.Quaternion().setFromAxisAngle(up,-c.axis));
+   const [east,north]=c.xy(p.x,p.s);
+   const origin=v(east,p.ground,-north).sub(root.position).applyQuaternion(backToLocal);
+   const local=a=>a.pos.clone().applyQuaternion(q).add(origin);
+   const at=local(doll.hip),across=local(doll.arms[1].shoulder).sub(local(doll.arms[0].shoulder)).normalize();
+   const spine=local(doll.chest).sub(at).normalize();
+   const back=across.clone().cross(spine).normalize();
+   across.crossVectors(spine,back);
+   const orientation=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(across,spine,back));
+   body.position.lerp(at,amount);body.quaternion.slerp(orientation,amount);
+   head.position.lerp(local(doll.head).sub(at).applyQuaternion(orientation.clone().invert()),amount);
+   const deck=boardLook.board;
+   if(board){
+     const a=local(doll.legs[0].foot),b=local(doll.legs[1].foot);
+     deck.position.lerp(a.clone().lerp(b,.5).addScaledVector(spine,-.21),amount);
+     deck.quaternion.slerp(new T.Quaternion().setFromUnitVectors(forward,b.sub(a).normalize()),amount);
+   }
+   for(let i=0;i<2;i++){
+     const m=limbs[i],leg=doll.legs[i],arm=doll.arms[i];
+     const seat=body.position.clone().add(v(m.side*.107,0,0).applyQuaternion(body.quaternion));
+     const knee=m.thigh.position.clone().lerp(local(leg.knee),amount);
+     const ankle=m.calf.position.clone().lerp(local(leg.foot),amount);
+     const shin=knee.clone().sub(ankle).normalize();
+     const skiBack=leg.tail?local(leg.tail).sub(local(leg.tip)).normalize():back;
+     const skiRight=shin.clone().cross(skiBack).normalize();
+     const bootUp=skiBack.clone().cross(skiRight);
+     const boot=new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(skiRight,bootUp,skiBack));
+     m.ski.quaternion.slerp(boot,amount);
+     m.ski.position.lerp(ankle.clone().sub(v(0,.202,-.032).applyQuaternion(boot)),amount);
+     if(board){
+       m.ski.position.lerp(v(0,.03,-m.side*boardStance).applyQuaternion(deck.quaternion).add(deck.position),amount);
+       m.ski.quaternion.slerp(deck.quaternion.clone().multiply(new T.Quaternion().setFromAxisAngle(up,-Math.PI/2)),amount);
+     }
+     pose(m.thigh,knee,seat);pose(m.calf,ankle,knee);pose(m.cuff,ankle,ankle.clone().lerp(knee,.21));
+     const a=m.shoulder.position.lerp(local(arm.shoulder),amount);
+     const b=m.elbow.position.lerp(local(arm.elbow),amount);
+     const d=m.hand.position.lerp(local(arm.hand),amount);
+     pose(m.upper,a,b);pose(m.arm,b,d);
+     if(arm.pole)m.pole.quaternion.slerp(new T.Quaternion().setFromUnitVectors(v(0,-1,0),local(arm.pole).sub(d).normalize()),amount);
+   }
+ }
  function update(p,c){
+  head.position.set(0,.66,-.076);
   const {x,s,y,yaw}=p,L=p.onLift||null,down=clamp(p.down||0,0,1);
   // On a snowmobile or a sled the rider sits on the machine (machines.js) until thrown off it.
   const V=p.vehicle||null,mount=V&&down<=.03?mounts[V.kind]:null,board=p.gear==='board'&&!V;
@@ -220,7 +293,9 @@ export function makeRider(parent,ghost=false){
   root.position.set(east,y+.035,-north);
   const tilt=Math.atan((c.height(x+.5*Math.sin(yaw),s+.5*Math.cos(yaw))-c.height(x-.5*Math.sin(yaw),s-.5*Math.cos(yaw))));
   // On a chair the rider sits square to it and looks around with shoulders and head.
-  const facing=mix(yaw-flight*.16,(L?.look||0)*.3,sit);
+  // The skis still edge across the travel direction when skidding.
+  const drift=p.exploring&&!board&&!V&&!down?(p.turn||0)*(.082+brake*.41+(p.skid||0)*.32)*(1-flight):0;
+  const facing=yaw+drift-flight*.16-(L?.look||0)*.6*sit;
   root.rotation.set((clamp(tilt,-.59,.42)*(1-flight)-.068*flight)*(1-sit),-c.bearing(s)-facing,.025*flight,'YXZ');
   if(mount)machineFrame(p,c,root.position,root.quaternion);
   // Flips (tricks.js): turn the whole rider about the hips. pitch is positive in a
@@ -247,8 +322,9 @@ export function makeRider(parent,ghost=false){
   const loose=down?(p.pitchRate===undefined?.5*fold:clamp(rate/6,0,1)*ease(0,.15,down)):0,clock=p.wreck?.time??time;
   const flail=(i,k=1)=>loose*(.6*Math.sin(clock*(9.1+2.3*i)*k+i*1.7)+.4*Math.sin(clock*(15.7-1.9*i)*k+i*4.1));
   // Skating off from a standstill: push from ski to ski and pole with both arms.
-  const skate=L||board||p.vehicle||p.crash?0:ease(5.2,2.4,speed)*ease(.3,1.2,speed)*(1-brake)*(1-flight)*(1-ease(0,.1,down));
-  const stride=(p.dist??s)*1.9,kick=Math.sin(stride),push=.5-.5*Math.cos(stride*2);
+  const approach=L?.phase==='approach';
+  const skate=(L&&!approach)||board||p.vehicle||p.crash?0:ease(5.2,2.4,speed)*ease(.3,1.2,speed)*(1-brake)*(1-flight)*(1-ease(0,.1,down));
+  const stride=approach?time*5:(p.dist??s)*1.9,kick=Math.sin(stride),push=.5-.5*Math.cos(stride*2);
   // A snowboarder: e is the edge the board is on (1 toes, -1 heels), ahead is 1 riding regular, -1 switch.
   const e=board?clamp(p.edge??(p.lean||0)*Math.cos(p.stance||0),-1,1):0,ahead=Math.cos(p.stance||0);
   // A grab (tricks.js). A rider from ski.js says when it grabs (p.grab) and what (p.grabKind);
@@ -269,7 +345,7 @@ export function makeRider(parent,ghost=false){
   if(board)bow+=.08+.1*Math.max(0,e)-.2*Math.max(0,-e)-.2*grab;else bow-=.3*grab;
   bow=mix(mix(bow,-.1,towed),.09,sit);
   if(mount)bow=mount.bow-.16*tuck-.05*Math.min(1,spring);
-  body.rotation.set(bow,.12*lean+(board?.42*ahead:0)+.5*flail(5)-(L?.look||0)*.3*sit,-.28*lean+.12*crash*Math.sin(crash*13)*(1-down)-.55*sway,'ZXY');
+  body.rotation.set(bow,drift*.64+.12*lean+(board?.42*ahead:0)+.5*flail(5)-(L?.look||0)*.3*sit,-.28*lean+.12*crash*Math.sin(crash*13)*(1-down)-.55*sway,'ZXY');
   head.position.y=.677+.037*tuck;
   head.rotation.x=mix(.33+.31*tuck-.34*curl+.3*flail(6),-.08,sit);
   head.rotation.y=board?.95*ahead:-.22*lean+.4*flail(7)-(L?.look||0)*.55*sit;
@@ -292,7 +368,7 @@ export function makeRider(parent,ghost=false){
     if(skate){
      // The pushing ski goes out and back on its edge, the other glides ahead.
      foot.x+=side*.08*skate*Math.max(0,drive);foot.z+=.15*skate*drive;foot.y+=.03*skate*Math.max(0,drive-.6);
-     turn.y-=side*.24*skate;turn.z+=side*.12*skate*Math.max(0,drive);
+     turn.y-=side*.128*skate;turn.z+=side*.12*skate*Math.max(0,drive);
     }
     if(sit){
      // Legs hang from the chair, skis tipped up a little and swinging.
@@ -361,6 +437,7 @@ export function makeRider(parent,ghost=false){
   }
   if(board)boardLook.pose(p);
   else if(p.stance)root.quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,-p.stance));   // skis spinning a 360 (tricks.js)
+  if(p.wreck?.body&&down)tumble(p,c,p.wreck.body,down,board);
  }
  // parts lets tests and other views find the torso, head and limbs.
  // exhaust is where the rocket's flames leave the pack, in the torso's frame.
