@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-14T23:18:53Z
+heartbeat: 2026-12-15T03:33:40Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0), so `view.js` and `mountain.js` need no change. `simulate` no longer launches the rider at a lip; the Space jump is unchanged. Old times and ghosts (`arctic-2:pb-*`, `arctic-2:ghost-*`) are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
