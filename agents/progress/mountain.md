@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T13:33:25Z
+heartbeat: 2026-12-15T13:52:33Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
@@ -19,7 +19,7 @@ heartbeat: 2026-12-15T13:33:25Z
 - Item 5, Nordalsfjäll (pushed). `src/descents.js`, tests in `tests/descents.test.js`. The main menu has a new **Off-piste** entry (beside Race) that lists the off-piste descents; the first is **Nordalsfjäll**: Free ski from the summit (the highest point of the data, found by `highestPoint()` in `earth.js`: 1,050 m at east −1571, north −1579) down to Nordals, 2.3 km and 448 m of drop. The way down is the two real freeride lines of the map data that join the summit to the ski area (ways 1157359329 and 97207528); they are drawn in gold dashes on the radar, and the run ends at the finish of Ripan (11) at the Nordals station. The rider can leave the line: the real fall line from the summit leads south, away from the ski area, to the edge of the data.
 
 ## In progress
-- Item 6, avalanche escape mode.
+- Item 6, avalanche escape mode. The logic is pushed (`src/avalanche.js`, tests in `tests/avalanche.test.js`), with the Off-piste menu entries, HUD and radar. Still to do: look at it in the browser, tune, browser test.
 
 ## Next
 - Item 7 freeride lines.
