@@ -189,7 +189,7 @@ export function createView(root){
   if(!helmet)athlete.update(p,c);
   let sample=record&&options.ghost&&!c.free&&p.time>1?replayAt(record,p.time):null;
   ghost.root.visible=!!(sample&&Math.abs(sample.s-s)<100&&Math.hypot(sample.x-x,sample.s-s)>1.5);
-  if(ghost.root.visible)ghost.update(sample,c);
+  if(ghost.root.visible){sample.gear=p.gear;ghost.update(sample,c)}   // the ghost rode what the rider rides: records are kept per gear
   fx.tick(c,p,dt,renderer.domElement.height,climate);
   // On an open course (offpiste.js) the rider holds a line of their own, p.line, and p.yaw is the
   // whole heading. The camera follows the line and part of the turn about it, as it does on a piste.

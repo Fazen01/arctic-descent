@@ -1,5 +1,7 @@
 import * as T from 'three';
 import {clamp} from './ski.js';
+import {makeBoardLook,boardStance} from './boardlook.js';
+import {makeRocketLook} from './rocketlook.js';
 
 const v=(x,y,z)=>new T.Vector3(x,y,z),up=v(0,1,0);
 function group(parent,...xyz){
@@ -123,8 +125,17 @@ export function makeRider(parent,ghost=false){
    ell(pole,black,0,-1.131,0,.062,.009,.062);
    limbs.push({side,ski,thigh,calf,cuff,upper,arm,elbow,shoulder,hand,pole});
  }
+ // A snowboard run (p.gear, board.js) swaps the skis and poles for a board: see boardlook.js.
+ const boardLook=makeBoardLook(root,limbs,mesh);
+ // The rocket pack and its flame (p.rocket, rocket.js): see rocketlook.js.
+ const rocketLook=makeRocketLook(body,mesh,ghost);
  function update(p,c){
-  const {x,s,y,lean,tuck,brake,air,yaw,crash,spring}=p;
+  const {x,s,y,tuck,air,yaw,crash,spring}=p,board=p.gear==='board';
+  // On a board the lean tips the whole rider onto an edge instead of shifting the hips.
+  const lean=board?0:p.lean,brake=board?0:p.brake;
+  boardLook.wear(board);rocketLook.update(p);
+  // A rider who is down (p.down, crash.js) goes limp: legs and skis apart, arms thrown out.
+  const sprawl=p.down||0;
   const flight=clamp(air*1.1,0,1);
   const [east,north]=c.xy(x,s);
   root.position.set(east,y+.035,-north);
@@ -150,8 +161,10 @@ export function makeRider(parent,ghost=false){
   for(const m of limbs){
    const {side,hand}=m;
    const shift=side*lean;
-   const foot=v(side*(.174+.11*brake+.035*flight),flight*(.1+.065*side),-.092*shift);
-   m.ski.position.copy(foot);m.ski.rotation.set(flight*(.17+.12*side),side*brake*.25-side*flight*.08,-lean*.27);
+   const foot=board?v(side*boardStance,.03,0):v(side*(.174+.11*brake+.035*flight),flight*(.1+.065*side),-.092*shift);
+   if(sprawl&&!board){foot.x+=side*.15*sprawl;foot.z+=side*.26*sprawl}
+   m.ski.position.copy(foot);
+   if(board)m.ski.rotation.set(0,0,0);else m.ski.rotation.set(flight*(.17+.12*side)+side*.3*sprawl,side*brake*.25-side*flight*.08+side*.75*sprawl,-lean*.27);
    const ankle=foot.clone().add(v(0,.202,-.032)),seat=hip.clone().add(v(.107*side,0,0));
    // Project the knee forward while shortening the hip-to-ankle distance.
    const knee=ankle.clone().lerp(seat,.48);
@@ -159,12 +172,13 @@ export function makeRider(parent,ghost=false){
    knee.x+=lean*.083;
    pose(m.thigh,knee,seat);pose(m.calf,ankle,knee);pose(m.cuff,ankle,ankle.clone().lerp(knee,.21));
    const a=v(side*.223,.436,0).applyQuaternion(body.quaternion).add(hip);
-   const b=a.clone().add(v(side*(.144-.088*tuck+.07*flight),-.24+.08*tuck+.09*flight-.055*shift,.082+.04*tuck));
-   const d=b.clone().add(v(side*(.042-.125*tuck+.09*flight),-.091+.23*tuck+.052*flight,-.253-.047*tuck+.115*shift));
+   const b=a.clone().add(v(side*(.144-.088*tuck+.07*flight+.2*sprawl),-.24+.08*tuck+.09*flight-.055*shift+.22*sprawl,.082+.04*tuck));
+   const d=b.clone().add(v(side*(.042-.125*tuck+.09*flight+.17*sprawl),-.091+.23*tuck+.052*flight+.2*sprawl,-.253-.047*tuck+.115*shift));
    m.shoulder.position.copy(a);m.elbow.position.copy(b);hand.position.copy(d);
    pose(m.upper,a,b);pose(m.arm,b,d);
-   m.pole.rotation.set(-.82-.41*tuck-.26*flight+.25*shift,side*(.05+.19*tuck),side*(.21+.21*flight),'ZXY');
+   m.pole.rotation.set(-.82-.41*tuck-.26*flight+.25*shift,side*(.05+.19*tuck),side*(.21+.21*flight+.8*sprawl),'ZXY');
   }
+  if(board)boardLook.pose(p,body,head);
  }
  return {root,update};
 }

@@ -60,8 +60,9 @@ export function fallen(p,dt){
  let w=p.wreck;
  if(p.crash>0&&(!w||w.over)){
    // Something set p.crash by hand (older code): make it a proper crash of that length.
-   const left=p.crash;p.crash=0;
-   const speed=p.speed;crash(p,'hit',{time:left});p.speed=speed;p.events.pop();w=p.wreck;
+   const left=p.crash,speed=p.speed;p.crash=0;
+   if(crash(p,'hit',{time:left})){p.speed=speed;p.events.pop()}   // no second knock and no second 'crash' event
+   w=p.wreck;
  }
  if(!w||w.over)return;
  const f=modeOf(p.mode).fall,since=p.time-w.time,left=p.crash;
