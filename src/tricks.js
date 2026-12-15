@@ -20,7 +20,8 @@
 // touchdown lands sketchy, and a grab keeps the body small, so a rotation keeps its speed.
 // Inputs, all optional: input.flip (-1 front .. 1 back) and input.side (-1 left .. 1 right)
 // for sticks and dedicated keys. On the keys, a fresh press of tuck in the air is a front
-// flip and of brake a backflip. Holding jump and steering in the air is a side flip.
+// flip and of brake a backflip: by itself in Fun, with jump held (input.hold) in Realistic.
+// Holding jump and steering in the air is a side flip.
 const {abs,sign,min,max,round,exp,PI}=Math;
 const skis=p=>p.gear!=='board';
 const clamp=(n,a,b)=>max(a,min(n,b));
@@ -40,11 +41,15 @@ export function startTricks(p){
 }
 // What the rider is asking for right now. Keys held since before take-off do not count,
 // so tucking over a roller never becomes a flip by accident.
-function wish(p,input,fresh){
+// In Realistic (f.hold) a press of tuck or brake only throws a flip while jump is held: a
+// rotation there has to be meant, and reaching for the tuck or the brake in the air must
+// never be a wipeout by accident. A stick (input.flip) is always meant.
+function wish(p,input,fresh,f){
  if(fresh){p.armFront=!input.tuck;p.armBack=!input.brake}
  if(!input.tuck)p.armFront=true;
  if(!input.brake)p.armBack=true;
- return [clamp((input.flip||0)+(p.armBack&&input.brake?1:0)-(p.armFront&&input.tuck?1:0),-1,1),
+ const keyed=f.hold&&!input.hold?0:(p.armBack&&input.brake?1:0)-(p.armFront&&input.tuck?1:0);
+ return [clamp((input.flip||0)+keyed,-1,1),
          clamp((input.side||0)+(input.hold?sign(input.steer||0):0),-1,1)];
 }
 // Fun brings every flip round for the rider. One only starts when there is air enough for
@@ -92,7 +97,7 @@ function skiSpin(p,input,f,dt,left){
  if(d)p.stance=abs(d)<=step?p.stanceGoal:p.stance+sign(d)*step;
 }
 export function airTricks(p,input,dt,m,left=9){
- const fresh=p.flight<=dt*1.5,[flip,side]=wish(p,input,fresh),f=m.flip,early=p.flight<f.window;
+ const fresh=p.flight<=dt*1.5,f=m.flip,[flip,side]=wish(p,input,fresh,f),early=p.flight<f.window;
  if(fresh)p.fakie=!!p.switch;   // p.spins is counted in the air only and cleared on every landing and crash
  if(fresh){p.grabTime=0;p.grabKind=null;p.grabHeld=false}   // a grab held since before take-off goes in at once
  if(skis(p))skiSpin(p,input,f,dt,left);
@@ -102,7 +107,7 @@ export function airTricks(p,input,dt,m,left=9){
  p.pitch+=p.pitchRate*dt;p.roll+=p.rollRate*dt;
 }
 const lean=a=>abs(a-round(a/turn)*turn);   // how far from upright
-const names=['','','Double ','Triple ','Quad '];
+const names=['','','double ','triple ','quad '];   // the name as a whole gets its capital below
 // Called when the skis touch down. slammed says the landing was too hard to ride out.
 // Returns 0 for a clean landing, 1 for a sketchy one and 2 for a crash. A landed trick is
 // scored and announced with the event 'trick'.

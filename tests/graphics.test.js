@@ -162,6 +162,6 @@ test('every kind of weather is fully described and the snow shader takes it',asy
  assert.ok(night.g>new T.Color(weathers[3].air).g);
  const shader={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};
  snowShader(shader);
- assert.ok(shader.fragmentShader.includes('uniform vec4 snowWeather'));
+ assert.ok(shader.fragmentShader.includes('uniform vec4 snowWeather')&&shader.fragmentShader.includes('uniform vec4 snowLamp'));
  assert.ok(snowWeather.value.isVector4);
 });

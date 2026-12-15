@@ -5,9 +5,9 @@ import {buildMountain,createSky} from './mountain.js';
 import {angleDiff,elevation,edgeDistance} from './earth.js';
 import {makeRange} from './range.js';
 import {createTracks} from './tracks.js';
-import {weathers,gust,airColor} from './weather.js';
+import {weathers,gust,airColor,auroraPulse} from './weather.js';
 import {createSnowfall} from './snowfall.js';
-import {snowWeather} from './snow.js';
+import {snowWeather,snowLamp} from './snow.js';
 import {createSpeed,calm} from './speed.js';
 import {createAvalancheView,traceSlide,slideAt} from './avalancheview.js';
 
@@ -193,7 +193,7 @@ export function createView(root){
    if(!c)return;
    climate=condition?condition-1:c.trail.climate;
    const w=weathers[climate];
-   sky.material.uniforms.climate.value=climate;
+   sky.material.uniforms.climate.value=climate;sky.material.uniforms.glow.value=w.glow;
    scene.fog=new T.Fog(w.fog,28,reach());
    light.color.set(w.sun);hemi.color.set(w.air);
    light.intensity=w.sunPower;hemi.intensity=w.airPower;
@@ -220,6 +220,7 @@ export function createView(root){
   if(w.reach)scene.fog.far=w.reach*(.8+.36*gust(elapsed));
   hemi.color.copy(airColor(w,elapsed));
   snowWeather.value.set(w.fresh,w.blow,w.night,elapsed%3600);
+  sky.material.uniforms.pulse.value=auroraPulse(elapsed);
   const helmet=options.view===2;
   athlete.root.visible=!helmet;
   if(!helmet)athlete.update(p,c);
@@ -274,6 +275,8 @@ export function createView(root){
   light.position.set(east-51*Math.cos(orientation)+36*Math.sin(orientation),y+w.sunHeight,-north-36*Math.cos(orientation)-51*Math.sin(orientation));
   fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),
     trackLight[climate][0],trackLight[climate][1],scene.fog.far);
+  // The rider's lamp points the way the rider faces.
+  snowLamp.value.set(east,-north,Math.sin(angle+p.yaw),-Math.cos(angle+p.yaw));
   const brushed=rush.update(p,camera,dt,renderer.domElement.height,climate,eco);
   snowfall.update(elapsed,camera,rush.velocity,renderer.domElement.height,climate===2?1:0,eco);
   if(brushed){

@@ -74,7 +74,7 @@ let racing=false,race=null,lastPlace=0;
 const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
 const keys=new Set(),pointers=new Map();
 const input={steer:0,tuck:false,brake:false,jump:false,swap:false,boost:false,hold:false,flip:0,side:0};
-const pad={steer:0,buttons:[],x:0,y:0,flip:0,side:0,live:false};   // live: the gamepad was the last thing the player touched
+const pad={steer:0,buttons:[],squeeze:[1,1],x:0,y:0,flip:0,side:0,live:false};   // live: the gamepad was the last thing the player touched
 const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
 const showSpeed=v=>Math.round(v*(settings.metric?3.6:2.23694));
 const unit=()=>settings.metric?'km/h':'mph';
@@ -235,7 +235,7 @@ function results(){
  if(fled){tally.tries++;if(fled.verdict==='escaped')tally.wins++;persisted=save('escape-'+key,tally)}
  const stats=fled?[['Time',format(fled.at)],['Closest it came',fled.closest<Infinity?distance(fled.closest):'—'],['Top speed',showSpeed(p.top)+' '+unit()],['Distance',length(p.dist)],['Slide',fled.release.size.name],['Escapes',tally.wins+' of '+tally.tries]]:
   sledding?[timed?['Close calls',p.closeCalls]:['Time',format(p.time)],['Best time',sledBest?format(p.time):oldSled?format(oldSled):'—'],['Distance',length(p.dist)],['Top speed',showSpeed(p.top)+' '+unit()],['Air time',p.airtime.toFixed(1)+' s'],['Spills',p.crashes]]:
-  c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Best trick',p.best?p.best.name+' · '+p.best.points:'—'],['Score',p.score],['Best score',bestScore]]:
+  c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Longest air',p.far>=1?distance(p.far):'—'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Best trick',p.best?p.best.name+' · '+p.best.points:'—'],['Score',p.score],['Best score',bestScore]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(c.open?[p.east,p.north]:trailEnd(t),trails)):'';   // from where the rider really stopped
  const result=fled?'<p>'+(fled.verdict==='escaped'?fled.how+'.':'The snow overtook you. Ride out to the side sooner: the map shows which way its path runs.')+'</p>':timed?'<div class="resultTime">'+format(p.time)+'</div>'+(sledBest?'<div class="medal">'+icon('cup')+(oldSled?'New best':'First time down')+'</div>':''):c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
@@ -660,10 +660,13 @@ function onEvent(e){
  if(e==='hit')notice({tree:'Hit a tree',pylon:'Hit a lift pylon',hut:'Hit a cabin',rock:'Hit a rock'}[p.wreck?.what]??'Crash',1.1,'#ffb094');
  if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}
  const scored=p.trick&&p.time-p.trick.time<.2;   // a trick was just announced: keep its notice
- if(e==='land'&&p.spring>.7&&!scored)notice('Landed',.6);
- if(e==='heavy'&&!scored)notice('Heavy landing',.9,'#ffb094');
- if(e==='sketchy'&&!scored)notice('Sketchy landing',.9,'#ffb094');
- if(e==='trick')notice((p.trick.clean?'':'Sketchy ')+p.trick.name+'  +'+p.trick.points+(p.trick.flow>1?'  ×'+p.trick.flow:''),1.3,p.trick.clean?'#acffdf':'#ffe08a');
+ // How far the rider flew, for any air worth the name (ski.js measures it).
+ const flown=p.jump&&p.time-p.jump.at<.2&&p.jump.length>=10?distance(p.jump.length):'';
+ const rough=p.events.includes('heavy')||p.events.includes('sketchy');   // those have a notice of their own
+ if(e==='land'&&!scored&&!rough&&(flown||p.spring>.7))notice(flown?'Air · '+flown:'Landed',flown?.8:.6);
+ if(e==='heavy'&&!scored)notice('Heavy landing'+(flown&&' · '+flown),.9,'#ffb094');
+ if(e==='sketchy'&&!scored)notice('Sketchy landing'+(flown&&' · '+flown),.9,'#ffb094');
+ if(e==='trick')notice((p.trick.clean?'':'Sketchy ')+p.trick.name+(flown?' · '+flown:'')+'  +'+p.trick.points+(p.trick.flow>1?'  ×'+p.trick.flow:''),1.3,p.trick.clean?'#acffdf':'#ffe08a');
  if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
  if(e==='slam'){audio.play('hit');notice('Wipeout',1.2,'#ffb094')}
  if(e==='switch')notice('Riding switch',.8);
@@ -677,8 +680,10 @@ function onEvent(e){
 function readInput(){
  const held=(...codes)=>codes.some(k=>keys.has(k)||[...pointers.values()].includes(k));
  input.steer=clamp(held('ArrowRight','KeyD')-held('ArrowLeft','KeyA')+pad.steer,-1,1);
- input.brake=held('ArrowDown','KeyS')||!!(pad.buttons[6]||pad.buttons[13]);
- input.tuck=held('ArrowUp','KeyW')||!!(pad.buttons[7]||pad.buttons[12]);
+ // A key, a touch button or the D-pad is all or nothing. A gamepad trigger says how far it is
+ // squeezed, so the rider can feather the brake or tuck part of the way (ski.js takes an amount).
+ input.brake=held('ArrowDown','KeyS')||!!pad.buttons[13]||(pad.buttons[6]?pad.squeeze[0]:false);
+ input.tuck=held('ArrowUp','KeyW')||!!pad.buttons[12]||(pad.buttons[7]?pad.squeeze[1]:false);
  // Flips, see tricks.js. In the air a fresh press of tuck or brake is a front flip or a backflip.
  // Q and E, the shoulder buttons, or jump held with left or right, are side flips.
  input.hold=held('Space')||!!pad.buttons[0];
@@ -746,12 +751,14 @@ function keyAction(code,repeated=false){
 }
 function gamepad(){
  const g=navigator.getGamepads?.()?.[0];
- if(!g){pad.steer=pad.flip=pad.side=0;pad.buttons=[];return}
+ if(!g){pad.steer=pad.flip=pad.side=0;pad.buttons=[];pad.squeeze=[1,1];return}
  const stick=v=>Math.abs(v||0)>.35?Math.sign(v):0;
  pad.flip=stick(g.axes[3]);pad.side=stick(g.axes[2]);   // right stick: forward and back flip, left and right side flip
  const x=g.axes[0]||0,y=g.axes[1]||0;
  pad.steer=Math.abs(x)>.15?Math.sign(x)*(Math.abs(x)-.15)/.85:0;
  const b=g.buttons.map(v=>v.pressed);
+ // How far the left and right triggers are squeezed. One that only reports on and off counts as all the way.
+ pad.squeeze=[6,7].map(i=>{const v=g.buttons[i]?.value;return b[i]&&v>0&&v<1?Math.max(.2,v):1});
  if(b.some(Boolean)||Math.abs(x)>.5||Math.abs(y)>.5)pad.live=true;
  if(b[14]||b[15])pad.steer=+b[15]-b[14];
  if(b[9]&&!pad.buttons[9])keyAction('Escape');
