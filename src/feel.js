@@ -12,7 +12,7 @@
 // 'draft' once, and slipstream() gives the pull the rider gets from it.
 import {angleDiff} from './earth.js';
 import {modeOf} from './modes.js';
-import {crash} from './crash.js';
+import {crash,bump} from './crash.js';
 const {abs,sin,cos,min,max,hypot,floor,exp,round}=Math;
 const clamp=(n,a,b)=>max(a,min(n,b));
 const cell=12,key=(east,north)=>floor(east/cell)+4096*floor(north/cell);
@@ -41,7 +41,7 @@ function pass(c,p,m,item,east,north,ve,vn){
  const de=item.east-east,dn=item.north-north,ahead=de*ve+dn*vn;
  if(abs(ahead)>20)return;
  const side=de*vn-dn*ve,gap=abs(side)-item.r-body;
- if(gap<0&&ahead>-.2&&ahead<item.r+body&&!item.own&&item.kind!=='rider'&&!p.crash&&!p.safe&&p.speed>3
+ if(gap<0&&ahead>-.2&&ahead<item.r+body&&!item.own&&item.kind!=='rider'&&!p.crash&&!p.safe&&p.speed>bump
     &&p.air<(tall[item.kind]??item.r*1.5+.3)&&de*de+dn*dn<(item.r+body)**2){
    // Thrown to the side away from it, with a glancing change of direction.
    const away=side>0?-1:1;

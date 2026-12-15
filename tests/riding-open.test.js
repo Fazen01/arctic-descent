@@ -97,3 +97,11 @@ test('no made-up rock or cabin stands on another groomed piste',async()=>{
  }
  assert.ok(kept>trails.length*40,'the pistes still have their rocks: '+kept);
 });
+test('a rider left alone on the open mountain is not knocked down again and again by the same rocks',()=>{
+ // From the top of Gränsleden a rider who never steers is thrown into a gap between two
+ // rocks at about 800 m. They must get up, work round them and carry on.
+ const c=openCourse(trails[3]),p=newRun(c,{mode:'realistic'});
+ ride(c,p,{tuck:true},120*150);
+ assert.ok(p.crashes<=5,'crashes: '+p.crashes);
+ assert.ok(p.done||p.dist>1400,'the run went on, to '+Math.round(p.dist)+' m');
+});
