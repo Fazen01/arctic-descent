@@ -11,7 +11,7 @@ import * as T from 'three';
 //  glow           strength of the glare around the sun in the sky
 export const weathers=[
  {name:'clear',fog:0xb0cce6,reach:0,sun:0xfff0d7,sunPower:2.6,sunHeight:49,air:0xbad7ff,airPower:1.93,fresh:0,blow:0,night:0,glow:.5},
- {name:'low sun',fog:0xd3c7d6,reach:0,sun:0xffc48a,sunPower:4.2,sunHeight:15,air:0xbfc0fb,airPower:1.5,fresh:0,blow:.25,night:0,glow:1},
+ {name:'low sun',fog:0xd3c7d6,reach:0,sun:0xffc48a,sunPower:4.2,sunHeight:15,air:0xbfc0fb,airPower:1.5,fresh:0,blow:0,night:0,glow:1},
  {name:'snowfall',fog:0xaebfd4,reach:175,sun:0xeef3ff,sunPower:.85,sunHeight:49,air:0xc6daf7,airPower:2.55,fresh:1,blow:1,night:0,glow:.12},
  {name:'aurora',fog:0x243b66,reach:0,sun:0x83a6ff,sunPower:.97,sunHeight:49,air:0x86a0dd,airPower:1.1,fresh:0,blow:0,night:1,glow:0}
 ];

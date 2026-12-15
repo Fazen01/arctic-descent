@@ -22,7 +22,8 @@ void main(){
  vec2 along=b.xy/max(.05,-b.z)-a.xy/max(.05,-a.z);
  float moved=length(along);
  along=moved>1e-6?along/moved:vec2(0.,1.);
- float r=max(size,-a.z*pixel);
+ // Never thinner than a pixel, never a blob wider than a dozen: a flake that close would hide the view.
+ float r=clamp(size,-a.z*pixel,-a.z*pixel*11.);
  float t=position.y;
  vec3 centre=mix(a,b,t);
  centre.xy+=(along*(t*2.-1.)+vec2(-along.y,along.x)*position.x)*r;
@@ -48,7 +49,7 @@ void main(){
  gl_FragColor=vec4(mix(vec3(.34,.43,.58),vec3(1.),pale),amount*fade*soft*mix(.5,1.,pale)/(1.+.035*stretch));
  #include <colorspace_fragment>
 }`;
-export function createSnowfall(scene,count=4600){
+export function createSnowfall(scene,count=3600){
  const geometry=new T.InstancedBufferGeometry();
  geometry.setAttribute('position',new T.Float32BufferAttribute([-1,0,0,1,0,0,1,1,0,-1,1,0],3));
  geometry.setIndex([0,1,2,0,2,3]);

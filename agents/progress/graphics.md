@@ -1,6 +1,6 @@
 # graphics agent progress
 
-heartbeat: 2026-12-15T14:08:52Z
+heartbeat: 2026-12-15T14:16:56Z
 
 ## Done
 - Item 1, better snow. `src/snow.js` is the snow material: lit corduroy, groomer lanes and old ski tracks on the groomed piste; soft drifts, wind-cut lips and sparkling crystals in the powder beside it. `src/tracks.js` cuts long-lasting shaded grooves behind skis and boards, wider and deeper in powder. Tests in `tests/graphics.test.js`.
@@ -34,6 +34,7 @@ heartbeat: 2026-12-15T14:08:52Z
 - Close-range terrain: snow now lies on steep faces (bare rock begins at about 40 degrees and takes over near 55, near and far alike; it was 24 and 42, which drew the avalanche faces as dark rock under the rider), and close up the rock breaks into ledges with a crisp edge. Piste marks fade where two groomed pistes join instead of zigzagging.
 - The avalanche look works with the mountain agent's real slide (`p.slide` as agreed); checked in the browser on the Nordalsfjäll upper east face.
 - `node tests/browser.mjs` passed with everything up to here (14:08Z).
+- Cost of the weather work, measured with `node tests/perf.mjs climate=<n>` against the commit before it, on the same machine at the same hour (frames per second, headless Chrome drawing on the processor): clear sky 2.91 before, 2.89 after; low sun 2.98, 2.89; snowfall 2.98, 2.72 to 2.80; aurora 2.94, 2.88. The first version cost 12 % in low sun and snowfall; blowing snow now needs one lookup instead of two and is left out of low sun and of Performance mode, flakes close to the eye are kept small, and the northern lights are not worked out below the horizon.
 
 ## In progress
 - Polish in my area: the avalanche seen from close by, performance after the weather work.
