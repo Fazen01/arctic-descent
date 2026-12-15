@@ -10,7 +10,7 @@ export function valleyGeometry(height){
  for(const house of buildings())drawBuilding(b,house,elevation,false);
  for(const line of village.lines){
    const roof=galleries.has(line.id);
-   const width=roof?5:line.rail?2.16:4.45;
+   const width=roof?5:line.platform?1.7:line.rail?2.16:4.45;
    const section=d=>{
      const [x,y]=line.at(d),a=line.at(d-4),c=line.at(d+4);
      const angle=Math.atan2(c[0]-a[0],c[1]-a[1]);
@@ -20,7 +20,7 @@ export function valleyGeometry(height){
    for(let i=0;i<line.length;i+=9){
      if(!covered(...line.at(i),10))continue;
      const a=section(i),c=section(i+9),z=roof?2.1:.6;
-     face(b,roof?0xd4e1ee:line.rail?0x536371:0x687385,a(-1,z),a(1,z),c(1,z),c(-1,z));
+     face(b,roof?0xd4e1ee:line.platform?0xb7bdc3:line.rail?0x536371:0x687385,a(-1,z),a(1,z),c(1,z),c(-1,z));
      if(roof){
        face(b,0x64555a,a(1,-2),c(1,-2),c(1,z),a(1,z));
        face(b,0x64555a,c(-1,-2),a(-1,-2),a(-1,z),c(-1,z));
@@ -33,7 +33,7 @@ export function valleyGeometry(height){
  return geo;
 }
 
-export function distantValley(scene,uniforms,height,landClass){
+export function distantValley(scene,uniforms,height,landClass,shadows){
  const atmosphere=`
    uniform float climate;
    uniform float under;
@@ -62,7 +62,9 @@ export function distantValley(scene,uniforms,height,landClass){
       #include <colorspace_fragment>
     }`
  });
- scene.add(new T.Mesh(valleyGeometry(height),mat));
+ const valley=valleyGeometry(height);
+ scene.add(new T.Mesh(valley,mat));
+ shadows.homes.add(valley);
  // The far stems use the same tree and scrub classes as the near mesh.
  // Make a single cloud of small crowns. Vertical relief breaks up the
  // flat land-cover boundaries against the snow and the lake.

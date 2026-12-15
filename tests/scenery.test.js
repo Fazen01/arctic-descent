@@ -90,7 +90,7 @@ test('every real building, the road, the railway and every groomed piste is in t
  for(const t of fixed.values())for(const pole of t.poles){
   ids.add(pole.piste);
   const hit=nearestPiste(pole.east,pole.north);
-  assert.ok(hit&&Math.abs(Math.abs(hit.x)-hit.piste.halfWidth)<2.5,'on the edge of a piste: '+hit?.x);
+  assert.ok(hit&&Math.abs(Math.abs(hit.x)-hit.halfWidth)<2.5,'on the edge of a piste: '+hit?.x);
   assert.ok(pole.grade>=0&&pole.grade<gradeColors.length);
  }
  assert.ok(ids.size>=groomed.length-2,ids.size+' of '+groomed.length+' pistes have poles');

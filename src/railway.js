@@ -17,6 +17,24 @@ export function roadPiece(batch,line,d,height=elevation){
  const {offset:a,h}=section(line,d,height),{offset:b}=section(line,end,height);
  const ribbon=(color,l,r,z,right=z)=>face(batch,color,a(l,z),a(r,right),b(r,right),b(l,z));
  const line3=(color,p,q,r)=>batch.line(color,[p[0],p[2],p[1]],[q[0],q[2],q[1]],r);
+ if(line.platform){
+   ribbon(0xb7bdc3,-1.7,1.7,.73);
+   ribbon(snow,-1.7,-1.33,.75);
+   ribbon(0xf8d682,1.16,1.33,.75);
+   for(const side of [-1,1]){
+     const w=side*1.7;
+     const wall=[a(w,-.75),b(w,-.75),b(w,.73),a(w,.73)];
+     face(batch,0x596573,...(side<0?wall.reverse():wall));
+   }
+   if(d%25===5){
+     const [x,y,z]=a(-1.37,0);
+     line3(steel,a(-1.37,.7),a(-1.37,4.92),.072);
+     line3(steel,a(-1.37,4.85),a(-.37,4.85),.066);
+     batch.box(0x243b51,x,z+4.94,y,.57,.17,.55);
+     batch.box(0xffdf9c,x,z+4.81,y,.47,.105,.44);
+   }
+   return;
+ }
  if(!line.rail){
    ribbon(0x758497,-4,4,.2);
    for(const side of [-1,1]){

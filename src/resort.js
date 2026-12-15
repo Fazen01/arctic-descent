@@ -43,7 +43,7 @@ export function obstructs(h,course){
  const blocked=(x,y)=>{
    if(!covered(x,y,1))return true;
    const hit=nearestPiste(x,y);
-   if(hit&&abs(hit.x)<hit.piste.halfWidth+1.5)return true;
+   if(hit&&abs(hit.x)<hit.halfWidth+1.5)return true;
    if(course){
      const q=course.nearest(x,y);
      if(q&&q[1]>=0&&q[1]<=course.length+6&&abs(q[0])<course.span(q[1])+1.5)return true;
@@ -101,14 +101,15 @@ function split(triangle,cross,sign){
  }
  return out;
 }
-export function drawBuilding(batch,h,height=elevation,detail=true){
+export function drawBuilding(batch,h,height=elevation,detail=true,plaque){
  const {ring,id,storeys,cross,long,grade,half}=h;
  // ArcticDEM is a surface model. Sample the perimeter rather than adding
  // the building's entire height to a roof pixel at its centre.
  const ground=ring.map(p=>height(...p)).sort((a,b)=>a-b);
  const base=ground[floor(ground.length*.25)];
  const bottom=ground[0]-(detail?2.2:7),top=max(base+3.1*storeys,ground.at(-1)+1.2);
- const paint=h.large?0x8a4439:timber[id%timber.length];
+ const chalet=id===970732947;
+ const paint=chalet?0x983f30:h.large?0x8a4439:timber[id%timber.length];
  const roof=p=>top+max(0,half-abs(cross(p)))*grade;
  const highest=top+grade*half;
  const tris=T.ShapeUtils.triangulateShape(ring.map(p=>new T.Vector2(...p)),[]);
@@ -126,6 +127,11 @@ export function drawBuilding(batch,h,height=elevation,detail=true){
    for(let i=1;i<cuts.length;i++){
      const l=cuts[i-1],r=cuts[i],z0=roof(walk(l)),z1=roof(walk(r));
      face(batch,paint,walk(l,bottom),walk(r,bottom),walk(r,z1),walk(l,z0));
+     if(detail){
+       // Deep eaves and a white bargeboard under the blue edge of the snow.
+       face(batch,0x46292a,walk(l,z0-.21,.02),walk(r,z1-.21,.02),walk(r,z1,.02),walk(l,z0,.02));
+       face(batch,trim,walk(l,z0-.04,.25),walk(r,z1-.04,.25),walk(r,z1+.12,.25),walk(l,z0+.12,.25));
+     }
      face(batch,slate,walk(l,z0),walk(r,z1),walk(r,z1+.18,.25),walk(l,z0+.18,.25));
      face(batch,0xb7cfe0,walk(l,z0+.18,.25),walk(r,z1+.18,.25),walk(r,z1+.33,.25),walk(l,z0+.33,.25));
      face(batch,snow,walk(l,z0+.33,.25),walk(r,z1+.33,.25),walk(r,z1+.33),walk(l,z0+.33));
@@ -137,27 +143,48 @@ export function drawBuilding(batch,h,height=elevation,detail=true){
        panel(length*(i+.5)/n,top-level*3.1-2,1.48,1.25,.075,0x263645);
      continue;
    }
-   panel(length/2,base-1.6,length,2,.014,0x4c4849);
-   for(const d of [.075,length-.075])panel(d,base+.24,.15,top-base-.25,.033,trim);
+   panel(length/2,base-1.6,length,1.93,.014,0x4c4849);
+   for(const d of [.085,length-.085])panel(d,base+.23,.17,roof(walk(d))-base-.23,.036,trim);
+   if(chalet||id===430805045||id===430805046){
+     // Board and batten around Katterjåkk. The battens stop at the rake.
+     for(let d=.31;d<length-.23;d+=.244)
+       panel(d,base+.34,.037,roof(walk(d))-base-.56,.015,0x5c3029);
+     if(chalet&&length>9&&dy>0)
+       plaque?.('Katterjåkk',walk(length/2,top-.38,.17),Math.atan2(dy,dx),3.12);
+     if(id===430805046&&length>20&&dy<0)
+       plaque?.('Turiststation',walk(length/2,top-3.54,.18),Math.atan2(dy,dx),4.05);
+   }
    if(length<2.6)continue;
    const n=max(1,floor(length/(h.large?2.45:3.2))),w=min(1.48,length/n*.59);
    for(let i=0;i<n;i++)for(let level=0;level<storeys;level++){
      const d=length*(i+.5)/n,z=top-(storeys-level)*3.1;
      const front=edge===long&&i===floor(n/2)&&level===0;
      const lit=(id+i*13+level*5+floor(abs(a[0])))%9<2;
-     const glass=lit?0xddaa67:0x435769;
+     const glass=lit?0xf9bc72:0x35485c;
      if(front){
        panel(d,z,1.58,2.52,.04,trim);panel(d,z,1.36,2.41,.06,slate);
        panel(d,z+1.2,.92,.84,.09,glass);
+       panel(d+.51,z+1.02,.16,.065,.093,0xdda455);
+       if(chalet){
+         const angle=Math.atan2(dy,dx);
+         for(let j=0;j<2;j++){
+           const [x,y]=walk(d,z,.57+j*.32);
+           batch.box(slate,x,z-.06-j*.17,y,2.29,.21,.65,0,angle);
+           batch.box(snow,x,z+.062-j*.17,y,2.34,.056,.66,0,angle);
+         }
+       }
      }else{
        panel(d,z+1.05,w+.18,1.38,.045,trim);
        panel(d,z+1.14,w,1.2,.059,0x1b2e43);
        panel(d,z+1.2,w-.1,1.05,.075,glass);
+       panel(d,z+1.89,w-.1,.35,.081,lit?0xffdd90:0x637b93);
        panel(d,z+1.14,.065,1.2,.09,trim);
+       panel(d,z+1.854,w,.055,.092,trim);
+       panel(d,z+.985,w+.25,.098,.107,0xc0cfdd);
      }
    }
  }
- if(detail&&!h.large&&long.length>=6&&h.ring.length===4){
+ if(detail&&!h.large&&long.length>=6&&(h.ring.length===4||chalet)){
    const pt=interpolate(long.a,long.b,.71),step=min(half*.78,3);
    const x=pt[0]-long.dy*step,y=pt[1]+long.dx*step,z=roof([x,y]);
    batch.box(slate,x,z+.63,y,.57,1.66,.58);

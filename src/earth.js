@@ -1,6 +1,7 @@
 import geo from '../assets/geometry.json' with {type:'json'};
 import osm from '../assets/pistes-osm.json' with {type:'json'};
 import resort from '../assets/resort.json' with {type:'json'};
+import access from '../assets/access.json' with {type:'json'};
 
 const {geometry,lifts,lattice,ox,oy,width}=geo;
 const {floor,round,min,max,hypot,sin,cos,atan2,abs}=Math;
@@ -153,18 +154,29 @@ const identified={1157359320:[7,'Blåbärsbacken'],1157359298:[7,'Blåbärsbacke
 export const pistes=[],realLifts=[],snowmobileTrails=[];
 // Bends are rounded the same way for race courses and for the groomed corridors of
 // the open mountain, without treating short digitisation segments as sharp turns.
-function rounded(at,L){
+export const katterTow=34386598,smygarn=97207539;
+const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+// The mapped line turns back into the queue at Katterjåkk. It passes
+// within a metre of the chalet corner. Groom the *outside* of this bend,
+// keeping the survey points and both ends of the lift exactly as mapped.
+function rounded(at,L,queue=false){
  const path=[];
  for(let i=0;i<=L;i++){
    let x=0,y=0;
-   const span=min(32,i,L-i);
+   const left=L-i;
+   const span=min(queue?4+round(28*smooth((left-46)/42)):32,i,left);
    for(let j=-span;j<=span;j+=2){
     const point=at(i+j);x+=point[0];y+=point[1];
    }
-   path.push([x/(span+1),y/(span+1)]);
+   const outside=queue?smooth((65-left)/28)*smooth((left-9)/22):0;
+   path.push([x/(span+1)+4*outside,y/(span+1)-3.5*outside]);
  }
  return path;
 }
+export function pisteWidth(piste,s){
+ return piste.id===smygarn?approachWidth(piste.length-s,piste.halfWidth):piste.halfWidth;
+}
+export const approachWidth=(left,width)=>lerp(3.2,width,smooth((left-46)/47));
 const cell=48,corridors=new Map();
 const cellKey=(a,b)=>a+4096*b;
 function prepareMap(){
@@ -195,7 +207,7 @@ function prepareMap(){
  // Index the groomed pistes in 6 m pieces so any point can find the nearest one fast.
  for(const piste of pistes){
    if(!piste.groomed)continue;
-   const L=piste.length,path=rounded(piste.line.at,L);
+   const L=piste.length,path=rounded(piste.line.at,L,piste.id===smygarn);
    piste.path=path;
    for(let i=0;i<L;i+=6){
     const a=path[i],b=path[min(L,i+6)],dx=b[0]-a[0],dy=b[1]-a[1],l2=dx*dx+dy*dy;
@@ -223,11 +235,21 @@ export function nearestPiste(east,north){
     if(d<best){best=d;found=piece;s=piece.i+piece.n*t;side=u*piece.dy-v*piece.dx>0?1:-1}
    }
  }
- return found&&{piste:found.piste,x:Math.sqrt(best)*side,s};
+ return found&&{piste:found.piste,x:Math.sqrt(best)*side,s,halfWidth:pisteWidth(found.piste,s)};
 }
 export const village={houses:geo.buildings,lines:[
  ...[...geo.rails,...geo.roads].map(id=>({...route([id]),id,rail:geo.rails.includes(id)})),
- ...resort.extensions.map(({id,points})=>({...route([points]),id,rail:true}))
+ ...resort.extensions.map(({id,points})=>({...route([points]),id,rail:true})),
+ ...access.platforms.map(({id,points})=>{
+   const closed=id===232939899;
+   // The Riksgränsen platform is a polygon. Its two sides run in
+   // opposite directions. Katterjåkk has two connected centre lines.
+   const line=closed?points.slice(0,7).map(([e,n],i)=>{
+     const [x,y]=points[[14,13,11,10,9,8,7][i]];
+     return [(x+e)/2,(y+n)/2];
+   }):points;
+   return {...route([line]),id,rail:true,platform:true};
+ })
 ]};
 
 // Keep procedural rocks away from the mapped tow tracks and railway,
@@ -246,7 +268,7 @@ export function byInfrastructure(x,y,padding=0){
 }
 export const angleDiff=(a,b)=>atan2(sin(a-b),cos(a-b));
 
-export function survey(trail){
+export function survey(trail,queue=false){
  const {at,length:L,pts}=route(trail.ways);
  const raw=[],path=[],heights=[];
  const average=(series,i,k)=>{
@@ -257,12 +279,12 @@ export function survey(trail){
    return h/weight;
  };
  for(let i=0;i<=L;i++)raw.push(elevation(...at(i)));
- path.push(...rounded(at,L));
+ path.push(...rounded(at,L,queue));
  for(let i=0;i<=L;i++)heights.push(average(raw,i,min(12,i+2,L-i+2)));
  // Endpoints at lift terminals often contain a U-turn into the queue.
  // Ease the last few metres into a straight run-out under the finish banner.
  const stretch=85,entry=path[L-stretch],finish=path[L];
- for(let i=L-stretch;i<L;i++){
+ for(let i=queue?L:L-stretch;i<L;i++){
    const u=(i-L+stretch)/stretch,t=clamp(2*u,0,1),k=t*t*(3-2*t);
    path[i]=entry.map((a,j)=>lerp(path[i][j],lerp(a,finish[j],u),k));
  }

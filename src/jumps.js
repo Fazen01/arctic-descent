@@ -82,7 +82,7 @@ export function naturalJumps(){
        if(f&&(!best||f.air>best.air))best={...f,east:be,north:bn};
      }
      if(!best||best.air<least)continue;
-     const hit=nearestPiste(best.east,best.north),piste=hit&&Math.abs(hit.x)<=hit.piste.halfWidth?hit.piste:null;
+     const hit=nearestPiste(best.east,best.north),piste=hit&&Math.abs(hit.x)<=hit.halfWidth?hit.piste:null;
      if(piste){
        // On a groomed piste the snow is evened out a little: rate the jump on the snow the rider meets.
        const f=flight(best.east,best.north,heading,jumpRules.speed,surface);

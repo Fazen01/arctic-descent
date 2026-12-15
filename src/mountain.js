@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {elevation,liftLines,village,nearestPiste} from './earth.js';
 import {landClass} from './range.js';
-import {cableLine,liftMotion} from './lifts.js';
+import {liftGeometry,liftMotion} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
 import {snowMaterial} from './snow.js';
 import {createTerrain} from './terrain.js';
@@ -18,7 +18,7 @@ let riding=null;
 // rocks became solid.
 function groomedElsewhere(c,east,north,room=2){
  const hit=nearestPiste(east,north);
- return !!hit&&!c.trail?.ways?.includes(hit.piste.id)&&Math.abs(hit.x)<hit.piste.halfWidth+room;
+ return !!hit&&!c.trail?.ways?.includes(hit.piste.id)&&Math.abs(hit.x)<hit.halfWidth+room;
 }
 import horizon from '../assets/horizon.png';
 
@@ -110,12 +110,20 @@ function birch(b,c,x,s,h,rand){
    b.line(bark,end,[end[0]-dx*.11,end[1]+h*.17,end[2]+dz*.55],h*.006);
  }
 }
+function plaque(parent){
+ return (name,[x,n,z],angle,width)=>{
+   const holder=new T.Group();
+   holder.course={xy:()=>[x,n],bearing:()=>-angle};
+   parent.add(holder);
+   sign(holder,name,x,z,n,width,'#12324b');
+ };
+}
 function valley(c,parent,mat){
  const rand=seeded(717),houses=new Batch(),flat={height:elevation};
  for(const house of buildings()){
    if(!c.pieces.some((a,i)=>i%6===0&&(a.x-house.east)**2+(a.y-house.north)**2<(460+house.size)**2))continue;
    if(obstructs(house,c))continue;
-   cabin(houses,house);
+   cabin(houses,house,elevation,true,plaque(parent));
    registerBuilding(c,house);
  }
  if(houses.pos.length)parent.add(houses.mesh(mat));
@@ -248,9 +256,8 @@ function liftCars(c,mat,group,everywhere=false){
    // On the open mountain every lift stands; a race builds only the ones near its piste.
    const near=everywhere||c.pieces.some((a,i)=>i%8===0&&l.pts.some(([x,y])=>(x-a.x)**2+(y-a.y)**2<400**2));
    if(!near)continue;
-   const start=liftMotion.inset,finish=L-liftMotion.inset;
    // One cable layout shared with the lift ride (src/lifts.js): low station terminals at both ends.
-   const {towers,n,step,position}=cableLine(l,tow,start,finish);
+   const {towers,n,step,position}=liftGeometry(l);
    for(const t of towers){
      const {x,y,ground,h,angle}=t;
      const q=c.nearest(x,y);
@@ -333,13 +340,13 @@ function sign(group,text,x,y,s,w,color,banner=false){
  mesh.position.set(east,y,-north);mesh.rotation.y=-group.course.bearing(s);group.add(mesh);
 }
 
-export function buildMountain(c,parent){
+export function buildMountain(c,parent,shadows){
  riding=c;
  // An open course (off-piste Free ski, offpiste.js) has no piste of its own. Its ground is
  // drawn wherever the rider goes, and the scenery is built along its guide: the course of
  // the piste the run starts on.
  const whole=c;c=c.guide??c;
- const L=c.trail.length,mat=new T.MeshLambertMaterial({vertexColors:true}),snow=snowMaterial();
+ const L=c.trail.length,mat=new T.MeshLambertMaterial({vertexColors:true}),snow=snowMaterial(shadows);
  const rand=seeded(223+c.trail.seed),side=c.trail.side,sections=[];
  mat.onBeforeCompile=shader=>{
   shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
@@ -357,7 +364,7 @@ export function buildMountain(c,parent){
  // along its own piste.
  const open=!!whole.open;
  const drawn=(east,north)=>{const q=whole.nearest(east,north),h=elevation(east,north);return q?whole.height(q[0],q[1],h):h};
- const scenery=open?createScenery(whole,parent,{material:mat,landClass,height:drawn,Batch,cabin,roadPiece,sign},c.trail.ways??[]):null;
+ const scenery=open?createScenery(whole,parent,{material:mat,landClass,height:drawn,Batch,cabin,roadPiece,sign,plaque},c.trail.ways??[]):null;
  if(!open)valley(c,parent,mat);
  for(let start=-36;start<L+100;start+=108){
    const end=start+108,section=new T.Group();parent.add(section);sections.push({section,start,end});
@@ -430,18 +437,30 @@ export function createSky(){
  const texture=new T.TextureLoader().load(horizon);
  texture.colorSpace=T.SRGBColorSpace;
  const material=new T.ShaderMaterial({
-  uniforms:{art:{value:texture},climate:{value:0},offset:{value:0},time:{value:0}},
+  uniforms:{art:{value:texture},climate:{value:0},time:{value:0}},
   vertexShader:`varying vec3 dir;
   void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`,
-  fragmentShader:`uniform sampler2D art;uniform float climate;uniform float offset;uniform float time;varying vec3 dir;
+  fragmentShader:`uniform sampler2D art;uniform float climate;uniform float time;varying vec3 dir;
   float random(vec2 p){return fract(sin(dot(p,vec2(53.431,91.3)))*39389.2);}
   void main(){
     vec3 n=normalize(dir);
-    vec2 p=vec2(.5+atan(n.x,-n.z)*.38+offset,.624+asin(n.y)*.87);
+    float altitude=asin(n.y);
+    // The solar disc in the sky panorama sits at UV (.273, .746).
+    float theta=atan(n.x,-n.z)+.45;
+    float low=climate==1.?1.:0.;
+    vec2 p=vec2(.273+theta/3.14159265,.624+altitude*mix(.322,.51,low));
     p.x=1.-abs(mod(p.x,2.)-1.);
+    // Sample the clouds around the painted glow. Use one circular sun at
+    // the same elevation as the light, even when looking back uphill.
+    float halo=length((p-vec2(.273,.746))*vec2(2.6,1.));
     vec3 col=texture2D(art,clamp(p,vec2(.001,.622),vec2(.999))).rgb;
+    vec3 clearSky=texture2D(art,vec2(p.x+.125,clamp(p.y,.622,.999))).rgb;
+    col=mix(clearSky,col,smoothstep(.062,.16,halo));
+    float radius=distance(n,normalize(vec3(-.4349655,mix(.56,.245,low),-.900447)));
+    col+=mix(vec3(.53,.69,.79),vec3(1.,.51,.19),low)*(.39*exp(-radius*7.)+.64*exp(-radius*30.));
+    col=mix(col,vec3(1.22,1.12,.96),1.-smoothstep(.012,.014,radius));
     col=mix(vec3(.71,.81,.94),col,smoothstep(-.06,.067,n.y));
-    if(climate==1.) col=col*vec3(1.14,.91,.86)+vec3(.07,.012,.02);
+    if(climate==1.) col=col*vec3(1.13,.91,.82)+vec3(.054,.01,.025);
     if(climate==2.) col=mix(col,vec3(.59,.71,.86),.72);
     if(climate==3.){
       float x=atan(n.x,-n.z),y=asin(n.y);

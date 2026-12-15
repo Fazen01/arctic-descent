@@ -38,7 +38,7 @@ export const openRules={
 export function surface(east,north,source){
  const ground=source??elevation(east,north),hit=nearestPiste(east,north);
  if(!hit)return ground;
- const groomed=1-ease(-1,7,abs(hit.x)-hit.piste.halfWidth);
+ const groomed=1-ease(-1,7,abs(hit.x)-hit.halfWidth);
  if(groomed<=0)return ground;
  const r=openRules.groom;
  const mean=(ground+elevation(east+r,north)+elevation(east-r,north)+elevation(east,north+r)+elevation(east,north-r))/5;
@@ -54,7 +54,8 @@ export function openMountain(guide,descent=null){
  const [e0,n0]=descent?.start??guide.xy(0,0),[e1,n1]=descent?.finish??guide.xy(0,L);
  // A descent that ends where its guide piste does shares that piste's finish area.
  // Any other ends within `reach` metres of its finish point, or on passing it close by.
- const [ge,gn]=guide.xy(0,L),joins=hypot(e1-ge,n1-gn)<40,reach=descent?.radius??(descent?24:openRules.finish);
+ // Count the queue beside the lift as the finish, before the loading wheel.
+ const [ge,gn]=guide.xy(0,L),joins=hypot(e1-ge,n1-gn)<40,reach=descent?.radius??(descent?24:guide.queue?10:openRules.finish);
  const length=hypot(e1-e0,n1-n0),axis=atan2(e1-e0,n1-n0),sa=sin(axis),ca=cos(axis);
  const xy=(x,s)=>[e0+x*ca+s*sa,n0-x*sa+s*ca];
  const nearest=(east,north)=>{const de=east-e0,dn=north-n0;return [de*ca-dn*sa,de*sa+dn*ca]};
@@ -69,7 +70,7 @@ export function openMountain(guide,descent=null){
  function snow(x,s){
    if(memo.x===x&&memo.s===s)return memo;
    const hit=nearestPiste(e0+x*ca+s*sa,n0-x*sa+s*ca);
-   memo.x=x;memo.s=s;memo.hit=hit;memo.depth=hit?ease(-1,7,abs(hit.x)-hit.piste.halfWidth):1;
+   memo.x=x;memo.s=s;memo.hit=hit;memo.depth=hit?ease(-1,7,abs(hit.x)-hit.halfWidth):1;
    return memo;
  }
  const powder=(x,s)=>snow(x,s).depth;

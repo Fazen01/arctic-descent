@@ -15,7 +15,7 @@ export const body=.34;   // radius of a rider seen from above, in metres
 export function laneFor(source){
  // An open course (offpiste.js) brings the course of its piste along as `guide`.
  const base=source.open?source.guide:source.lift||!source.trail?null:source;
- const c=base??buildCourse(source.trail??source,false);
+ const c=base??buildCourse(source.trail??source,true);
  return {...c,free:true,gates:[],hazards:new Map(),seeded:true,movers:null,traffic:null};
 }
 // setup: count, seed, mode ('fun' or 'realistic'), trial (true keeps riders few, slow and near the edges).
@@ -53,15 +53,17 @@ export function createTraffic(source,setup={}){
  // The line a rider wants: a home line with rounded turns either side of it.
  function target(r,s){
    const a=s*r.wave+r.phase,w=edge(s),home=r.line*w+r.dodge;
+   const room=lane.queue?clamp((L-s-83)/55,0,1):1;
    const x=clamp(home+r.swing*sin(a),-w,w);
-   return [x,r.swing*r.wave*cos(a)];
+   return [x*room,r.swing*r.wave*cos(a)*room];
  }
  function steer(r,others){
    const q=r.q,input=r.input,[x,slope]=target(r,q.s+2);
    const brake=giveWay(r,others);
    aim(q,input,x,slope);
-   input.brake=brake||q.speed>r.pace+1.2;
-   input.tuck=!input.brake&&q.speed<r.pace-2.5;
+   const pace=lane.queue?mix(5,r.pace,clamp((L-q.s-70)/50,0,1)):r.pace;
+   input.brake=brake||q.speed>pace+1.2;
+   input.tuck=!input.brake&&q.speed<pace-2.5;
  }
  // Where the player is on the riders' piste, from world metres.
  function playerOnLane(player){

@@ -18,12 +18,12 @@ test('all mapped outlines are accounted for and the surviving walls clear groome
    assert.ok(Math.hypot(e-centre(0),n-centre(1))<.03,'footprint '+h.id);
  }
  assert.equal(structures.length,77);
- assert.equal(buildings().length,60);
- for(const id of [430805045,430805046,214784305,717736427])assert.ok(buildings().some(h=>h.id===id));
- for(const id of [717736434,970732947,1083272977,1083272980])assert.ok(!buildings().some(h=>h.id===id));
+ assert.equal(buildings().length,61);
+ for(const id of [430805045,430805046,214784305,717736427,970732947])assert.ok(buildings().some(h=>h.id===id));
+ for(const id of [717736434,1083272977,1083272980])assert.ok(!buildings().some(h=>h.id===id));
  for(const h of buildings())perimeter(h,.25,(x,y)=>{
    const q=nearestPiste(x,y);
-   assert.ok(!q||Math.abs(q.x)>q.piste.halfWidth+1,'wall over piste '+h.id);
+   assert.ok(!q||Math.abs(q.x)>q.halfWidth+1,'wall over piste '+h.id);
  });
 });
 test('every course uses terrain obstacles only, keeping the lift and rail clear',()=>{

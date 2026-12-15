@@ -1,4 +1,4 @@
-import {survey,route,elevation,angleDiff,nearestPiste,byInfrastructure} from './earth.js';
+import {survey,route,elevation,angleDiff,nearestPiste,byInfrastructure,smygarn,approachWidth} from './earth.js';
 import {modeOf,pace,trialOf} from './modes.js';
 import {feel,startFeel,slipstream} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
@@ -114,10 +114,14 @@ const {abs,sin,cos,min,max,sqrt}=Math;
 // level is the time-trial difficulty, 'easy', 'medium' or 'hard' (trialLevels in modes.js).
 export function course(trail,free=false,level){
  const {length:L,n,side,grade:g,width,seed}=trail,trial=trialOf(level);
- const data=survey(trail),{base,xy,bearing}=data;
+ const queue=free&&trail.ways.at(-1)===smygarn;
+ const data=survey(trail,queue),{base,xy,bearing}=data;
  const rnd=seeded(seed*7919),gates=[],bumps=[],rocks=[],huts=[];
  const center=()=>0;
- function span(s){return width+sin(s*.027)*1.45+cos(s*.011)*1.9+ease(L-65,L,s)*4}
+ function span(s){
+   const wide=width+sin(s*.027)*1.45+cos(s*.011)*1.9+ease(L-65,L,s)*4;
+   return queue?approachWidth(L-s,wide):wide;
+ }
  // No built jumps: only the real terrain gives air. `bumps` stays empty and
  // `lip` stays zero so code that still asks for them keeps working.
  const lip=()=>0;
@@ -145,13 +149,14 @@ export function course(trail,free=false,level){
  // Scenery owns the mapped buildings. A run can end at another piste, well
  // above the village. Never generate extra cabins or hitboxes at its finish.
  const elsewhere=o=>{
+   if(queue&&o.s>L-100)return true;
    const point=xy(o.x,o.s);
    if(byInfrastructure(...point,o.r))return true;
    const hit=nearestPiste(...point);
-   return !!hit&&!trail.ways.includes(hit.piste.id)&&abs(hit.x)<hit.piste.halfWidth+o.r+1;
+   return !!hit&&!trail.ways.includes(hit.piste.id)&&abs(hit.x)<hit.halfWidth+o.r+1;
  };
  for(let i=rocks.length-1;i>=0;i--)if(elsewhere(rocks[i]))rocks.splice(i,1);
- return {...data,trail,free,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts],level:trial.id,penalty:trial.penalty};
+ return {...data,trail,free,queue,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts],level:trial.id,penalty:trial.penalty};
 }
 // Free ski: the whole mountain as an open course, entered at the top of the chosen piste.
 // The rider may leave the piste and go wherever the elevation data reaches (see offpiste.js).

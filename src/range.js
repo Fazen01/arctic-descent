@@ -4,6 +4,9 @@ import regional from '../assets/region.bin';
 import {elevation,edgeDistance} from './earth.js';
 import {clamp,ease,mix,seeded} from './ski.js';
 import {distantValley} from './valley.js';
+import {occlusionGLSL,sunPosition} from './sun.js';
+import {settlementGLSL} from './access.js';
+import {iceMaps,iceGLSL} from './ice.js';
 
 const {floor,round,abs,min,max,hypot}=Math;
 export function landClass(x,y){
@@ -32,12 +35,13 @@ void main(){
  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
 }`;
 const fragment=`
+${occlusionGLSL}
+${settlementGLSL}
+${iceGLSL}
 varying vec3 worldPos;
 varying vec3 worldNorm;
 varying vec3 climateMask;
 uniform sampler2D randomField;
-uniform vec3 sunlight;
-uniform float climate;
 uniform float under;
 float noise(vec2 p){return texture2D(randomField,p).r;}
 void main(){
@@ -60,21 +64,22 @@ void main(){
  float canopy=noise(vec2(p.x*.0012,p.y*.0017));
  float stand=climateMask.x+.68*(canopy-.5)+.78*(scrub-.5)+.36*(high-.5);
  float woodland=smoothstep(.08,.86,stand)*smoothstep(0.,.3,climateMask.x);
- float water=smoothstep(.33,.9,climateMask.y);
  float glow=max(0.,dot(dir,sunlight));
  float lambert=dot(n,sunlight);
- float lit=smoothstep(.018,.40,lambert+wind);
+ float inShade=max(ridgeShade(worldPos),homeShade(worldPos));
+ float lit=smoothstep(-.03,.41,lambert+wind)*(1.-inShade*.88);
  vec3 shade=vec3(.079,.193,.372);
  vec3 light=vec3(1.,.945,.84);
  if(climate==1.){shade=vec3(.093,.174,.35);light=vec3(1.,.78,.53);}
- vec3 snow=mix(shade*(.88+.34*n.y),light,lit*(.72+.28*max(0.,lambert)));
- vec3 material=mix(snow,vec3(.042,.073,.13)+lit*.15,stone*.91);
+ vec3 snow=mix(shade*(.93+.37*n.y),light,lit*(.63+.37*max(0.,lambert)));
+ // Wind scours broken dark bands into the lee faces below the snow line.
+ float cracks=smoothstep(.24,.76,noise(p*.008+worldPos.y*.036)+.32*(fine-.5));
+ vec3 rock=vec3(.034,.051,.095)+lit*vec3(.14,.125,.11);
+ vec3 material=mix(snow,rock*(.65+.54*cracks),stone*(.76+.23*cracks));
  material=mix(material,vec3(.023,.055,.095)+lit*.046,woodland*(.23+.19*canopy+.24*scrub));
- // Cold blue ice shows through streaks of windblown snow.
- float windrows=noise(worldPos.xz*vec2(.00033,.0023)+high*.07);
- float frost=smoothstep(.22,.79,windrows*.36+high*.41+grain*.23);
- material=mix(material,mix(vec3(.28,.432,.59),vec3(.52,.635,.744),.23+.6*frost)+.076*lit,water);
- material*=.94+wind+.13*grain;
+ material*=.945+wind+.105*grain+.043*(fine-.5);
+ material=frozenLake(material,worldPos,inShade);
+ material=streetsOnSnow(material,worldPos,fine);
  vec3 horizon=mix(vec3(.39,.605,.83),vec3(.84,.80,.69),pow(glow,13.));
  if(climate==1.)horizon=mix(vec3(.49,.54,.73),vec3(.95,.67,.42),pow(glow,8.));
  vec3 color=mix(material,horizon,air);
@@ -87,7 +92,7 @@ void main(){
 
 // Far field rendered with a separate depth range to keep edge and ski detail
 // stable centimetres from the chase camera while seeing peaks 25 km away.
-export function makeRange(sky){
+export function makeRange(sky,shadows){
  const scene=new T.Scene(),cam=new T.PerspectiveCamera();
  scene.add(sky);
  const N=600,half=N/2,sz=N+1,rows=sz*sz;
@@ -96,9 +101,11 @@ export function makeRange(sky){
  const tex=new T.DataTexture(Uint8Array.from({length:256*256},()=>floor(rnd()*256)),256,256,T.RedFormat);
  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;
  tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.needsUpdate=true;
- const sun=new T.Vector3(),material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,
-    uniforms:{sunlight:{value:sun},randomField:{value:tex},climate:sky.material.uniforms.climate,under:{value:0}}});
- const valley=distantValley(scene,material.uniforms,regionalHeight,landClass);
+ const sun=new T.Vector3();
+ Object.assign(shadows.uniforms,iceMaps(cover,tex),{sunlight:{value:sun},climate:sky.material.uniforms.climate});
+ const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,
+    uniforms:{randomField:{value:tex},under:{value:0},...shadows.uniforms}});
+ const valley=distantValley(scene,material.uniforms,regionalHeight,landClass,shadows);
  function coord(i){
   const u=abs(i-half);
   return Math.sign(i-half)*(min(128,u)*16+clamp(u-128,0,80)*48+max(0,u-208)*200);
@@ -140,6 +147,7 @@ export function makeRange(sky){
     geo.setAttribute(name,new T.BufferAttribute(part,3));
    }
    geo.setIndex(hi);all.push({geo,hi,lo});
+   shadows.ridges.add(geo);
    scene.add(new T.Mesh(geo,material));
  }
  let previous=false;
@@ -150,7 +158,8 @@ export function makeRange(sky){
   valley(renderer);
   cam.position.copy(camera.position);cam.quaternion.copy(camera.quaternion);
   cam.fov=camera.fov;cam.aspect=camera.aspect;cam.near=52;cam.far=42000;cam.updateProjectionMatrix();
-  sun.set(Math.sin(orientation-.62),climate===1?.186:.33,-Math.cos(orientation-.62)).normalize();
+  sunPosition(orientation,climate,sun);
+  shadows.update(renderer,sun,climate);
   renderer.autoClear=false;renderer.clear();renderer.render(scene,cam);renderer.clearDepth();
  };
 }

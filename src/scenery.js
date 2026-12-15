@@ -7,10 +7,11 @@
 // from its place alone, so it is the same on every visit, and trees and rocks are reported to
 // feel.js (mark) so they are as solid as they look.
 import * as T from 'three';
-import {elevation,covered,nearestPiste,pistes,liftLines,village,snowmobileTrails} from './earth.js';
+import {elevation,covered,nearestPiste,pistes,pisteWidth,liftLines,village,snowmobileTrails} from './earth.js';
 import {mark} from './feel.js';
 import {buildings,perimeter,registerBuilding} from './resort.js';
 import {seeded,ease,mix} from './ski.js';
+import {streets} from './access.js';
 
 export const sceneryTile=128;
 const {floor,abs,sin,cos,hypot,min,max,atan2,PI}=Math;
@@ -28,6 +29,10 @@ function keepClear(){
  const along=(line,r)=>{for(let d=0;d<=line.length;d+=4){const [e,n]=line.at(d);if(covered(e,n))stamp(e,n,r)}};
  for(const line of liftLines)along(line,7);
  for(const line of village.lines)along(line,line.rail?5:7);
+ for(const {points,width} of streets)for(let i=1;i<points.length;i++){
+  const [x,y]=points[i-1],[u,v]=points[i],n=Math.ceil(hypot(u-x,v-y)/4);
+  for(let j=0;j<=n;j++)stamp(x+(u-x)*j/n,y+(v-y)*j/n,width/2+1);
+ }
  for(const [x,y,size] of village.houses)stamp(x,y,size+3);
  for(const h of buildings())perimeter(h,4,(x,y)=>{stamp(x,y,4)});
  for(const trail of snowmobileTrails)along(trail.line,3);
@@ -37,6 +42,7 @@ function keepClear(){
 export function clearOf(east,north,room=4){
  if(keepClear().has(clearKey(floor(east/clearCell),floor(north/clearCell))))return false;
  const hit=nearestPiste(east,north);
+ // Leave the full clearing for queuing skiers even where grooming narrows.
  return !hit||abs(hit.x)>hit.piste.halfWidth+room;
 }
 
@@ -109,13 +115,14 @@ export function fixedScenery(){
  const named=new Map();
  for(const piste of pistes){
   if(!piste.groomed||!piste.path)continue;
-  const grade=grades[piste.difficulty]??1,L=piste.length,w=piste.halfWidth;
+  const grade=grades[piste.difficulty]??1,L=piste.length;
   for(let d=9;d<L;d+=18){
+   const w=pisteWidth(piste,d);
    const a=piste.path[max(0,d-2)],b=piste.path[min(L,d+2)],p=piste.path[d],l=hypot(b[0]-a[0],b[1]-a[1])||1,tx=(b[0]-a[0])/l,ty=(b[1]-a[1])/l;
    for(const side of [-1,1]){
     const east=p[0]+ty*side*w,north=p[1]-tx*side*w,other=nearestPiste(east,north);
     // No pole where another piste joins or crosses, or on the inside of a tight bend: it would stand on groomed snow.
-    if(covered(east,north,4)&&!(other&&abs(other.x)<other.piste.halfWidth-1.5))slot(east,north).poles.push({east,north,grade,side,piste:piste.id});
+    if(covered(east,north,4)&&!(other&&abs(other.x)<other.halfWidth-1.5))slot(east,north).poles.push({east,north,grade,side,piste:piste.id});
    }
   }
   if(piste.number==null&&!piste.name)continue;
@@ -249,7 +256,7 @@ export function createScenery(c,group,kit,skip=[]){
   const things=fixedScenery().get(key);
   if(things){
    const b=new kit.Batch();
-   for(const house of things.houses)kit.cabin(b,house,height);
+   for(const house of things.houses)kit.cabin(b,house,height,true,kit.plaque?.(g));
    for(const piece of things.pieces)kit.roadPiece(b,piece.line,piece.d,height);
    for(const pole of things.poles){
     if(skip.includes(pole.piste))continue;

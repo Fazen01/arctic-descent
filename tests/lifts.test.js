@@ -126,7 +126,9 @@ test('runs and lifts connect where they really meet',()=>{
 test('towers stand on the real ground with low terminals at both stations',()=>{
  for(const lift of lifts){
    const {towers,total,step,n}=liftGeometry(lift);
-   assert.ok(Math.abs(total-(lift.length-2*liftMotion.inset))<1e-6&&Math.abs(step*n-total)<1e-6);
+   const bottom=lift.id===34386598?0:liftMotion.inset;
+   assert.ok(Math.abs(total-(lift.length-bottom-liftMotion.inset))<1e-6&&Math.abs(step*n-total)<1e-6);
+   assert.deepEqual([towers[0].x,towers[0].y],lift.line.at(bottom));
    for(const t of towers){
      assert.equal(t.ground,elevation(t.x,t.y));
      assert.ok(t.station?t.h-t.ground<4:t.h-t.ground>6);

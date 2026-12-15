@@ -2,7 +2,7 @@
 // travels up them and which runs and lifts connect at each end.
 // Pure logic. No rendering, so the Node tests can exercise it.
 import osm from '../assets/pistes-osm.json' with {type:'json'};
-import {route,elevation,survey} from './earth.js';
+import {route,elevation,survey,katterTow} from './earth.js';
 import {newRun,clamp,mix} from './ski.js';
 
 const {floor,ceil,sin,cos,atan2,hypot,abs,max,min,PI,exp}=Math;
@@ -41,8 +41,9 @@ export function cableLine(line,tow,start,finish){
  }
  return {towers,n,step,total:n*step,start,position};
 }
-// The layout when the lift itself is the course being ridden: the stations sit `inset` metres in.
-export const liftGeometry=lift=>cableLine(lift.line,lift.tow,liftMotion.inset,lift.length-liftMotion.inset);
+// At Katterjåkk the bottom wheel is beside the chalet. Use the actual
+// endpoint here, or the default queue allowance leaves a 34 m gap.
+export const liftGeometry=lift=>cableLine(lift.line??lift,lift.tow,lift.id===katterTow?0:liftMotion.inset,lift.length-liftMotion.inset);
 
 // A course-shaped description of a lift line so the 3D view can build the real
 // terrain around it. s runs uphill along the travelling side of the cable.

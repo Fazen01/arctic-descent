@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {sunPosition,sunlightMaps} from './sun.js';
 import {clamp,ease,mix,replayAt,seeded} from './ski.js';
 import {makeRider} from './rider.js';
 import {buildMountain,createSky} from './mountain.js';
@@ -144,7 +145,7 @@ export function createView(root){
    a.z!==b.z?(a.renderOrder===-2?a.z-b.z:b.z-a.z):a.id-b.id);
  root.append(renderer.domElement);
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.065,740);
- const sky=createSky(),flakes=storm(scene),hills=makeRange(sky);
+ const shadows=sunlightMaps(),sky=createSky(),flakes=storm(scene),hills=makeRange(sky,shadows);
  const hemi=new T.HemisphereLight(0xbddaff,0x8097cb,1.93);
  const light=new T.DirectionalLight(0xffefd2,2.52);
  light.castShadow=true;
@@ -212,15 +213,14 @@ export function createView(root){
    climate=condition?condition-1:c.trail.climate;
    sky.material.uniforms.climate.value=climate;
    scene.fog=new T.Fog([0xb0cce6,0xcacbe1,0xc0d9eb,0x243b66][climate],28,climate===2?180:eco?255:445);
-   light.color.set([0xfff0d7,0xffd5a5,0xf3f7ff,0x83a6ff][climate]);
-   hemi.color.set([0xbad7ff,0xc2cbff,0xc3deff,0x86a0dd][climate]);
-   light.intensity=[2.6,3.55,1.42,.97][climate];
-   hemi.intensity=[1.93,1.6,2.4,1.1][climate];
+   light.color.set([0xfff1de,0xffcf97,0xf3f7ff,0x83a6ff][climate]);
+   hemi.color.set([0xb0ccfc,0x9dbfff,0xc3deff,0x86a0dd][climate]);
+   light.intensity=[3.78,6.52,1.29,.97][climate];
+   hemi.intensity=[1.89,1.68,2.4,1.1][climate];
  }
  function load(course,low,condition){
    if(course!==c){
-    disposeTree(group);c=course;group=new T.Group();scene.add(group);tick=buildMountain(c,group);
-    sky.material.uniforms.offset.value=-.12;
+    disposeTree(group);c=course;group=new T.Group();scene.add(group);tick=buildMountain(c,group,shadows);
     sky.rotation.y=-c.bearing(0);
    }
    weather(condition);quality(low);fx.reset();rush.reset();slides.reset();first=true;
@@ -283,7 +283,7 @@ export function createView(root){
   contact.scale.set(.33,.56,1);contact.material.opacity=.124/(1+air*2);
   light.target.position.set(east+12*Math.sin(angle),y-3,-north-12*Math.cos(angle));
   const orientation=c.bearing(0);
-  light.position.set(east-51*Math.cos(orientation)+36*Math.sin(orientation),y+(climate===1?23:49),-north-36*Math.cos(orientation)-51*Math.sin(orientation));
+  sunPosition(orientation,climate,light.position).multiplyScalar(68).add(light.target.position);
   fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),
     trackLight[climate][0],trackLight[climate][1],scene.fog.far);
   const brushed=rush.update(p,camera,dt,renderer.domElement.height,climate,eco);
