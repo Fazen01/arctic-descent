@@ -4,6 +4,7 @@
 // real freeride lines lead down to the ski area at Nordals.
 import {highestPoint,elevation,route,pistes} from './earth.js';
 import {trails} from './ski.js';
+import {escapes} from './avalanche.js';
 
 const {atan2,hypot,round}=Math;
 
@@ -16,7 +17,9 @@ let list=null;
 // Every descent:
 //  id, name, base        what the run is called and where it ends, as on the HUD
 //  note                  a line about it for the menu
-//  kind                  'summit'
+//  kind                  'summit', or 'avalanche' for an avalanche escape (avalanche.js): the
+//                        rider starts below the crown of a slab that breaks as the run begins
+//  slide                 for an avalanche escape, the release and its path (escapes() in avalanche.js)
 //  start, heading        where the rider sets off, in local metres, and which way they face
 //                        (radians clockwise from north)
 //  finish                the point the run is counted to, in local metres
@@ -48,6 +51,18 @@ export function descents(){
    note:'From the summit to '+trails[guide].base,
    start:[top.east,top.north],heading:atan2(first[0]-top.east,first[1]-top.north),finish:ripan.at(ripan.length),
    length:round(hypot(first[0]-top.east,first[1]-top.north)+lines[0].length+joined.length-at)});
+ // Avalanche escapes: one for each release found in the marked avalanche-prone areas,
+ // Nordalsfjäll first. The run starts below the crown and is counted to where the snow stops.
+ // The piste nearest to the end of the path is the one whose riders and finish area are near.
+ const single=trails.map((t,i)=>t.legs?null:{i,line:route(t.ways)}).filter(Boolean);
+ const nearest=pt=>{
+   let best=Infinity,at=0;
+   for(const {i,line} of single)for(let s=0;s<=line.length;s+=20){const q=line.at(s),far=hypot(q[0]-pt[0],q[1]-pt[1]);if(far<best){best=far;at=i}}
+   return at;
+ };
+ for(const e of escapes())add({id:e.id,name:e.name,base:'Avalanche escape',kind:'avalanche',grade:3,climate:0,guide:nearest(e.end),ways:[],slide:e,
+   note:e.size.name+' · crown at '+e.top+' m',
+   start:e.start,heading:e.heading,finish:e.end,length:round(e.runs-e.size.slab-e.size.lead)});
  return list;
 }
 export const descentOf=id=>descents().find(d=>d.id===id)??null;
