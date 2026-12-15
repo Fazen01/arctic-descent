@@ -38,6 +38,38 @@ function fullDescent(upper,lower,target){
     n:top.n+bottom.n,legs:[upper,lower],length:route(ways).length};
 }
 trails.push(fullDescent(1,0,125),fullDescent(3,5,72));
+// The other named pistes of the resort map, added after the first eight so saved choices
+// keep their place. Mössan (6) is left out: no line in the map data matches it without doubt.
+// `base` is what the piste runs into at the bottom: a lift station or the piste it joins.
+trails.push(...[
+ {id:2,name:'Kanan',base:'Gränsleden 2',grade:2,ways:[1157359296],n:6,target:21,
+  side:1,width:15,climate:0,
+  path:'M750 335 C773 360 798 380 826 389 S868 402 880 413'},
+ {id:5,name:'BH-löpan',base:'Övre stolliften',grade:1,ways:[1157359282],n:7,target:28,
+  side:-1,width:16,climate:1,
+  path:'M500 257 C491 280 513 300 540 313 C583 335 613 360 648 371 L703 388'},
+ {id:8,name:'Lingonstigen',base:'Nordals',grade:2,ways:[1157359294],n:10,target:37,
+  side:1,width:15,climate:0,
+  path:'M370 367 L336 387 Q298 402 276 415 Q238 437 203 457'},
+ {id:10,name:'Lämmeln',base:'Vinkelliften',grade:2,ways:[1157359323],n:13,target:48,
+  side:-1,width:16,climate:2,
+  path:'M548 218 C483 228 403 255 350 282 S243 350 198 368'},
+ {id:11,name:'Ripan',base:'Nordals',grade:0,ways:[34386482],n:6,target:30,
+  side:1,width:18,climate:0,
+  path:'M151 363 C136 366 129 380 139 395 S159 428 179 453'},
+ {id:12,name:'Fjällräven',base:'Nordals',grade:0,ways:[97207543],n:7,target:34,
+  side:-1,width:18,climate:1,
+  path:'M165 360 C188 368 205 392 207 412 S199 442 192 452'},
+ {id:13,name:'Klunken',base:'Nordals',grade:0,ways:[34386605],n:8,target:41,
+  side:1,width:17,climate:0,
+  path:'M275 468 Q253 482 233 480 Q205 478 170 466'},
+ {id:16,name:'Yankee',base:'BH-löpan',grade:1,ways:[1157359319],n:4,target:14,
+  side:1,width:15,climate:3,
+  path:'M540 313 C555 325 561 345 560 362 Q565 374 603 373 L648 371'},
+ {id:17,name:'Transporten',base:'Blåbärsbacken',grade:0,ways:[1157359315],n:9,target:50,
+  side:-1,width:13,climate:1,
+  path:'M748 332 Q693 358 643 371 T539 388 L443 396 L373 398'}
+].map(t=>({...t,length:route(t.ways).length,seed:t.id})));
 export function measureTrails(){
  for(const t of trails){
    const line=route(t.ways);
