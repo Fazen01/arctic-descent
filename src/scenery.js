@@ -9,6 +9,7 @@
 import * as T from 'three';
 import {elevation,covered,nearestPiste,pistes,liftLines,village,snowmobileTrails} from './earth.js';
 import {mark} from './feel.js';
+import {buildings,perimeter,registerBuilding} from './resort.js';
 import {seeded,ease,mix} from './ski.js';
 
 export const sceneryTile=128;
@@ -28,6 +29,7 @@ function keepClear(){
  for(const line of liftLines)along(line,7);
  for(const line of village.lines)along(line,line.rail?5:7);
  for(const [x,y,size] of village.houses)stamp(x,y,size+3);
+ for(const h of buildings())perimeter(h,4,(x,y)=>{stamp(x,y,4)});
  for(const trail of snowmobileTrails)along(trail.line,3);
  return kept;
 }
@@ -99,11 +101,7 @@ export function fixedScenery(){
   if(!fixed.has(k))fixed.set(k,{houses:[],pieces:[],poles:[],signs:[]});
   return fixed.get(k);
  };
- for(const [x,y,size] of village.houses){
-  // A building mapped inside a groomed corridor is left out: the piste is groomed right across there.
-  const hit=nearestPiste(x,y);
-  if(covered(x,y,size)&&!(hit&&abs(hit.x)<hit.piste.halfWidth))slot(x,y).houses.push({east:x,north:y,size});
- }
+ for(const house of buildings())slot(house.east,house.north).houses.push(house);
  for(const line of village.lines)for(let d=0;d<line.length;d+=5){
   const [x,y]=line.at(d);
   if(covered(x,y,8))slot(x,y).pieces.push({line,d});
@@ -185,7 +183,7 @@ export function scrubShape(seed=5){
 // A rock of radius one with snow lying on top. detail 0 for stones, 1 for outcrops.
 export function rockShape(seed=1,detail=1){
  const stone=new T.Color(seed%2?0x435573:0x303f53),snow=new T.Color(0xe5f2ff),out={position:[],color:[]};
- const base=new T.IcosahedronGeometry(1,detail).toNonIndexed().attributes.position,v=new T.Vector3();
+ const base=new T.IcosahedronGeometry(1,detail).attributes.position,v=new T.Vector3();
  const shape=p=>{
   const r=.97+.18*sin(seed+p.x*7+p.z*2.7+p.y*4)+.09*cos(seed*3+9.1*p.z-p.y*8);
   return p.set(p.x*r+.14*p.y,(p.y*(.95+.13*r)+.18*p.x)*.62,p.z*r);
@@ -250,8 +248,8 @@ export function createScenery(c,group,kit,skip=[]){
   // Buildings, road, railway, piste poles and signs.
   const things=fixedScenery().get(key);
   if(things){
-   const b=new kit.Batch(),rand=seeded(hash(t.i,t.j)+5),flat={height};
-   for(const house of things.houses)kit.cabin(b,flat,house.east,house.north,house.size,rand);
+   const b=new kit.Batch();
+   for(const house of things.houses)kit.cabin(b,house,height);
    for(const piece of things.pieces)kit.roadPiece(b,piece.line,piece.d,height);
    for(const pole of things.poles){
     if(skip.includes(pole.piste))continue;
@@ -268,7 +266,7 @@ export function createScenery(c,group,kit,skip=[]){
     kit.sign(holder,s.label,s.east,y+2.56,s.north,4.75,['#088454','#0675c8','#cc2e2c','#112239'][s.grade]);
    }
    if(b.pos.length)g.add(b.mesh(kit.material));
-   if(first)for(const house of things.houses)mark(c,'hut',house.east,house.north,house.size*.8);
+   if(first)for(const house of things.houses)registerBuilding(c,house);
   }
   if(first){
    for(const tree of data.trees)mark(c,'tree',tree.east,tree.north,.16);

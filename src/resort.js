@@ -1,0 +1,167 @@
+// Footprints are in the same east/north metre system as the piste data. Only the
+// footprints and use tags are mapped. Heights, colours and facades are estimates.
+import * as T from 'three';
+import data from '../assets/resort.json' with {type:'json'};
+import {covered,elevation,nearestPiste} from './earth.js';
+
+const {abs,min,max,hypot,floor}=Math;
+export const galleries=new Set(data.galleries);
+const edgeLength=(a,b)=>hypot(a[0]-b[0],a[1]-b[1]);
+const interpolate=(a,b,u)=>[a[0]+u*(b[0]-a[0]),a[1]+u*(b[1]-a[1])];
+const area=(a,b)=>a[0]*b[1]-b[0]*a[1];
+const range=a=>[min(...a),max(...a)];
+
+function describe({id,points,kind,floors}){
+ const ring=points.slice();
+ const signed=ring.reduce((s,p,i)=>s+area(p,ring[(i+1)%ring.length]),0);
+ if(signed<0)ring.reverse();
+ const [x0,x1]=range(ring.map(p=>p[0])),[y0,y1]=range(ring.map(p=>p[1]));
+ const edges=ring.map((a,i)=>{
+   const b=ring[(i+1)%ring.length],length=edgeLength(a,b);
+   return {a,b,length,dx:(b[0]-a[0])/length,dy:(b[1]-a[1])/length};
+ });
+ const long=edges.reduce((a,b)=>b.length>a.length?b:a);
+ const cross=([x,y])=>y*long.dx-x*long.dy;
+ const [lo,hi]=range(ring.map(cross)),width=hi-lo,mid=(lo+hi)/2;
+ const large=kind==='hotel'||id===214784304;
+ const storeys=floors??(large?3:kind==='garages'||kind==='shed'||id===199044006?1:abs(signed)>475||id===430805046?2:1);
+ const grade=width>28?.075:width>16?.22:kind==='garages'?.18:.47;
+ const east=(x0+x1)/2,north=(y0+y1)/2,size=hypot(x1-x0,y1-y0)/2;
+ return {id,kind,ring,edges,x0,y0,x1,y1,east,north,size,storeys,large,long,grade,cross:p=>cross(p)-mid,half:width/2};
+}
+
+// Two long railway roofs were previously being interpreted as cottages.
+export const structures=data.buildings.filter(b=>!['roof','ruins'].includes(b.kind)).map(describe);
+export function perimeter(h,step,visit){
+ for(const {a,b,length} of h.edges){
+   const count=Math.ceil(length/step);
+   for(let i=0;i<count;i++)if(visit(...interpolate(a,b,i/count)))return true;
+ }
+ return false;
+}
+export function obstructs(h,course){
+ const blocked=(x,y)=>{
+   if(!covered(x,y,1))return true;
+   const hit=nearestPiste(x,y);
+   if(hit&&abs(hit.x)<hit.piste.halfWidth+1.5)return true;
+   if(course){
+     const q=course.nearest(x,y);
+     if(q&&q[1]>=0&&q[1]<=course.length+6&&abs(q[0])<course.span(q[1])+1.5)return true;
+   }
+   return false;
+ };
+ return blocked(h.east,h.north)||perimeter(h,1,blocked);
+}
+let sites;
+export function buildings(){
+ return sites??=structures.filter(h=>!obstructs(h));
+}
+
+// Find a single nearest point for the whole outline, including concave wings.
+// A long facade should only award one near miss, not one for every window.
+export function registerBuilding(c,h){
+ const walls=c.structures??=new Map();
+ if(walls.has(h.id))return;
+ walls.set(h.id,{kind:'hut',r:.16,clearance:3.2*h.storeys+1,approach(e,n){
+   if(e<h.x0-19||e>h.x1+19||n<h.y0-19||n>h.y1+19)return false;
+   let best=Infinity;
+   for(const {a,dx,dy,length} of h.edges){
+     const d=min(length,max(0,(e-a[0])*dx+(n-a[1])*dy)),x=a[0]+dx*d,y=a[1]+dy*d;
+     const gap=(x-e)**2+(y-n)**2;
+     if(gap<best){best=gap;this.east=x;this.north=y}
+   }
+   return true;
+ }});
+}
+
+// In this file points are [east,north,height]. Store triangles in Three's
+// [east,height,-north] frame, in the same static mesh as other tile furniture.
+const shade=new T.Color(),origin=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3();
+export function face(batch,color,a,b,c,d){
+ const k=batch.pos.length/3,pts=d?[a,b,c,d]:[a,b,c];
+ origin.set(a[0],a[2],-a[1]);
+ u.set(b[0],b[2],-b[1]).sub(origin);
+ v.set(c[0],c[2],-c[1]).sub(origin);u.cross(v);
+ if(u.lengthSq()<1e-12)return;
+ u.normalize();shade.set(color);
+ for(const p of pts){
+   batch.pos.push(p[0],p[2],-p[1]);batch.norm.push(u.x,u.y,u.z);batch.col.push(shade.r,shade.g,shade.b);
+ }
+ batch.idx.push(k,k+1,k+2);
+ if(d)batch.idx.push(k,k+2,k+3);
+}
+const timber=[0x772c27,0x864032,0x593434,0x502f28,0x8b3f32,0x694337,0x613031];
+const trim=0xe1dfd2,slate=0x323944,snow=0xeff6ff;
+function split(triangle,cross,sign){
+ const out=[];
+ for(let i=0;i<3;i++){
+   const a=triangle[i],b=triangle[(i+1)%3],d=cross(a)*sign,e=cross(b)*sign;
+   if(d>=0)out.push(a);
+   if(d*e<0)out.push(interpolate(a,b,d/(d-e)));
+ }
+ return out;
+}
+export function drawBuilding(batch,h,height=elevation,detail=true){
+ const {ring,id,storeys,cross,long,grade,half}=h;
+ // ArcticDEM is a surface model. Sample the perimeter rather than adding
+ // the building's entire height to a roof pixel at its centre.
+ const ground=ring.map(p=>height(...p)).sort((a,b)=>a-b);
+ const base=ground[floor(ground.length*.25)];
+ const bottom=ground[0]-(detail?2.2:7),top=max(base+3.1*storeys,ground.at(-1)+1.2);
+ const paint=h.large?0x8a4439:timber[id%timber.length];
+ const roof=p=>top+max(0,half-abs(cross(p)))*grade;
+ const highest=top+grade*half;
+ const tris=T.ShapeUtils.triangulateShape(ring.map(p=>new T.Vector2(...p)),[]);
+ for(const tri of tris)for(const side of [-1,1]){
+   const patch=split(tri.map(i=>ring[i]),cross,side);
+   if(patch.length<3)continue;
+   face(batch,snow,...patch.map(p=>[...p,roof(p)+.33]));
+ }
+ for(const edge of h.edges){
+   const {a,b,dx,dy,length}=edge;
+   const walk=(d,z,off=0)=>[a[0]+d*dx+off*dy,a[1]+d*dy-off*dx,z];
+   const panel=(d,z,w,r,off,color)=>face(batch,color,walk(d-w/2,z,off),walk(d+w/2,z,off),walk(d+w/2,z+r,off),walk(d-w/2,z+r,off));
+   const cuts=[0,length];
+   if(cross(a)*cross(b)<0)cuts.splice(1,0,length*cross(a)/(cross(a)-cross(b)));
+   for(let i=1;i<cuts.length;i++){
+     const l=cuts[i-1],r=cuts[i],z0=roof(walk(l)),z1=roof(walk(r));
+     face(batch,paint,walk(l,bottom),walk(r,bottom),walk(r,z1),walk(l,z0));
+     face(batch,slate,walk(l,z0),walk(r,z1),walk(r,z1+.18,.25),walk(l,z0+.18,.25));
+     face(batch,0xb7cfe0,walk(l,z0+.18,.25),walk(r,z1+.18,.25),walk(r,z1+.33,.25),walk(l,z0+.33,.25));
+     face(batch,snow,walk(l,z0+.33,.25),walk(r,z1+.33,.25),walk(r,z1+.33),walk(l,z0+.33));
+   }
+   if(!detail){
+     // A single pane per opening reads as a row of dark windows from
+     // the hill. Glazing bars and the other trim are only visible close up.
+     if(length>=4)for(let i=0,n=floor(length/3);i<n;i++)for(let level=0;level<storeys;level++)
+       panel(length*(i+.5)/n,top-level*3.1-2,1.48,1.25,.075,0x263645);
+     continue;
+   }
+   panel(length/2,base-1.6,length,2,.014,0x4c4849);
+   for(const d of [.075,length-.075])panel(d,base+.24,.15,top-base-.25,.033,trim);
+   if(length<2.6)continue;
+   const n=max(1,floor(length/(h.large?2.45:3.2))),w=min(1.48,length/n*.59);
+   for(let i=0;i<n;i++)for(let level=0;level<storeys;level++){
+     const d=length*(i+.5)/n,z=top-(storeys-level)*3.1;
+     const front=edge===long&&i===floor(n/2)&&level===0;
+     const lit=(id+i*13+level*5+floor(abs(a[0])))%9<2;
+     const glass=lit?0xddaa67:0x435769;
+     if(front){
+       panel(d,z,1.58,2.52,.04,trim);panel(d,z,1.36,2.41,.06,slate);
+       panel(d,z+1.2,.92,.84,.09,glass);
+     }else{
+       panel(d,z+1.05,w+.18,1.38,.045,trim);
+       panel(d,z+1.14,w,1.2,.059,0x1b2e43);
+       panel(d,z+1.2,w-.1,1.05,.075,glass);
+       panel(d,z+1.14,.065,1.2,.09,trim);
+     }
+   }
+ }
+ if(detail&&!h.large&&long.length>=6&&h.ring.length===4){
+   const pt=interpolate(long.a,long.b,.71),step=min(half*.78,3);
+   const x=pt[0]-long.dy*step,y=pt[1]+long.dx*step,z=roof([x,y]);
+   batch.box(slate,x,z+.63,y,.57,1.66,.58);
+   batch.box(0x1f2c3c,x,z+1.45,y,.75,.19,.78);
+ }
+ return highest+.33;
+}

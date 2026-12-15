@@ -42,7 +42,7 @@ function pass(c,p,m,item,east,north,ve,vn){
  if(abs(ahead)>20)return;
  const side=de*vn-dn*ve,gap=abs(side)-item.r-body;
  if(gap<0&&ahead>-.2&&ahead<item.r+body&&!item.own&&item.kind!=='rider'&&!p.crash&&!p.safe&&p.speed>3
-    &&p.air<(tall[item.kind]??item.r*1.5+.3)&&de*de+dn*dn<(item.r+body)**2){
+    &&p.air<(item.clearance??tall[item.kind]??item.r*1.5+.3)&&de*de+dn*dn<(item.r+body)**2){
    // Thrown to the side away from it, with a glancing change of direction.
    const away=side>0?-1:1;
    if(crash(p,'hit',{side:away,what:item.kind})){p.yaw+=away*.3*(c.open?1:max(0,1-abs(p.yaw)));p.turn=away*.5;p.events.push('hit')}
@@ -82,6 +82,10 @@ export function feel(c,p,dt){
  for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
    const list=c.hazards.get(i+4096*j);
    if(list)for(const item of list)pass(c,p,m,item,east,north,ve,vn);
+ }
+ if(c.structures)for(const wall of c.structures.values()){
+   if(wall.approach(east,north))pass(c,p,m,wall,east,north,ve,vn);
+   else wall.ahead=null;
  }
  if(c.movers)for(const item of c.movers)pass(c,p,m,item,east,north,ve,vn);
  const k=r=>1-exp(-dt*r);

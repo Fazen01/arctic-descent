@@ -1,4 +1,4 @@
-import {survey,route,elevation,angleDiff,nearestPiste} from './earth.js';
+import {survey,route,elevation,angleDiff,nearestPiste,byInfrastructure} from './earth.js';
 import {modeOf,pace,trialOf} from './modes.js';
 import {feel,startFeel,slipstream} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
@@ -142,17 +142,15 @@ export function course(trail,free=false,level){
    rocks.push({x:center(s)+d*sign,s,r});
    if(rnd()<.45)rocks.push({x:center(s)+(d+2.6)*sign,s:s+1.4,r:r*.57});
  }
- for(let i=0;i<7;i++){
-   const s=L-36+Math.floor(i/2)*23,sign=(i%2?1:-1);
-   huts.push({x:(span(s)+15+rnd()*14)*sign,s,r:5});
- }
- // The rocks and cabins beside the piste are made up. None may stand on another real
- // groomed piste, where the data says there is open snow.
+ // Scenery owns the mapped buildings. A run can end at another piste, well
+ // above the village. Never generate extra cabins or hitboxes at its finish.
  const elsewhere=o=>{
-   const hit=nearestPiste(...xy(o.x,o.s));
+   const point=xy(o.x,o.s);
+   if(byInfrastructure(...point,o.r))return true;
+   const hit=nearestPiste(...point);
    return !!hit&&!trail.ways.includes(hit.piste.id)&&abs(hit.x)<hit.piste.halfWidth+o.r+1;
  };
- for(const list of [rocks,huts])for(let i=list.length-1;i>=0;i--)if(elsewhere(list[i]))list.splice(i,1);
+ for(let i=rocks.length-1;i>=0;i--)if(elsewhere(rocks[i]))rocks.splice(i,1);
  return {...data,trail,free,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts],level:trial.id,penalty:trial.penalty};
 }
 // Free ski: the whole mountain as an open course, entered at the top of the chosen piste.

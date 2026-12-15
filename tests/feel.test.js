@@ -79,13 +79,14 @@ test('the feel values follow the ride',()=>{
  for(let i=0;i<600;i++){simulate(c,p,{steer:p.x<36?1:0,tuck:true});rough=Math.max(rough,p.rumble);deep||=p.off}
  assert.ok(deep&&rough>quiet+.1,'rumble '+quiet+' then '+rough);
 });
-test('the rocks and cabins of a real course are known as things to pass',()=>{
+test('a course seeds its rocks without inventing obstacles at the finish',()=>{
  const c=course(trails[0]),p=newRun(c);
  simulate(c,p,{});
  let n=0,kinds=new Set();
  for(const list of c.hazards.values())for(const item of list){n++;kinds.add(item.kind)}
  assert.equal(n,c.rocks.length+c.huts.length);
- assert.deepEqual([...kinds].sort(),['hut','rock']);
+ assert.equal(c.huts.length,0);
+ assert.deepEqual([...kinds],['rock']);
  // Riding the edge of the piste past the rocks beside it earns close calls.
  const edge=ride(c,'fun',p=>({steer:Math.sign(c.span(p.s)+1.2-p.x)*.5,tuck:true}),30000);
  assert.ok(edge.done&&edge.closeCalls>0,'close calls '+edge.closeCalls);

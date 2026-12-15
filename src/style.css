@@ -193,6 +193,11 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
  #touch{display:flex;justify-content:space-between}#hint{display:none}
  .radar{bottom:calc(6vh + clamp(54px,9vw,95px))}#speed{bottom:calc(6vh + clamp(54px,9vw,95px));font-size:1em}
 }
+/* Scenic view leaves the countdown and touch controls usable. */
+#hud.scenic :is(.clock,.progress,#speed,.radar,#hint,#notice){visibility:hidden}
+@media(pointer:fine){
+ #hud.scenic .tools:not(:hover):not(:focus-within){opacity:0}
+}
 #altitude{font: .85em Cond;letter-spacing:.04em;color:var(--gold);padding: .25em .33em 0}
 .mainTitle{width:min(46.8vw,86vh)}
 @media(max-aspect-ratio:7/5) and (orientation:landscape){.mainTitle{width:44vw}h1{font-size:8.33vw}}

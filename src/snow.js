@@ -69,13 +69,17 @@ const surface=`#include <color_fragment>
  float acrossLength=length(across);
  across=acrossLength>1e-4?across/acrossLength:vec2(0.);
  float comb=u*58.+sin(north*.35)*.8;
- float combed=(1.-rough)*(1.-smoothstep(.7,2.4,fwidth(u)*58.));
+ // At a junction the nearest lane changes abruptly and its interpolated
+ // coordinates stretch. Fade fine ridges there and where snow blew over them.
+ float regular=1.-smoothstep(.09,.42,abs(acrossLength-1.));
+ float combed=(1.-rough)*regular*(1.-smoothstep(.52,1.85,fwidth(comb)));
+ combed*=.37+.51*smoothstep(.22,.74,wind.b);
  // Each groomer pass is a lane. Neighbouring lanes are combed in opposite
  // directions and catch the light differently, with a low seam between them.
  float lanes=(u+sin(north*.021)*1.2)/4.7;
  float lane=fract(lanes);
  float seam=1.-smoothstep(0.,.03+dist*.0008,min(lane,1.-lane));
- float tone=(mod(floor(lanes),2.)-.5)*.045;
+ float tone=(mod(floor(lanes),2.)-.5)*.032*regular;
  // Old sinuous pairs of ski tracks cut into the corduroy.
  float trails=abs(abs(mod(u+sin(north*.062)*3.5+2.,7.)-3.5)-.16);
  float trails2=abs(abs(mod(u+cos(north*.11)*2.5+4.,11.)-5.5)-.18);
@@ -85,7 +89,7 @@ const surface=`#include <color_fragment>
  float etched=(1.-smoothstep(.022,.061+dist*.001,cut))*(1.-smoothstep(5.,40.,dist));
  float ridge=(1.-smoothstep(.002,.047+dist*.001,abs(cut-.08)))*closeup;
  combed*=1.-.8*etched;
- relief+=across*cos(comb)*combed*.24;
+ relief+=across*cos(comb)*combed*.13;
  float grain=(fine.a-.5)*.07*closeup+(mid.b-.5)*.05+(dune.b-.5)*.06;
  float worked=sin(comb)*.022*combed+tone-.035*seam-(.07+.1*fine.a)*etched+.07*ridge;
  diffuseColor.rgb*=1.+grain*(1.+powder)+mix(worked,0.,rough);

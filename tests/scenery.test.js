@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
+import {buildings,obstructs} from '../src/resort.js';
 import {readFileSync} from 'node:fs';
 import {loadTerrain,elevation,covered,nearestPiste,pistes,liftLines,village,extent} from '../src/earth.js';
 import {sceneryIn,sceneryTile,clearOf,fixedScenery,createScenery,birchShape,scrubShape,rockShape,gradeColors} from '../src/scenery.js';
@@ -76,9 +77,11 @@ test('nothing solid stands on a groomed piste, under a lift, on the road or the 
 test('every real building, the road, the railway and every groomed piste is in the list of built things',()=>{
  const fixed=fixedScenery();
  const count=key=>[...fixed.values()].reduce((s,t)=>s+t[key].length,0);
- const onPiste=village.houses.filter(([x,y])=>{const hit=nearestPiste(x,y);return hit&&Math.abs(hit.x)<hit.piste.halfWidth}).length;
- assert.equal(count('houses'),village.houses.length-onPiste);
- assert.ok(onPiste<village.houses.length*.2,onPiste+' buildings left out');
+ const houses=[...fixed.values()].flatMap(t=>t.houses);
+ assert.equal(count('houses'),buildings().length);
+ assert.equal(new Set(houses.map(h=>h.id)).size,houses.length);
+ assert.ok(houses.length>=60);
+ assert.ok(houses.every(h=>!obstructs(h)));
  assert.ok(count('pieces')>village.lines.reduce((s,l)=>s+l.length,0)/5*.9);
  // Poles line both sides of each groomed piste, each one on its edge.
  const groomed=pistes.filter(p=>p.groomed&&p.path);

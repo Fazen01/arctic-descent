@@ -110,9 +110,14 @@ export function openMountain(guide,descent=null){
    }
    return p.line;
  }
+ function inFinish(east,north,x,s,toGo){
+   if(toGo<reach)return true;
+   if(!joins)return s>=length&&abs(x)<2*reach;
+   const q=guide.nearest(east,north);
+   return !!q&&q[1]>=L&&q[1]<L+openRules.zone&&abs(q[0])<guide.span(L)+14;
+ }
  // Called once per step after the rider has moved. Keeps the world position on the run
- // state and says whether the run is over: at the finish of the piste it started on, at
- // a stop beside a lift's bottom station, or at the edge of the elevation data.
+ // state and says whether the run is over at the finish, a lift or the edge of the data.
  function arrive(p){
    const east=e0+p.x*ca+p.s*sa,north=n0-p.x*sa+p.s*ca;
    p.east=east;p.north=north;p.heading=axis+p.yaw;
@@ -127,8 +132,9 @@ export function openMountain(guide,descent=null){
      if(abs(angleDiff(atan2(de,dn),p.heading))<.3&&abs(angleDiff(j.heading,p.heading))<.7){p.called=j;p.events.push('natural');break}
    }
    let where=null;
-   const q=guide.nearest(east,north);
-   if(p.toGo<reach||(joins?q&&q[1]>=L&&q[1]<L+openRules.zone&&abs(q[0])<guide.span(L)+14:p.s>=length&&abs(p.x)<2*reach))where={kind:'finish',name:trail.base};
+   const finish=inFinish(east,north,p.x,p.s,p.toGo);
+   if(!finish)p.leavingFinish=false;
+   if(finish&&!p.leavingFinish)where={kind:'finish',name:trail.base};
    else if(edge<openRules.edge)where={kind:'edge',name:'Edge of the map'};
    else if(p.speed<openRules.stop&&p.air<=0&&p.dist>openRules.away){
      for(const lift of realLifts){
@@ -140,6 +146,7 @@ export function openMountain(guide,descent=null){
  }
  // Start of a run: at the top of the guide piste, looking down it, or where a descent starts.
  function begin(p){
+   p.leavingFinish=false;
    p.line=p.yaw=angleDiff(descent?.heading??guide.bearing(0),axis);
    Object.assign(p,{dist:0,steep:0,where:null,warned:false,called:null,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
  }
@@ -150,6 +157,9 @@ export function openMountain(guide,descent=null){
    p.line=p.yaw=angleDiff(heading,axis);
    p.y=p.ground=height(p.x,p.s);p.lift=p.air=0;p.vy=-13;p.speed=speed;
    Object.assign(p,{east,north,heading,toGo:hypot(east-e1,north-n1),edge:edgeDistance(east,north)});
+   // Parking a snowmobile in a finish area is a valid starting point.
+   // The finish arms on leaving it, then works normally on re-entry.
+   p.leavingFinish=inFinish(east,north,p.x,p.s,p.toGo);
  }
  // Slope for the camera: along the line the rider holds, looking further ahead than behind.
  const grade=p=>slope(p.x,p.s,p.line,4,14);

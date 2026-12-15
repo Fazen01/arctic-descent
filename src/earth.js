@@ -1,5 +1,6 @@
 import geo from '../assets/geometry.json' with {type:'json'};
 import osm from '../assets/pistes-osm.json' with {type:'json'};
+import resort from '../assets/resort.json' with {type:'json'};
 
 const {geometry,lifts,lattice,ox,oy,width}=geo;
 const {floor,round,min,max,hypot,sin,cos,atan2,abs}=Math;
@@ -224,7 +225,25 @@ export function nearestPiste(east,north){
  }
  return found&&{piste:found.piste,x:Math.sqrt(best)*side,s};
 }
-export const village={houses:geo.buildings,lines:[...geo.rails,...geo.roads].map(id=>({...route([id]),rail:geo.rails.includes(id)}))};
+export const village={houses:geo.buildings,lines:[
+ ...[...geo.rails,...geo.roads].map(id=>({...route([id]),id,rail:geo.rails.includes(id)})),
+ ...resort.extensions.map(({id,points})=>({...route([points]),id,rail:true}))
+]};
+
+// Keep procedural rocks away from the mapped tow tracks and railway,
+// including at the ends of runs shared by several different pistes.
+export function byInfrastructure(x,y,padding=0){
+ for(const line of [...liftLines,...village.lines]){
+   const room=padding+(line.tow===false?3:6);
+   for(let i=1;i<line.pts.length;i++){
+     const [a,b]=line.pts[i-1],[u,v]=line.pts[i];
+     if(x<min(a,u)-room||x>max(a,u)+room||y<min(b,v)-room||y>max(b,v)+room)continue;
+     const dx=u-a,dy=v-b,t=clamp(((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy),0,1);
+     if((a+t*dx-x)**2+(b+t*dy-y)**2<room*room)return true;
+   }
+ }
+ return false;
+}
 export const angleDiff=(a,b)=>atan2(sin(a-b),cos(a-b));
 
 export function survey(trail){

@@ -80,6 +80,7 @@ const unit=()=>settings.metric?'km/h':'mph';
 const distance=m=>settings.metric?Math.round(m)+' m':Math.round(m*3.28084)+' ft';
 const length=m=>settings.metric?(m/1000).toFixed(2)+' km':(m/1609.344).toFixed(2)+' mi';
 function saveSettings(){
+ hud.classList.toggle('scenic',!!settings.scenic);
  save('options',settings);audio.mute();const sound=document.querySelector('.audio');
  sound.innerHTML=icon(settings.sound?'audio':'mute');sound.setAttribute('aria-label',settings.sound?'Mute sound':'Enable sound');
  sound.title=sound.getAttribute('aria-label')+' (M)';
@@ -166,6 +167,7 @@ function settingsScreen(){
  panel('settings',close+'<h2 id="heading">Settings</h2>'+
  [['sound','Game sound'],['music','Music'],['ghost','Personal best ghost']].map(([k,label])=>row(label,toggle(k,settings[k]?'On':'Off',settings[k]))).join('')+
  row('Camera',toggle('view',views[settings.view]))+row('Conditions',toggle('climate',weather[settings.climate]))+row('Units',toggle('metric',settings.metric?'Metric':'Imperial'))+
+ row('Scenic view (H)',toggle('scenic',settings.scenic?'On':'Off',settings.scenic))+
  row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+row('Time trial',toggle('trial',trialOf(settings.trial).name))+
  row('Equipment','<button data-action="equipment">'+equipped()+icon('right')+'</button>')+
  '<p class="note">Time trial: '+trialOf(settings.trial).note+'. Records are kept apart for each level and each choice of equipment. A change applies from the next run.</p>'+
@@ -664,6 +666,9 @@ function readInput(){
  input.boost=held('ShiftLeft','ShiftRight','KeyB')||!!(pad.buttons[10]||pad.buttons[11]);
 }
 function keyAction(code,repeated=false){
+ if(code==='KeyH'&&!page&&!hud.hidden&&!repeated){
+   settings.scenic=!settings.scenic;saveSettings();return;
+ }
  if(code==='KeyM'){action('audio');return}
  if(code==='KeyF'&&document.fullscreenEnabled){action('expand');return}
  if(page){

@@ -3,6 +3,7 @@ import cover from '../assets/land.bin';
 import regional from '../assets/region.bin';
 import {elevation,edgeDistance} from './earth.js';
 import {clamp,ease,mix,seeded} from './ski.js';
+import {distantValley} from './valley.js';
 
 const {floor,round,abs,min,max,hypot}=Math;
 export function landClass(x,y){
@@ -68,8 +69,11 @@ void main(){
  if(climate==1.){shade=vec3(.093,.174,.35);light=vec3(1.,.78,.53);}
  vec3 snow=mix(shade*(.88+.34*n.y),light,lit*(.72+.28*max(0.,lambert)));
  vec3 material=mix(snow,vec3(.042,.073,.13)+lit*.15,stone*.91);
- material=mix(material,vec3(.023,.055,.095)+lit*.046,woodland*(.36+.24*canopy+.37*scrub));
- material=mix(material,vec3(.18,.39,.61)+.14*lit+.07*high,water);
+ material=mix(material,vec3(.023,.055,.095)+lit*.046,woodland*(.23+.19*canopy+.24*scrub));
+ // Cold blue ice shows through streaks of windblown snow.
+ float windrows=noise(worldPos.xz*vec2(.00033,.0023)+high*.07);
+ float frost=smoothstep(.22,.79,windrows*.36+high*.41+grain*.23);
+ material=mix(material,mix(vec3(.28,.432,.59),vec3(.52,.635,.744),.23+.6*frost)+.076*lit,water);
  material*=.94+wind+.13*grain;
  vec3 horizon=mix(vec3(.39,.605,.83),vec3(.84,.80,.69),pow(glow,13.));
  if(climate==1.)horizon=mix(vec3(.49,.54,.73),vec3(.95,.67,.42),pow(glow,8.));
@@ -94,6 +98,7 @@ export function makeRange(sky){
  tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.needsUpdate=true;
  const sun=new T.Vector3(),material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,
     uniforms:{sunlight:{value:sun},randomField:{value:tex},climate:sky.material.uniforms.climate,under:{value:0}}});
+ const valley=distantValley(scene,material.uniforms,regionalHeight,landClass);
  function coord(i){
   const u=abs(i-half);
   return Math.sign(i-half)*(min(128,u)*16+clamp(u-128,0,80)*48+max(0,u-208)*200);
@@ -142,6 +147,7 @@ export function makeRange(sky){
  return function draw(renderer,camera,orientation,climate,eco,covered=0){
   if(eco!==previous){for(const obj of all)obj.geo.setIndex(eco?obj.lo:obj.hi);previous=eco}
   material.uniforms.under.value=covered;
+  valley(renderer);
   cam.position.copy(camera.position);cam.quaternion.copy(camera.quaternion);
   cam.fov=camera.fov;cam.aspect=camera.aspect;cam.near=52;cam.far=42000;cam.updateProjectionMatrix();
   sun.set(Math.sin(orientation-.62),climate===1?.186:.33,-Math.cos(orientation-.62)).normalize();
