@@ -191,10 +191,13 @@ export function createView(root){
   ghost.root.visible=!!(sample&&Math.abs(sample.s-s)<100&&Math.hypot(sample.x-x,sample.s-s)>1.5);
   if(ghost.root.visible)ghost.update(sample,c);
   fx.tick(c,p,dt,renderer.domElement.height,climate);
-  const grade=clamp(Math.atan((c.base(s-4)-c.base(s+14))/18),-.07,.42);
+  // On an open course (offpiste.js) the rider holds a line of their own, p.line, and p.yaw is the
+  // whole heading. The camera follows the line and part of the turn about it, as it does on a piste.
+  const open=c.open,line=open?p.line:0;
+  const grade=clamp(Math.atan(open?c.grade(p):(c.base(s-4)-c.base(s+14))/18),-.07,.42);
   const [east,north]=c.xy(x,s),angle=c.bearing(s);
   const ahead=angleDiff(c.bearing(s+10),angle);
-  const want=angle+ahead*.38+p.yaw*(helmet?.68:.41);
+  const want=angle+line+ahead*.38+(open?angleDiff(p.yaw,line):p.yaw)*(helmet?.68:.41);
   const scale=options.view===1?1.52:1;
   const damp=k=>first?1:1-Math.exp(-dt*k);
   heading+=angleDiff(want,heading)*damp(7.5);

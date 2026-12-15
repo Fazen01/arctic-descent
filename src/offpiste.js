@@ -1,0 +1,209 @@
+// Off-piste Free ski: the whole mountain as one open course.
+// A piste course bends its (x, s) frame along the piste. The open course keeps the same
+// interface on a straight frame that never folds: the origin is the top of the piste the
+// run starts on, s points at that piste's finish and x to its right. xy() and nearest()
+// are exact inverses everywhere, so the rider can go wherever the elevation data reaches.
+// The ground is the source elevation. On the groomed pistes it is lightly smoothed, as
+// groomed snow is, by averaging the elevation over a few metres. Nothing else is reshaped.
+// The `guide` is the course of the piste the run starts on: scenery is built along it and
+// the other riders use it, on this same ground.
+import {elevation,edgeDistance,nearestPiste,pistes,realLifts,angleDiff} from './earth.js';
+
+const {abs,sin,cos,atan2,hypot,min,max,sign,PI}=Math;
+const clamp=(v,a,b)=>max(a,min(v,b));
+const ease=(a,b,t)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u)};
+
+export const openRules={
+ groom:3,       // metres over which the snow of a groomed piste is evened out
+ sweep:.85,     // rad/s the rider's line turns while the steering is held
+ seek:1.9,      // how strongly the skis swing toward the fall line, per unit of slope
+ track:.25,     // a groomed piste guides the skis along it at least as strongly as a slope this steep
+ lead:1.25,     // the line never runs further ahead of the skis than this, in radians
+ edge:12,       // the run ends this many metres inside the edge of the elevation data
+ warn:110,      // and the rider is warned this far from it
+ finish:6,      // the run ends within this distance of the finish point of the piste it started on,
+ zone:30,       // or on crossing that piste's finish line, or anywhere in the zone this deep below it
+ station:32,    // coming to a stop this close to a lift's bottom station ends the run there
+ stop:3.6,      // "a stop" is slower than this, in m/s
+ away:150       // metres to travel before a lift station can end the run
+};
+
+// The snow surface of the open mountain at a point in world metres. `source` is the
+// elevation there when the caller already has it. Off the groomed pistes this is the
+// elevation data itself. Within a groomed piste it is the mean of the elevation at the
+// point and 3 m to each side, and the two blend over the 8 m across the piste's edge, so
+// the surface has no steps anywhere.
+export function surface(east,north,source){
+ const ground=source??elevation(east,north),hit=nearestPiste(east,north);
+ if(!hit)return ground;
+ const groomed=1-ease(-1,7,abs(hit.x)-hit.piste.halfWidth);
+ if(groomed<=0)return ground;
+ const r=openRules.groom;
+ const mean=(ground+elevation(east+r,north)+elevation(east-r,north)+elevation(east,north+r)+elevation(east,north-r))/5;
+ return ground+(mean-ground)*groomed;
+}
+
+// guide: the course of the piste the run starts on, built by course() in ski.js.
+export function openMountain(guide){
+ const trail=guide.trail,L=trail.length;
+ const [e0,n0]=guide.xy(0,0),[e1,n1]=guide.xy(0,L);
+ const length=hypot(e1-e0,n1-n0),axis=atan2(e1-e0,n1-n0),sa=sin(axis),ca=cos(axis);
+ const xy=(x,s)=>[e0+x*ca+s*sa,n0-x*sa+s*ca];
+ const nearest=(east,north)=>{const de=east-e0,dn=north-n0;return [de*ca-dn*sa,de*sa+dn*ca]};
+ const bearing=()=>axis;
+ const height=(x,s,source)=>surface(e0+x*ca+s*sa,n0-x*sa+s*ca,source);
+ // The guide stands on the same ground, so its markers, finish area and riders meet the snow.
+ guide.height=(x,s,source)=>surface(...guide.xy(x,s),source);
+ const base=s=>elevation(e0+s*sa,n0+s*ca);
+ // 0 on a groomed piste, 1 in the deep snow everywhere else.
+ // The last answer is kept, because one step of the simulation asks about the same point twice.
+ const memo={x:NaN,s:NaN,hit:null,depth:1};
+ function snow(x,s){
+   if(memo.x===x&&memo.s===s)return memo;
+   const hit=nearestPiste(e0+x*ca+s*sa,n0-x*sa+s*ca);
+   memo.x=x;memo.s=s;memo.hit=hit;memo.depth=hit?ease(-1,7,abs(hit.x)-hit.piste.halfWidth):1;
+   return memo;
+ }
+ const powder=(x,s)=>snow(x,s).depth;
+ // Drop per metre along a direction (yaw is measured from the frame axis, like p.yaw),
+ // between `back` metres behind the point and `front` metres ahead. Positive is downhill.
+ function slope(x,s,yaw,back=3,front=3){
+   const u=sin(yaw),v=cos(yaw);
+   return (height(x-u*back,s-v*back)-height(x+u*front,s+v*front))/(back+front);
+ }
+ // Direction of the fall line as a yaw, and how steep the ground is, a few metres around a point.
+ function fallLine(x,s,d=4){
+   const gx=(height(x+d,s)-height(x-d,s))/(2*d),gs=(height(x,s+d)-height(x,s-d))/(2*d);
+   return {yaw:atan2(-gx,-gs),steep:hypot(gx,gs)};
+ }
+ // The line the rider holds. It turns while the steering is held. Left alone on a slope
+ // the skis swing toward the fall line: the steeper, the faster. On a groomed piste they
+ // settle along the piste instead, as long as the rider is already going roughly its way,
+ // so a piste still carries a rider who does not steer. Steering always wins.
+ // p.yaw is the rider's whole heading from the frame axis; simulate() steers it about this line.
+ function follow(p,dt,grounded){
+   if(grounded){
+     const d=4,x=p.x,s=p.s;
+     const gx=(height(x+d,s)-height(x-d,s))/(2*d),gs=(height(x,s+d)-height(x,s-d))/(2*d);
+     const steep=min(hypot(gx,gs),.7),{hit,depth}=snow(x,s);
+     let rate=openRules.sweep*(p.crash>.42?0:p.turn),groomed=0;
+     if(hit&&depth<1){
+       // Direction of the piste here, leaning back toward its middle from the outer half.
+       const path=hit.piste.path,i=clamp(Math.round(hit.s),0,path.length-1),a=path[max(0,i-4)],b=path[min(path.length-1,i+6)];
+       const along=atan2(b[0]-a[0],b[1]-a[1])-axis-clamp(hit.x/40,-.35,.35),away=angleDiff(p.line,along);
+       groomed=(1-depth)*max(0,cos(away))**2;
+       rate-=groomed*openRules.seek*max(steep,openRules.track)*sin(away);
+     }
+     if(steep>.015)rate-=(1-groomed)*openRules.seek*steep*sin(angleDiff(p.line,atan2(-gx,-gs)));
+     p.line=angleDiff(p.line+rate*dt,0);
+     p.steep=steep;
+     const lead=angleDiff(p.line,p.yaw);
+     if(abs(lead)>openRules.lead)p.line=angleDiff(p.yaw+sign(lead)*openRules.lead,0);
+   }
+   return p.line;
+ }
+ // Called once per step after the rider has moved. Keeps the world position on the run
+ // state and says whether the run is over: at the finish of the piste it started on, at
+ // a stop beside a lift's bottom station, or at the edge of the elevation data.
+ function arrive(p){
+   const east=e0+p.x*ca+p.s*sa,north=n0-p.x*sa+p.s*ca;
+   p.east=east;p.north=north;p.heading=axis+p.yaw;
+   p.toGo=hypot(east-e1,north-n1);
+   const edge=p.edge=edgeDistance(east,north);
+   if(edge<openRules.warn&&!p.warned){p.warned=true;p.events.push('edge')}
+   else if(edge>openRules.warn+60)p.warned=false;
+   let where=null;
+   const q=guide.nearest(east,north);
+   if(p.toGo<openRules.finish||(q&&q[1]>=L&&q[1]<L+openRules.zone&&abs(q[0])<guide.span(L)+14))where={kind:'finish',name:trail.base};
+   else if(edge<openRules.edge)where={kind:'edge',name:'Edge of the map'};
+   else if(p.speed<openRules.stop&&p.air<=0&&p.dist>openRules.away){
+     for(const lift of realLifts){
+       if(hypot(east-lift.bottom[0],north-lift.bottom[1])<openRules.station){where={kind:'lift',name:lift.name,lift};break}
+     }
+   }
+   if(where)p.where={...where,east,north};
+   return !!where;
+ }
+ // Start of a run: at the top of the guide piste, looking down it.
+ function begin(p){
+   p.line=p.yaw=angleDiff(guide.bearing(0),axis);
+   Object.assign(p,{dist:0,steep:0,where:null,warned:false,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
+ }
+ // Put the rider anywhere on the mountain, for example at the top of a lift.
+ // heading is in radians clockwise from north.
+ function place(p,east,north,heading=axis+p.yaw,speed=p.speed){
+   [p.x,p.s]=nearest(east,north);
+   p.line=p.yaw=angleDiff(heading,axis);
+   p.y=p.ground=height(p.x,p.s);p.lift=p.air=0;p.vy=-13;p.speed=speed;
+   Object.assign(p,{east,north,heading,toGo:hypot(east-e1,north-n1),edge:edgeDistance(east,north)});
+ }
+ // Slope for the camera: along the line the rider holds, looking further ahead than behind.
+ const grade=p=>slope(p.x,p.s,p.line,4,14);
+ const remaining=p=>p.toGo??length;
+ const progress=p=>clamp(1-remaining(p)/length,0,1);
+ // Rocks and cabins beside the guide piste, moved into the straight frame.
+ const moved=list=>list.map(o=>{const [x,s]=nearest(...guide.xy(o.x,o.s));return {x,s,r:o.r}});
+ const rocks=moved(guide.rocks),huts=moved(guide.huts),hazards=new Map();
+ // Scenery built along the guide reports its trees, pylons and rocks to the same list.
+ guide.hazards=hazards;guide.seeded=true;
+ const c={open:true,free:true,trail,guide,length,axis,start:[e0,n0],finish:[e1,n1],
+   xy,nearest,bearing,base,height,powder,slope,fallLine,follow,arrive,begin,place,grade,remaining,progress,
+   pts:guide.pts,pieces:guide.pieces,gates:[],bumps:[],rocks,huts,obstacles:[...rocks,...huts],hazards,
+   center:()=>0,span:()=>1e6,lip:()=>0};
+ c.radar=(g,p,w,h)=>radar(c,g,p,w,h);
+ return c;
+}
+
+// The map beside the HUD on an open course: the real pistes and lifts around the rider,
+// turned so that the line the rider holds points up the screen.
+let sketch=null;
+function lines(){
+ if(sketch)return sketch;
+ const thin=(pts,step)=>pts.filter((_,i)=>i%step===0||i===pts.length-1);
+ const boxed=(pts,extra)=>{
+   const es=pts.map(p=>p[0]),ns=pts.map(p=>p[1]);
+   return {pts,...extra,box:[min(...es),min(...ns),max(...es),max(...ns)]};
+ };
+ sketch={
+  groomed:pistes.filter(p=>p.groomed&&p.path).map(p=>boxed(thin(p.path,8),{piste:p})),
+  freeride:pistes.filter(p=>!p.groomed&&p.inside).map(p=>boxed(p.line.pts,{piste:p})),
+  lifts:realLifts.map(l=>boxed(l.line.pts,{lift:l}))
+ };
+ return sketch;
+}
+export function radar(c,g,p,w=216,h=420){
+ const scale=.3,cx=w/2,cy=h*.72,a=c.axis+(p.line??0),sa=sin(a),ca=cos(a);
+ const east=p.east??c.start[0],north=p.north??c.start[1],reach=hypot(w,h)/scale;
+ const to=(e,n)=>{const de=e-east,dn=n-north;return [cx+(de*ca-dn*sa)*scale,cy-(de*sa+dn*ca)*scale]};
+ const near=b=>b[0]<east+reach&&b[2]>east-reach&&b[1]<north+reach&&b[3]>north-reach;
+ const stroke=(pts,color,width,dash=[])=>{
+   g.strokeStyle=color;g.lineWidth=width;g.setLineDash(dash);g.beginPath();
+   for(const pt of pts)g.lineTo(...to(pt[0],pt[1]));
+   g.stroke();
+ };
+ const dot=(e,n,r,color)=>{const [x,y]=to(e,n);g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,PI*2);g.fill()};
+ const {groomed,freeride,lifts}=lines();
+ g.clearRect(0,0,w,h);g.lineCap=g.lineJoin='round';
+ for(const l of groomed)if(near(l.box))stroke(l.pts,'#b9deff49',30*scale+4);
+ for(const l of freeride)if(near(l.box))stroke(l.pts,'#ffe7a070',2.5,[3,9]);
+ for(const l of groomed)if(near(l.box))stroke(l.pts,c.trail.ways.includes(l.piste.id)?'#ffbf36':'#bfdaef',3);
+ for(const l of lifts)if(near(l.box)){
+   stroke(l.pts,'#0c2940',5);stroke(l.pts,'#8fa6c2',2,[10,8]);
+   dot(...l.lift.bottom,6,'#0c2940');dot(...l.lift.bottom,3.5,'#8fa6c2');
+ }
+ g.setLineDash([]);
+ // The finish of the piste the run started on. When it is off the map a marker on the rim points to it.
+ let [fx,fy]=to(...c.finish);
+ const inside=fx>12&&fx<w-12&&fy>12&&fy<h-12;
+ if(!inside){
+   const k=min((fx<cx?cx-12:w-12-cx)/max(1e-3,abs(fx-cx)),(fy<cy?cy-12:h-12-cy)/max(1e-3,abs(fy-cy)));
+   fx=cx+(fx-cx)*k;fy=cy+(fy-cy)*k;
+ }
+ g.fillStyle='#0c2940';g.beginPath();g.arc(fx,fy,inside?11:8,0,PI*2);g.fill();
+ g.fillStyle='white';g.beginPath();g.arc(fx,fy,inside?8:5,0,PI*2);g.fill();
+ // The rider, with a tick showing where the skis point.
+ const turn=angleDiff(p.yaw??0,p.line??0);
+ g.strokeStyle='#ffb833';g.lineWidth=4;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+sin(turn)*26,cy-cos(turn)*26);g.stroke();
+ g.fillStyle='#0c2940';g.beginPath();g.arc(cx,cy,15,0,PI*2);g.fill();
+ g.fillStyle='#ffb833';g.beginPath();g.arc(cx,cy,11,0,PI*2);g.fill();
+}

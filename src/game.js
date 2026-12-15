@@ -1,4 +1,4 @@
-import {trails,levels,course,newRun,simulate,stepSize,format,clamp,mix,measureTrails,goldTime} from './ski.js';
+import {trails,levels,course,openCourse,newRun,simulate,stepSize,format,clamp,mix,measureTrails,goldTime} from './ski.js';
 import {modeOf,slot} from './modes.js';
 import {gearOf} from './board.js';
 import {loadTerrain,route,elevation} from './earth.js';
@@ -104,7 +104,7 @@ function refreshMap(){
  dialog.querySelector('[data-action="free"]').setAttribute('aria-pressed',free);
  const via=t.legs?t.legs.map(i=>trails[i].name).join(' → '):'';
  $('modeHelp').textContent=via?via+' · '+levels[t.grade]+(free?' · Free ski':' · '+t.n+' gates · Gold in '+gold):
-   free?'Follow the piste at your own pace. No gates or timer.':t.n+' gates  ·  +2 s per miss  ·  Gold in '+gold;
+   free?'Start on the piste and ride anywhere on the mountain. No gates or timer.':t.n+' gates  ·  +2 s per miss  ·  Gold in '+gold;
  $('mountain').hidden=!show3D;
  $('mapView').innerHTML=show3D?icon('map')+' Piste map':'<svg width="28" height="16" viewBox="0 0 86 48"><use href="#i-mark"/></svg> 3D terrain';
  if(show3D){
@@ -154,11 +154,11 @@ function results(){
   if(persisted)save('ghost-'+key,p.record);
  }
  const medal=score<=target?'Gold':score<=target*1.14?'Silver':score<=target*1.34?'Bronze':'Finished';
- const stats=c.free?[['Distance',length(t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Score',p.score]]:
+ const stats=c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Score',p.score]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
- const next=c.free?hops(junction(trailEnd(t),trails)):'';
+ const next=c.free?hops(junction(c.open?[p.east,p.north]:trailEnd(t),trails)):'';   // from where the rider really stopped
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
- panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+(p.gear==='board'?' · Snowboard':'')+'</div><h2 id="heading">Run complete</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+button('retry','Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+ panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+(p.gear==='board'?' · Snowboard':'')+'</div><h2 id="heading">'+(p.where&&p.where.kind!=='finish'?p.where.name:'Run complete')+'</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+button('retry','Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 function back(){
  if(page==='loading')return;
@@ -231,7 +231,7 @@ function start(hop=false){
     c=race.course;traffic=c.traffic=race;
    }else{
     race=null;
-    if(c?.trail!==t||c?.free!==free||c.race)c=course(t,free);
+    if(c?.trail!==t||c?.free!==free||c.race)c=free?openCourse(t):course(t,false);   // Free ski is the open mountain (offpiste.js)
     // Other skiers and snowboarders share the piste in every mode. A time trial has only a couple, near the edges.
     traffic=c.traffic=createTraffic(c,{mode:settings.physics,trial:!free,count:settings.performance?(free?3:1):undefined});
    }
@@ -346,6 +346,7 @@ function makeRadarPath(){
  };
 }
 function minimap(){
+ if(c.open){c.radar(mini,p,216,420);return}   // off-piste: the pistes and lifts around the rider
  const L=c.lift?c.length:c.trail.length;
  const coords=radarPath;
  function line(color,width){
@@ -378,10 +379,11 @@ function drawHud(){
    $('gates').dataset.value=String(c.free?'free':p.passed);
  }
  $('velocity').textContent=goTime>0?'0':showSpeed(p.speed);
- $('altitude').textContent=distance(c.base(p.s))+' alt';
+ $('altitude').textContent=distance(c.open?p.ground:c.base(p.s))+' alt';
  document.querySelector('.meter div').style.width=Math.min(100,p.speed*2.9)+'%';
- $('barFill').style.width=clamp(p.s/c.trail.length*100,0,100)+'%';
- $('remaining').textContent=distance(Math.max(0,c.trail.length-p.s));
+ // On the open mountain the bar and the distance count down to the finish of the piste the run started on.
+ $('barFill').style.width=(c.open?c.progress(p)*100:clamp(p.s/c.trail.length*100,0,100))+'%';
+ $('remaining').textContent=distance(c.open?c.remaining(p):Math.max(0,c.trail.length-p.s));
  if(p.time>7)$('hint').textContent='';
  if(p.time>.67)$('count').textContent='';
  minimap();
@@ -407,6 +409,7 @@ function onEvent(e){
  if(e==='gate')notice(p.streak>=3?p.streak+' in a row':'Gate cleared',.64,'#acffdf');
  if(e==='miss')notice('Missed gate  +2 s',1.22,'#ffb094');
  if(e==='powder')notice('Deep snow',.7);
+ if(e==='edge')notice('Edge of the map ahead',1.6,'#ffe08a');
  if(e==='hit')notice({tree:'Hit a tree',pylon:'Hit a lift pylon',hut:'Hit a cabin',rock:'Hit a rock'}[p.wreck?.what]??'Crash',1.1,'#ffb094');
  if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}
  const scored=p.trick&&p.time-p.trick.time<.2;   // a trick was just announced: keep its notice
