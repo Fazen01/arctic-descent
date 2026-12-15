@@ -9,6 +9,9 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 // position in the elevation grid and the geoid separation. Its size and the size of
 // the grid are read from the data, so a larger terrain file needs no change here.
 const latticeRows=lattice.length,latticeCols=lattice[0].length;
+// The same numbers in one flat array (three per node), for the lookups made many times a frame.
+const nodes=new Float64Array(latticeRows*latticeCols*3),stride=latticeCols*3;
+for(let j=0;j<latticeRows;j++)for(let i=0;i<latticeCols;i++)nodes.set(lattice[j][i],(j*latticeCols+i)*3);
 let heights,rows=0;
 // Lattice node of the local origin. Confirmed against the surveyed heights in
 // pistes-osm.json when the terrain loads (see locate).
@@ -41,15 +44,24 @@ function sample(east,north){
  const interp=i=>lerp(lerp(a[i],b[i],u),lerp(c[i],d[i],u),v);
  return [interp(0)-ox,interp(1)-oy,interp(2)];
 }
+// elevation() and edgeDistance() are called many times a frame, so they do the work of
+// sample() in place, with the same arithmetic in the same order, without making an array.
 export function elevation(east,north){
- const [sx,sy,geoid]=sample(east,north);
+ const gx=i0+east*.01,gy=j0+north*.01;
+ const col=clamp(floor(gx),0,latticeCols-2),row=clamp(floor(gy),0,latticeRows-2),u=gx-col,v=gy-row;
+ const a=(row*latticeCols+col)*3,c=a+stride;   // the node below left; b and d follow them
+ const sx=lerp(lerp(nodes[a],nodes[a+3],u),lerp(nodes[c],nodes[c+3],u),v)-ox,sy=lerp(lerp(nodes[a+1],nodes[a+4],u),lerp(nodes[c+1],nodes[c+4],u),v)-oy;
+ const geoid=lerp(lerp(nodes[a+2],nodes[a+5],u),lerp(nodes[c+2],nodes[c+5],u),v);
  // Beyond the grid the nearest edge sample repeats, so the result is always finite.
  const px=clamp(sx,0,width-1.0001),py=clamp(sy,0,rows-1.0001),ix=floor(px),iy=floor(py),k=iy*width+ix;
  return .1*lerp(lerp(heights[k],heights[k+1],px-ix),lerp(heights[k+width],heights[k+width+1],px-ix),py-iy)-geoid;
 }
 // Metres from the nearest edge of the elevation data. Negative outside it.
 export function edgeDistance(east,north){
- const [sx,sy]=sample(east,north);
+ const gx=i0+east*.01,gy=j0+north*.01;
+ const col=clamp(floor(gx),0,latticeCols-2),row=clamp(floor(gy),0,latticeRows-2),u=gx-col,v=gy-row;
+ const a=(row*latticeCols+col)*3,c=a+stride;
+ const sx=lerp(lerp(nodes[a],nodes[a+3],u),lerp(nodes[c],nodes[c+3],u),v)-ox,sy=lerp(lerp(nodes[a+1],nodes[a+4],u),lerp(nodes[c+1],nodes[c+4],u),v)-oy;
  return min(sx,width-1-sx,sy,rows-1-sy)*extent.spacing;
 }
 // True where the detailed elevation data covers the point, optionally at least
