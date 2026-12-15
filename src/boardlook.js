@@ -5,7 +5,7 @@
 // turns rider and board together when the board is swung round to ride switch.
 import * as T from 'three';
 
-const {PI,cos,abs,min,max}=Math;
+const {PI,abs,min,max}=Math;
 const smooth=u=>{u=max(0,min(1,u));return u*u*(3-2*u)};
 // A twin-tip board: rounded ends that turn up, a little narrower at the waist.
 function boardShape(length=1.56,width=.27,thick=.018){
@@ -30,8 +30,15 @@ export function makeBoardLook(root,limbs,mesh){
  const board=new T.Group();root.add(board);
  mesh(board,boardShape(),0xec3724);
  const deck=mesh(board,boardShape(1.2,.2,.004),0x102239);deck.position.y=.017;
- for(const z of [-.27,.27]){
-  const strap=mesh(board,new T.BoxGeometry(.3,.012,.17),0x071626);strap.position.set(0,.04,z);
+ const stripe=mesh(board,boardShape(.5,.2,.004),0xffb521);stripe.position.set(0,.019,0);stripe.scale.x=.22;
+ // Bindings: a base plate, two straps and a highback behind the heel, set duck-footed like the boots.
+ const box=new T.BoxGeometry();
+ for(const side of [-1,1]){
+  const binding=new T.Group();binding.position.set(0,.03,-side*boardStance);binding.rotation.y=-(.05-side*.15);board.add(binding);
+  const part=(color,x,y,z,w,h,d,tilt=0)=>{const m=mesh(binding,box,color,x,y,z);m.scale.set(w,h,d);m.rotation.z=tilt;return m};
+  part(0x071626,0,.005,0,.3,.02,.15);
+  part(0x244061,-.05,.11,0,.03,.05,.17);part(0x244061,.07,.07,0,.03,.045,.17);
+  part(0x071626,.165,.15,0,.02,.27,.14,-.2);
  }
  // The board lies across the rider's feet: the rider stands sideways on it.
  board.rotation.y=PI/2;board.visible=false;
@@ -48,15 +55,13 @@ export function makeBoardLook(root,limbs,mesh){
  }
  // Called after the rider's own pose is set, for a rider on a board. Tips rider and board
  // onto the edge they are carving on and turns them sideways to the line of travel.
- function pose(p,body,head){
+ // (Shoulders, head and arms are posed in rider.js.)
+ function pose(p){
   lean.setFromAxisAngle(forward,-(p.lean||0)*.42);
   turn.setFromAxisAngle(up,-PI/2-(p.stance||0));
   root.quaternion.multiply(lean).multiply(turn);
-  // Shoulders and head turn toward where the board is going: over the front shoulder,
-  // which is the other one when riding switch.
-  const ahead=cos(p.stance||0);
-  body.rotation.y+=.42*ahead;
-  head.rotation.y=.95*ahead;
  }
- return {wear,pose};
+ // The board comes up with the feet when the rider pulls them in (a grab or a flip).
+ function raise(y){board.position.y=y}
+ return {wear,pose,raise};
 }

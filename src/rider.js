@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {clamp} from './ski.js';
+import {clamp,ease,mix} from './ski.js';
 import {makeBoardLook,boardStance} from './boardlook.js';
 import {makeRocketLook} from './rocketlook.js';
 import {makeSeatLook} from './seatlook.js';
@@ -38,6 +38,17 @@ function skiShape(){
  });
  const geo=new T.BufferGeometry();
  geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setIndex(tri);geo.computeVertexNormals();return geo;
+}
+const forward=v(0,0,-1);
+// Where the joint between two bones lies (knee or elbow), given both ends, the bone lengths and
+// the side it bends toward. A limb asked to reach further than its length is drawn straight.
+export function joint(a,b,l1,l2,toward){
+ const dir=b.clone().sub(a),length=Math.max(1e-4,dir.length());
+ dir.divideScalar(length);
+ const reach=Math.min(length,(l1+l2)*.999),along=(l1*l1-l2*l2+reach*reach)/(2*reach);
+ const out=toward.clone().addScaledVector(dir,-toward.dot(dir));
+ if(out.lengthSq()<1e-6)out.set(dir.y,-dir.x,0);
+ return a.clone().addScaledVector(dir,along*length/reach).addScaledVector(out.normalize(),Math.sqrt(Math.max(0,l1*l1-along*along)));
 }
 export function makeRider(parent,ghost=false){
  const root=group(parent),body=group(root),head=group(body);
@@ -132,20 +143,31 @@ export function makeRider(parent,ghost=false){
  const rocketLook=makeRocketLook(body,mesh,ghost);
  // On a snowmobile or a sled (p.vehicle, vehicles.js) the rider sits: see seatlook.js.
  const seatLook=makeSeatLook(root,limbs);
+ // Values that ease from frame to frame (no time step is passed in): how far the rider has
+ // settled onto a chair, and onto the bar or button of a drag lift.
+ let sit=0,towed=0;
  function update(p,c){
   const seated=seatLook.sit(p);
   if(seated)p=seated;
-  const {x,s,y,tuck,air,yaw,crash,spring}=p,board=p.gear==='board';
+  const {x,s,y,yaw}=p,board=p.gear==='board',L=p.onLift||null;
+  const tuck=p.tuck||0,crash=Math.min(p.crash||0,1.5),spring=p.spring||0,time=p.time||0,down=clamp(p.down||0,0,1),speed=p.speed||0;
+  const chair=!!L&&L.kind==='chair'&&!!L.seated,tow=!!L&&L.kind!=='chair'&&L.phase==='ride';
+  sit+=((chair?1:0)-sit)*.14;towed+=((tow?1:0)-towed)*.14;
+  if(sit<.002)sit=0;if(towed<.002)towed=0;
+  // On a lift p.air only tells the camera how high the chair hangs: the rider is not flying.
+  const air=L?0:p.air||0;
   // On a board the lean tips the whole rider onto an edge instead of shifting the hips.
-  const lean=board?0:p.lean,brake=board?0:p.brake;
+  const lean=board?0:p.lean||0,brake=board?0:p.brake||0;
   boardLook.wear(board);rocketLook.update(p);seatLook.wear(!!p.vehicle,board);
   // A rider who is down (p.down, crash.js) goes limp: legs and skis apart, arms thrown out.
-  const sprawl=p.down||0;
+  const sprawl=down;
   const flight=clamp(air*1.1,0,1);
   const [east,north]=c.xy(x,s);
   root.position.set(east,y+.035,-north);
   const tilt=Math.atan((c.height(x+.5*Math.sin(yaw),s+.5*Math.cos(yaw))-c.height(x-.5*Math.sin(yaw),s-.5*Math.cos(yaw))));
-  root.rotation.set(clamp(tilt,-.59,.42)*(1-flight)-.068*flight,-c.bearing(s)-yaw+flight*.16,.025*flight,'YXZ');
+  // On a chair the rider sits square to it and looks around with shoulders and head.
+  const facing=mix(yaw-flight*.16,(L?.look||0)*.3,sit);
+  root.rotation.set((clamp(tilt,-.59,.42)*(1-flight)-.068*flight)*(1-sit),-c.bearing(s)-facing,.025*flight,'YXZ');
   // Flips (tricks.js): turn the whole rider about the hips. pitch is positive in a
   // backflip, roll is positive in a side flip to the right.
   if(p.pitch||p.roll){
@@ -155,37 +177,118 @@ export function makeRider(parent,ghost=false){
    root.position.sub(hips.applyQuaternion(root.quaternion));
   }
   // A crash (crash.js): p.down is 1 when the rider lies on the snow, so bring the hips down to it.
-  if(p.down)root.position.y-=.62*p.down;
-  const flex=.102*tuck+.115*flight+.06*brake+Math.abs(lean)*.06+spring*.14+crash*.069;
-  const hip=v(lean*.24,.844-flex,.087+.08*tuck);
+  if(down)root.position.y-=.62*down;
+
+  // How much of each movement is in the pose right now, all 0..1.
+  const rate=Math.hypot(p.pitchRate||0,p.rollRate||0);
+  const turned=Math.max(Math.abs(Math.sin((p.pitch||0)/2)),Math.abs(Math.sin((p.roll||0)/2)));
+  const curl=(1-ease(0,.3,down))*Math.max(ease(1.5,5,rate),ease(.2,.75,turned));   // tucked up small in a flip
+  const high=(1-down)*ease(.8,2.4,air);                                            // a big air: knees up, arms wide
+  const fold=Math.sin(Math.PI*down);                                               // half way between standing and lying
+  const lying=ease(.5,1,down),onBack=Math.sin(p.pitch||0);                         // onBack: 1 face up, -1 face down
+  const wide=1-lying*Math.abs(Math.sin(p.roll||0));                                // lying on one side, nothing sticks up or down
+  const carve=p.carve||0,pop=p.pop||0,rumble=p.rumble||0;
+  // Limp limbs are thrown about while the rider tumbles and come to rest with them.
+  const loose=down?(p.pitchRate===undefined?.5*fold:clamp(rate/6,0,1)*ease(0,.15,down)):0,clock=p.wreck?.time??time;
+  const flail=(i,k=1)=>loose*(.6*Math.sin(clock*(9.1+2.3*i)*k+i*1.7)+.4*Math.sin(clock*(15.7-1.9*i)*k+i*4.1));
+  // Skating off from a standstill: push from ski to ski and pole with both arms.
+  const skate=L||board||p.vehicle||p.crash?0:ease(5.2,2.4,speed)*ease(.3,1.2,speed)*(1-brake)*(1-flight)*(1-ease(0,.1,down));
+  const stride=(p.dist??s)*1.9,kick=Math.sin(stride),push=.5-.5*Math.cos(stride*2);
+  // A snowboarder: e is the edge the board is on (1 toes, -1 heels), ahead is 1 riding regular, -1 switch.
+  const e=board?clamp(p.edge??(p.lean||0)*Math.cos(p.stance||0),-1,1):0,ahead=Math.cos(p.stance||0);
+  const grab=board?(1-down)*ease(.7,1.7,air)*(1-curl):0;
+
+  let flex=.102*tuck+.115*flight+.06*brake+Math.abs(lean)*.06+spring*.14+crash*.069
+    +.05*carve*Math.abs(lean)+.25*fold+.1*curl+.06*high-.03*pop+.03*skate*push+.012*rumble*Math.sin(time*41);
+  if(board)flex+=.085+.07*Math.max(0,-e)+.03*Math.max(0,e)+.1*grab;
+  flex*=1-.55*towed;
+  const hip=v(lean*.24+.05*skate*kick,.844-flex,board?.03-.1*e:.087+.08*tuck);
+  hip.lerp(v(0,.665,.07),sit);
   body.position.copy(hip);
-  body.rotation.set(-.37-.394*tuck-.16*flight-.22*spring,.12*lean,-.28*lean+.12*crash*Math.sin(crash*13),'ZXY');
+  let bow=-.37-.394*tuck-.16*flight-.22*spring-.36*curl-.1*skate*push+.42*flail(4)+.2*fold;
+  if(board)bow+=.08+.1*Math.max(0,e)-.2*Math.max(0,-e)-.2*grab;
+  bow=mix(mix(bow,-.1,towed),.09,sit);
+  body.rotation.set(bow,.12*lean+(board?.42*ahead:0)+.5*flail(5)-(L?.look||0)*.3*sit,-.28*lean+.12*crash*Math.sin(crash*13)*(1-down),'ZXY');
   head.position.y=.677+.037*tuck;
-  head.rotation.x=.33+.31*tuck;
-  head.rotation.y=-.22*lean;
+  head.rotation.x=mix(.33+.31*tuck-.34*curl+.3*flail(6),-.08,sit);
+  head.rotation.y=board?.95*ahead:-.22*lean+.4*flail(7)-(L?.look||0)*.55*sit;
+  // In a flip or a grab the feet come up toward the hips, and a board comes with them.
+  const tucked=.24*curl+.07*high+.16*grab;
+  boardLook.raise(tucked);
   for(const m of limbs){
-   const {side,hand}=m;
-   const shift=side*lean;
-   const foot=board?v(side*boardStance,.03,0):v(side*(.174+.11*brake+.035*flight),flight*(.1+.065*side),-.092*shift);
-   if(sprawl&&!board){foot.x+=side*.15*sprawl;foot.z+=side*.26*sprawl}
+   const {side,hand}=m,i=side>0?1:0;
+   const shift=side*lean,drive=side*kick;
+   const foot=board?v(side*boardStance,.03+tucked,0):v(side*(.174+.11*brake+.035*flight),flight*(.1+.065*side)+tucked,-.092*shift-.04*curl);
+   const turn=v(flight*(.17+.12*side)+side*.3*sprawl*(1-lying),side*brake*.25-side*flight*.08+side*(.75*sprawl+.6*lying)*wide,-lean*.27);   // the ski: tip up, toe in, on edge
+   if(!board){
+    if(sprawl){
+     foot.x+=side*(.15+.1*flail(i))*sprawl*wide;foot.z+=(side*.26+.3*flail(i,1.3))*sprawl;foot.y+=.22*Math.abs(flail(i,.7));
+     // At rest: one knee up when lying face up, one heel up when face down.
+     if(side>0)foot.y+=.2*lying*Math.max(0,onBack);else{foot.z+=.3*lying*Math.max(0,-onBack);foot.y+=.08*lying*Math.max(0,-onBack)}
+     turn.x+=.8*flail(i+2);turn.y+=.9*flail(i,.6);
+    }
+    if(skate){
+     // The pushing ski goes out and back on its edge, the other glides ahead.
+     foot.x+=side*.08*skate*Math.max(0,drive);foot.z+=.15*skate*drive;foot.y+=.03*skate*Math.max(0,drive-.6);
+     turn.y-=side*.24*skate;turn.z+=side*.12*skate*Math.max(0,drive);
+    }
+    if(sit){
+     // Legs hang from the chair, skis tipped up a little and swinging.
+     foot.lerp(v(side*.13,.1+.012*Math.sin(time*1.7+side),-.37),sit);
+     turn.lerp(v(.2+.05*Math.sin(time*1.3+side*1.1),-side*.05,0),sit);
+    }
+   }
    m.ski.position.copy(foot);
-   if(board)m.ski.rotation.set(0,0,0);else m.ski.rotation.set(flight*(.17+.12*side)+side*.3*sprawl,side*brake*.25-side*flight*.08+side*.75*sprawl,-lean*.27);
+   if(board)m.ski.rotation.set(0,.05-side*.15,0);   // boots set duck-footed on the board
+   else m.ski.rotation.set(turn.x,turn.y,turn.z);
    const ankle=foot.clone().add(v(0,.202,-.032)),seat=hip.clone().add(v(.107*side,0,0));
-   // Project the knee forward while shortening the hip-to-ankle distance.
-   const knee=ankle.clone().lerp(seat,.48);
-   knee.z-=Math.sqrt(Math.max(.01,.383**2-.25*ankle.distanceToSquared(seat)));
+   // The knee goes forward (out over the toes on a board) as the hips come down toward the ankles.
+   const knee=joint(seat,ankle,.383,.383,board?v(side*.5,0,-1):forward);
    knee.x+=lean*.083;
    pose(m.thigh,knee,seat);pose(m.calf,ankle,knee);pose(m.cuff,ankle,ankle.clone().lerp(knee,.21));
    const a=v(side*.223,.436,0).applyQuaternion(body.quaternion).add(hip);
-   const b=a.clone().add(v(side*(.144-.088*tuck+.07*flight+.2*sprawl),-.24+.08*tuck+.09*flight-.055*shift+.22*sprawl,.082+.04*tuck));
-   const d=b.clone().add(v(side*(.042-.125*tuck+.09*flight+.17*sprawl),-.091+.23*tuck+.052*flight+.2*sprawl,-.253-.047*tuck+.115*shift));
+   const b=a.clone(),d=v(0,0,0),inside=clamp(shift*3,-1,1);
+   if(board){
+    // No poles: arms held out low for balance, the leading one over the nose of the board.
+    const lead=-side*ahead;
+    b.add(v(side*(.2+.06*high),-.17+.05*lead+.1*high,.02-.05*e));
+    d.set(side*(.13+.05*high),-.11+.06*lead+.06*high,-.1-.04*e);
+   }else{
+    b.add(v(side*(.144-.088*tuck+.07*flight+.2*sprawl*wide+.08*high),-.24+.08*tuck+.09*flight-.055*shift+.22*sprawl+.1*high,.082+.04*tuck));
+    d.set(side*(.042-.125*tuck+.09*flight+.17*sprawl*wide),-.091+.23*tuck+.052*flight+.2*sprawl+.07*high-.07*carve*shift+.05*pop*Math.max(0,inside)+.1*skate*Math.cos(stride*2),
+      -.253-.047*tuck+.115*shift-.1*pop*Math.max(0,inside)-.16*skate*Math.cos(stride*2));
+   }
+   if(sprawl){
+    b.x+=side*.16*flail(i+2);b.y+=.3*Math.abs(flail(i+2,.8));b.z+=.2*flail(i+3,1.2);
+    d.x+=side*.2*flail(i+3);d.y+=.25*flail(i+2,1.4);
+    // At rest the forearms lie on the snow, not in it or up in the air.
+    d.z+=lying*(.253+.07*onBack)+.2*flail(i,1.1);
+   }
+   d.add(b);
+   // Hands that hold on to something: the lap on a chair, the bar or button of a drag lift, the knees in a
+   // flip, the edge of the board in a grab.
+   let hold=null,grip=0;
+   if(sit){hold=v(side*.16,hip.y+.14,hip.z-.3);grip=sit}
+   if(towed>grip&&(L.kind==='platter'||side>0)){hold=L.kind==='platter'?v(side*.045,1.2+side*.05,-.305-side*.04):v(.33,1.08,-.02);grip=towed}
+   if(curl>grip){hold=knee.clone().add(v(side*.07,-.05,-.07));grip=curl}
+   if(grab>grip&&side*ahead>0){hold=v(side*.1,tucked+.1,-.17);grip=grab}
+   if(grip){
+    d.lerp(hold,grip);
+    b.lerp(joint(a,d,.29,.27,v(side*.6,-.5,.6)),grip);
+   }
    m.shoulder.position.copy(a);m.elbow.position.copy(b);hand.position.copy(d);
    pose(m.upper,a,b);pose(m.arm,b,d);
-   m.pole.rotation.set(-.82-.41*tuck-.26*flight+.25*shift,side*(.05+.19*tuck),side*(.21+.21*flight+.8*sprawl),'ZXY');
+   // Poles: swept back in a tuck, planted at the start of a turn, laid along the legs on a chair.
+   const swing=v(-.82-.41*tuck-.26*flight+.25*shift+.5*pop*Math.max(0,inside)+.32*skate*Math.cos(stride*2),side*(.05+.19*tuck),side*(.21+.21*flight+.8*sprawl+flail(i+4)));
+   if(lying)swing.lerp(v(.3*onBack-.7*(1-wide),0,side*1.25*wide),lying);   // dropped flat on the snow
+   swing.lerp(v(.95,0,side*.12),sit);
+   if(towed)swing.lerp(v(-1.15,0,side*.08),towed);
+   m.pole.rotation.set(swing.x,swing.y,swing.z,'ZXY');
   }
-  if(board)boardLook.pose(p,body,head);
+  if(board)boardLook.pose(p);
   else if(p.stance)root.quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,-p.stance));   // skis spinning a 360 (tricks.js)
   if(seated)seatLook.place(p,c);
  }
- return {root,update};
+ // parts lets tests and other views find the torso, head and limbs.
+ return {root,update,parts:{body,head,limbs}};
 }
