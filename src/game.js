@@ -6,7 +6,7 @@ import nativeGrid from '../assets/terrain.bin';
 import {createView} from './view.js';
 import {createOverview} from './overview.js';
 import {audioEngine} from './sound.js';
-import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
+import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailsFrom,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
 import {createLiftView} from './liftview.js';
 import {createTraffic} from './riders.js';
 import {createRidersView} from './ridersview.js';
@@ -15,6 +15,7 @@ import {drive} from './vehicles.js';
 import {snowmobile,newSnowmobile,trailRadar,trailName,highest,lowestGround} from './snowmobile.js';
 import {sled,newSled,tipping} from './sled.js';
 import {createVehicleView} from './vehicleview.js';
+import {devices,controlList,controlsOf,controlRows,caps,hintHtml,touchButtons} from './controls.js';
 
 loadTerrain(nativeGrid);
 measureTrails();
@@ -69,7 +70,7 @@ let racing=false,race=null,lastPlace=0;
 const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
 const keys=new Set(),pointers=new Map();
 const input={steer:0,tuck:false,brake:false,jump:false,swap:false,boost:false,hold:false,flip:0,side:0};
-const pad={steer:0,buttons:[],x:0,y:0,flip:0,side:0};
+const pad={steer:0,buttons:[],x:0,y:0,flip:0,side:0,live:false};   // live: the gamepad was the last thing the player touched
 const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
 const showSpeed=v=>Math.round(v*(settings.metric?3.6:2.23694));
 const unit=()=>settings.metric?'km/h':'mph';
@@ -133,10 +134,29 @@ function refreshMap(){
    catch(err){console.error(err);show3D=false;$('mountain').hidden=true;$('mapView').textContent='3D unavailable'}
  }
 }
-function helpScreen(){
- panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs '+trialOf(settings.trial).penalty+' second'+(trialOf(settings.trial).penalty>1?'s':'')+'. Follow the blue edges to the finish marked MÅL. Air comes only from the real shape of the mountain.</p>'+
- [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Front flip / backflip, in the air','↑ ↓'],['Side flip, in the air','Q E'],['Spin in the air: skis a 360, snowboard a 180. On the snow a snowboard turns to ride switch','X'],['Rocket boost, when it is switched on in Settings','Shift','B'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
- '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
+// Which device the player is using right now: a touch screen, a gamepad that was the last
+// thing pressed, or the keyboard. The hint bar and How to play follow it.
+const device=()=>matchMedia('(pointer:coarse)').matches?'touch':pad.live?'pad':'keys';
+// How to play: the controls of each thing the rider can be on, for keyboard, gamepad or touch
+// (controls.js). It opens on what is being ridden and the device in use.
+let helpOn='',helpWith='';
+function helpScreen(on=helpOn||(state==='paused'?(c.lift?'lift':p.vehicle?.kind??p.gear):settings.gear),using=helpWith||device()){
+ const set=controlsOf(on),penalty=trialOf(settings.trial).penalty;
+ helpOn=set.id;helpWith=using;
+ const about={
+  ski:'Time trial: carve between each pair of matching flags; a missed gate costs '+penalty+' second'+(penalty>1?'s':'')+'. Free ski: ride anywhere on the mountain, stop at a lift to ride back up. Race: first across the line. Air comes only from the real shape of the mountain.',
+  board:'Rides like skis with one edge at a time: slower from edge to edge, a tighter arc, better in deep snow. Riding switch swaps the toe and heel sides.',
+  sled:'No engine: the real slope moves it. Fastest on the groomed pistes, slow in deep snow. In Realistic physics a turn held at full lock tips it over.',
+  snowmobile:'Drives anywhere the map reaches, up Nordalsfjäll too. The marked trails (red crosses on poles, orange on the map) are packed and fastest.',
+  lift:'In Free ski, stop at the bottom station of a lift to ride it up the real line. At the top, choose a run or the next lift.'
+ }[set.id];
+ const tab=(action,key,id,name,active)=>'<button data-action="'+action+'" data-'+key+'="'+id+'" aria-pressed="'+active+'">'+name+'</button>';
+ panel('help',close+'<h2 id="heading">How to play</h2>'+
+  '<div class="choice wrap" role="group" aria-label="Riding">'+controlList.map(k=>tab('helpOn','on',k.id,k.name,k===set)).join('')+'</div>'+
+  '<p>'+about+'</p>'+
+  '<div class="choice" role="group" aria-label="Controls for">'+devices.map(d=>tab('helpWith','with',d.id,d.name,d.id===using)).join('')+'</div>'+
+  controlRows(set.id,{rocket:true}).map(r=>'<div class="row keys"><span>'+r.does+'</span><span>'+caps(r,using)+'</span></div>').join('')+
+  '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
 }
 function settingsScreen(){
  const toggle=(key,val,on)=>'<button data-action="option" data-key="'+key+'" class="'+(on?'on':'')+'">'+val+icon('right')+'</button>';
@@ -170,7 +190,7 @@ function equipmentScreen(){
  focusButton(dialog.querySelector('.tile[aria-pressed="true"]'));
 }
 function pauseScreen(){
- panel('pause','<div class="label">'+(c.lift?icon('lift'):badge(c.trail))+c.trail.name+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+(c.lift?button('skipLift','Skip to the top','fast'):(p.vehicle?.kind==='snowmobile'?button('getOff','Get off here','flag'):'')+button('retry','Restart run','retry'))+button('settings','Settings','settings')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
+ panel('pause','<div class="label">'+(c.lift?icon('lift'):badge(c.trail))+c.trail.name+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+(c.lift?button('skipLift','Skip to the top','fast'):(p.vehicle?.kind==='snowmobile'?button('getOff','Get off here','flag'):'')+button('retry','Restart run','retry'))+button('settings','Settings','settings')+button('help','Controls','control')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
 }
 function clearInput(){keys.clear();pointers.clear();input.jump=input.swap=false;document.querySelectorAll('[data-key].active').forEach(el=>el.classList.remove('active'))}
 function pause(){
@@ -233,7 +253,9 @@ function action(a,el){
  switch(a){
   case 'next':pick(selected+1);break;
   case 'prev':pick(selected-1);break;
-  case 'help':helpScreen();break;
+  case 'help':helpOn=helpWith='';helpScreen();break;
+  case 'helpOn':helpScreen(el.dataset.on);focusButton(dialog.querySelector('[data-on="'+el.dataset.on+'"]'));break;
+  case 'helpWith':helpScreen(helpOn,el.dataset.with);focusButton(dialog.querySelector('[data-with="'+el.dataset.with+'"]'));break;
   case 'map':pickerScreen();break;
   case 'mapView':show3D=!show3D;refreshMap();break;
   case 'credits':panel('credits',close+'<h2 id="heading">The terrain</h2><p>The slopes use a 2 m elevation grid. Distant ridges use a coarser 32 m grid. Heights are approximate, with smoothing on the pistes and turns. Gates, rocks, trees and buildings are stylized. There are no built jumps.</p><p>Routes, lifts and valley features © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> under the ODbL. Blåbärsbacken uses connected blue segments identified from the resort map.</p><p>Porter, Claire, et al., 2023, <a target="_blank" rel="noopener" href="https://doi.org/10.7910/DVN/3VDC4W">ArcticDEM, Version 4.1</a>, Harvard Dataverse, V1. Accessed 14 December 2026. Height correction from Lantmäteriet SWEN17_RH2000.</p><p>DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.</p><p>Land cover adapted from <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022), WorldCover 2021 v200</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p><div class="stack after">'+button('back','Trail map','map',true)+'</div>');break;
@@ -266,6 +288,14 @@ function action(a,el){
   case 'getOff':if(state==='paused')resume();getOff();break;
   case 'driveOn':driveOn();break;
   case 'skiHere':free=true;racing=false;updatePicker();start(true,{at:{east:p.east,north:p.north,heading:p.heading},foot:true});break;
+  case 'skiTop':{
+   // Free ski from the top of the lift, on the open mountain. The nearest piste that starts
+   // around here becomes the one the run is counted against, and the scenery is built along it.
+   const L=p.onLift,near=trailsFrom([L.east,L.north],trails,2500)[0];
+   if(near)pick(near.index);
+   free=true;racing=false;updatePicker();
+   start(true,{at:{east:L.east,north:L.north,heading:L.bearing},foot:afoot});break;
+  }
   case 'race':raceScreen();break;
   case 'startRace':racing=true;start();break;
   case 'racePiste':pick(selected+ +el.dataset.step);raceScreen();focusButton(dialog.querySelector('[data-step="'+el.dataset.step+'"]'));break;
@@ -289,7 +319,7 @@ function action(a,el){
 function start(hop=false,opts={}){
  state='loading';clearInput();audio.play('start');liftView?.hide();
  const t=trails[selected],rig=racing||opts.foot?null:vehicleOf(settings.gear);
- lastStart=opts;afoot=!!opts.foot&&!!vehicleOf(settings.gear);touchLabels(rig?rig.kind:false);
+ lastStart=opts;afoot=!!opts.foot&&!!vehicleOf(settings.gear);
  panel('loading','<div class="label">'+badge(t)+(t.legs?"Full descent":t.base)+'</div><h2 id="heading">'+t.name+'</h2><p>Preparing the slope…</p>');
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
   try{
@@ -322,9 +352,8 @@ function start(hop=false,opts={}){
    home.hidden=true;world.hidden=hud.hidden=false;
    $('trailHud').innerHTML=badge(t)+t.name;
    $('gates').dataset.value='';
-   $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML=rig?.kind==='snowmobile'?'<kbd>←</kbd><kbd>→</kbd> Steer <kbd>↑</kbd> Throttle <kbd>↓</kbd> Brake, hold to reverse <kbd>Enter</kbd> Get off':
-     rig?.kind==='sled'?'<kbd>←</kbd><kbd>→</kbd> Steer <kbd>↑</kbd> Lean forward, push off when slow <kbd>↓</kbd> Brake'+(p.rocket?' <kbd>Shift</kbd> Rocket':''):
-     '<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump'+(p.gear==='board'?' <kbd>X</kbd> Switch':'')+(p.rocket?' <kbd>Shift</kbd> Rocket':'');
+   $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML=hintHtml(controlRows(rig?.kind??p.gear,{rocket:!!p.rocket}),device());
+   touchLabels(rig?.kind??p.gear,{rocket:!!p.rocket});
    drawRiders();vehicleView.update(p,c);drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
    state='ready';previous=performance.now();audio.play('count');
   }catch(error){
@@ -365,14 +394,20 @@ function hops(j){
  return j.lifts.map(({lift},i)=>hop('lift',lifts.indexOf(lift),icon('lift'),lift.name,liftLabels[lift.kind]+' · up to '+distance(liftHeights(lift).top),!i)).join('')+
   j.runs.map(({trail,index},i)=>hop('goto',index,badge(trail),trail.name,(trail.legs?'Full descent':levels[trail.grade])+' · '+length(trail.length),!i&&!j.lifts.length)).join('');
 }
-// The touch buttons say what they do on what is being ridden: true or 'lift' for a lift ride,
-// 'snowmobile', 'sled', or false for skis and board.
-function touchLabels(ride){
- const set=(key,text)=>{const b=document.querySelector('#touch [data-key="'+key+'"]');if(b)b.textContent=text};
- const lift=ride===true||ride==='lift',mobile=ride==='snowmobile',sledding=ride==='sled';
- set('ArrowUp',lift?'Fast':mobile?'Gas':sledding?'Push':'Tuck');set('Space',lift?'Skip':mobile?'Get off':'Jump');
- const hide=(key,yes)=>{const b=document.querySelector('#touch [data-key="'+key+'"]');if(b)b.style.visibility=yes?'hidden':''};
- hide('ArrowDown',lift);hide('Space',sledding);   // a sled does not jump
+// The touch buttons say what they do on what is being ridden ('ski', 'board', 'sled',
+// 'snowmobile' or 'lift'), and the ones with nothing to do there are put away (controls.js).
+function touchLabels(ride,o={}){
+ const used=touchButtons(controlRows(ride,o));
+ let extras=false;
+ for(const b of document.querySelectorAll('#touch [data-key]')){
+   const code=b.dataset.key;
+   if(code==='ArrowLeft'||code==='ArrowRight')continue;
+   const label=used.get(code);
+   if(label)b.textContent=label;
+   if(b.classList.contains('extra')){b.hidden=!label;extras||=!!label}
+   else b.style.visibility=label?'':'hidden';
+ }
+ hud.classList.toggle('extras',extras);
 }
 // Board a lift at its bottom station and ride the real line to the top.
 function boardLift(lift){
@@ -391,8 +426,8 @@ function boardLift(lift){
    $('trailHud').innerHTML=icon('lift')+lift.name;
    $('gates').dataset.value='';$('notice').textContent='';$('count').textContent='';
    const drag=lift.kind!=='chair';
-   $('hint').innerHTML='<kbd>↑</kbd> Hold to fast-forward <kbd>Enter</kbd> Skip to the top <kbd>←</kbd><kbd>→</kbd> '+(drag?'Balance':'Look around');
-   touchLabels(true);
+   $('hint').innerHTML=hintHtml(controlRows('lift',{drag}),device());
+   touchLabels('lift',{drag});
    liftView.update(p,c);drawHud();view.draw(p,0,settings,null,elapsed);dismiss();
    state='lift';previous=performance.now();
    notice(drag?'Wait for the next '+(lift.kind==='platter'?'button':'T-bar'):'Wait for the next chair',1.6);
@@ -414,7 +449,7 @@ function liftTop(){
  state='junction';audio.update(null);clearInput();audio.play('gate',2);
  const lift=c.lift,next=hops(junction(lift.top,trails,lift));
  panel('junction','<div class="label">'+icon('lift')+liftLabels[lift.kind]+' · '+distance(liftHeights(lift).top)+'</div><h2 id="heading">Top of '+lift.name+'</h2>'+
-  '<p>'+(next?'Choose a run or carry on up. You ski it in Free ski.':'No playable run starts here yet.')+'</p><div class="stack after">'+next+button('map','Trail map','map',!next)+'</div><button class="textButton" data-action="menu">Main menu</button>');
+  '<p>'+(next?'Choose a run or carry on up, or set off from where you stand. You ride it in Free ski.':'No marked run starts here. Set off from where you stand, on the open mountain.')+'</p><div class="stack after">'+next+button('skiTop',vehicleOf(settings.gear)?.kind==='sled'&&!afoot?'Sled from here':'Ski from here','play',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 
 // Lift rides and vehicles place or adjust the camera themselves, after the view has set it.
@@ -644,6 +679,7 @@ function gamepad(){
  const x=g.axes[0]||0,y=g.axes[1]||0;
  pad.steer=Math.abs(x)>.15?Math.sign(x)*(Math.abs(x)-.15)/.85:0;
  const b=g.buttons.map(v=>v.pressed);
+ if(b.some(Boolean)||Math.abs(x)>.5||Math.abs(y)>.5)pad.live=true;
  if(b[14]||b[15])pad.steer=+b[15]-b[14];
  if(b[9]&&!pad.buttons[9])keyAction('Escape');
  if(b[0]&&!pad.buttons[0])keyAction(page||state==='menu'?'Enter':'Space');
@@ -719,6 +755,7 @@ window.addEventListener('keydown',e=>{
  if(code==='Tab'&&state!=='menu'&&!page){e.preventDefault();return}
  if(['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','Enter','Space'].includes(code))e.preventDefault();
  if(e.repeat)return;
+ if(e.isTrusted)pad.live=false;
  keys.add(code);keyAction(code,e.repeat);
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));

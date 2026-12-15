@@ -323,3 +323,20 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
 .equipment .row{font-family:Cond;text-transform:uppercase;letter-spacing:.05em}
 @media(max-width:430px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{flex-direction:row;justify-content:flex-start;padding:8px 10px}.tile .icon{width:32px;height:32px}}
 @media(max-height:610px) and (orientation:landscape){.tile{padding:8px 4px 7px}.tile .icon{width:32px;height:32px}}
+/* Touch: the Spin and Rocket buttons join the row when they have something to do. On a narrow screen they sit above the other three, and the map moves up to clear them. */
+#touch{align-items:flex-end}
+#touch .extra{font-size:clamp(12px,2.1vmin,19px);order:-1}
+@media(max-aspect-ratio:1/1){
+ #touch>div:last-child{flex-wrap:wrap-reverse;justify-content:flex-end;max-width:calc(3*clamp(54px,9vw,95px) + 3.7vw)}
+ #touch .extra{order:0}
+ #hud.extras .radar{bottom:calc(6vh + 2*clamp(54px,9vw,95px) + 1.8vw)}
+}
+/* How to play */
+.choice.wrap{flex-wrap:wrap}
+.help .choice{margin:0 0 12px}
+.help .choice button{font-size:15px;line-height:1.9;padding:0 8px;white-space:nowrap}
+.help p{margin-bottom:12px;font-size:14px}
+.help .row.keys{padding:8px 0;gap:14px}
+.help .row.keys>span:first-child{font-size:14px;line-height:1.3}
+.help .row.keys>span:last-child{flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:58%}
+#dialog.help{width:min(520px,100%)}

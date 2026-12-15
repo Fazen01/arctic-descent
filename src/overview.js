@@ -3,6 +3,7 @@ import geo from '../assets/geometry.json' with {type:'json'};
 import {route,liftLines,elevation,extent} from './earth.js';
 import {clamp,trails} from './ski.js';
 import {jumpPins} from './jumpmarks.js';
+import {trailLines} from './snowmobile.js';
 
 // The area with detailed elevation data, read from the data itself: the height
 // correction lattice in geometry.json has a node every 100 m, and earth.js finds
@@ -68,6 +69,18 @@ function ribbon(line,rise,thickness,color){
  const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(verts,3));g.setIndex(tri);
  return new T.Mesh(g,new T.MeshBasicMaterial({color,side:T.DoubleSide}));
 }
+// A flat band along a list of [east,north] points a few metres apart, lying on the terrain.
+function strip(pts,rise,thickness,color){
+ const verts=[],tri=[];
+ pts.forEach(([x,y],i)=>{
+  const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)],angle=Math.atan2(b[0]-a[0],b[1]-a[1]),z=elevation(x,y)+rise;
+  const index=verts.length/3;
+  for(const d of [-1,1])verts.push(x+d*thickness*Math.cos(angle),z,-y+d*thickness*Math.sin(angle));
+  if(i)tri.push(index-2,index-1,index,index,index-1,index+1);
+ });
+ const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(verts,3));g.setIndex(tri);
+ return new T.Mesh(g,new T.MeshBasicMaterial({color,side:T.DoubleSide}));
+}
 function pin(line,end){
  const group=new T.Group(),[x,y]=line.at(end?line.length:0);
  group.position.set(x,elevation(x,y),-y);
@@ -94,6 +107,17 @@ export function createOverview(){
  });
  for(const line of liftLines)scene.add(ribbon(line,5,4,0x526783));
  scene.add(jumpPins());   // the natural jumps found in the elevation data (jumps.js)
+ // The real marked snowmobile trails (snowmobile.js), where the elevation data covers them: thin orange lines.
+ // Only the parts that lie on the block are drawn.
+ const onBlock=([x,y])=>x>=area.west&&x<=area.east&&y>=area.south&&y<=area.north;
+ for(const line of trailLines()){
+   let run=[];
+   for(const pt of [...line.pts,null]){
+     if(pt&&onBlock(pt)){run.push(pt);continue}
+     if(run.length>1)scene.add(strip(run,4,3.2,0xff9d2e));
+     run=[];
+   }
+ }
  let azimuth=-.24,tilt=.61,zoom=1,selected=0;
  const touches=new Map();
  function draw(){
