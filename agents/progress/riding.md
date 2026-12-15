@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-14T23:43:34Z
+heartbeat: 2026-12-15T03:35:34Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
