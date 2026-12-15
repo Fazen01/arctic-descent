@@ -44,7 +44,7 @@ function effects(scene){
    const {x,y,s,yaw,speed,air,brake,lean}=p;
    // 0 on the groomed piste, 1 in the deep snow beside it.
    const deep=c.powder?c.powder(x,s):clamp((Math.abs(x-c.center(s))-c.span(s)+1)/3,0,1);
-   if(air>.03){skis.forEach(e=>e.lift());board.lift()}
+   if(air>.03||p.vehicle){skis.forEach(e=>e.lift());board.lift()}   // a vehicle cuts its own tracks (vehicleview.js)
    else{
      const edge=(u,back)=>{
       const xx=x-back*Math.sin(yaw)+u*Math.cos(yaw),z=s-back*Math.cos(yaw)-u*Math.sin(yaw);
