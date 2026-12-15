@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T04:16:03Z
+heartbeat: 2026-12-15T04:35:54Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
@@ -14,16 +14,21 @@ heartbeat: 2026-12-15T04:16:03Z
 
 - Item 3, natural jumps (pushed). `src/jumps.js` (logic) and `src/jumpmarks.js` (markers), tests in `tests/jumps.test.js`. A scan of the elevation data within 300 m of the real pistes, freeride lines and lifts finds the places where a rider arriving at 65 km/h down the fall line leaves the ground, and lists the 36 biggest (rollers, drops and cliffs, the biggest on Nordalsfjäll). Each take-off is marked by a pair of poles with a pennant, at the piste edges when it lies on a groomed piste. The radar shows them, the 3D terrain map shows them as diamonds, and on the open mountain the rider gets a "Drop ahead" notice. The scan takes about 0.1 s, once.
 
+- Item 4, the nine remaining named pistes (pushed). Kanan (2), BH-löpan (5), Lingonstigen (8), Lämmeln (10), Ripan (11), Fjällräven (12), Klunken (13), Yankee (16) and Transporten (17) are courses like the first six: gates, gold times, the 2-metre profile test and all the other course tests in `tests/game.test.js`. They sit after the two full descents in `trails` (indices 8 to 16), so saved choices and records keep pointing at the same run. All nine ways run downhill in the map data and none needed a change to the terrain.
+
 ## In progress
-- Item 4, the nine remaining pistes.
+- Item 5, Nordalsfjäll.
 
 ## Next
-- Item 5 Nordalsfjäll, item 6 avalanche, item 7 freeride lines.
+- Item 6 avalanche, item 7 freeride lines.
 
 ## Decisions
 - Records: cleared with a one-time wipe in `game.js` instead of renaming the storage keys.
 - `course(trail,true)` still gives the old piste-bound free course (other agents' lanes and tests use it). Free ski in the game calls the new `openCourse(trail)` from `ski.js` instead.
 - Open ground: I first used the time-trial surface near the starting piste. Projecting onto a bending piste is not continuous, which made steps in the ground (and launched riders). The open course therefore smooths groomed pistes in world space instead (see above). It is the same kind of light smoothing the README describes, applied to all groomed pistes alike.
+- Mössan (6) is not added. The map data has no groomed way for it. The only line that lies where the resort map draws it (beside the top of Blåbärsbacken) is an unnamed freeride way (1157359285), which could as well be one of the off-piste routes, so it does not match "without doubt".
+- New courses: grade from the map data as for the first six (novice 0, easy 1, intermediate 2, advanced 3), gates spaced like the existing course of the same grade, gold time a little above a clean run by the test's simple rider. `base` names what the piste runs into: a lift station (Nordals, Vinkelliften, Övre stolliften) or the piste it joins (Kanan into Gränsleden 2, Yankee into BH-löpan, Transporten into Blåbärsbacken).
+- Trail map screen: the highlight paths for the nine pistes were traced from the printed lines on `assets/pistes.png`. The screen itself is off limits, so I did not restyle it: its list is now 17 runs long and the panel scrolls to reach Start. **For the owner / wrap-up:** if that is unwanted, the list needs a scroll box or two columns.
 - Edge of the data: the run ends there with the results panel rather than an invisible wall.
 - Fun physics off-piste: the mode's steady push stays, so on flat ground and gentle climbs a Fun rider keeps gliding. Realistic follows the true slope.
 
