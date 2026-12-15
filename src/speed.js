@@ -124,5 +124,6 @@ export function createSpeed(scene,root){
   flashes.forEach((el,i)=>opacity(el,'flash'+i,flash[i]>.02?flash[i]:0));
   return fresh;
  }
- return {kick,update,reset,streaks,veil};
+ // velocity is the camera's own movement in metres a second, as of the last update.
+ return {kick,update,reset,streaks,veil,velocity};
 }

@@ -5,6 +5,9 @@ import {buildMountain,createSky} from './mountain.js';
 import {angleDiff,elevation,edgeDistance} from './earth.js';
 import {makeRange} from './range.js';
 import {createTracks} from './tracks.js';
+import {weathers,gust,airColor} from './weather.js';
+import {createSnowfall} from './snowfall.js';
+import {snowWeather} from './snow.js';
 import {createSpeed,calm} from './speed.js';
 import {createAvalancheView,traceSlide,slideAt} from './avalancheview.js';
 
@@ -107,27 +110,6 @@ function disposeTree(group){
  });
  items.forEach(item=>item.dispose());
 }
-function storm(scene){
- const rand=seeded(161),xyz=new Float32Array(1700*3);
- for(let i=0;i<xyz.length;i++)xyz[i]=rand()*49;
- const geo=new T.BufferGeometry();
- geo.setAttribute('position',new T.BufferAttribute(xyz,3));
- const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,
-  uniforms:{time:{value:0},pixel:{value:1}},
-  vertexShader:`uniform float time;uniform float pixel;varying float opacity;
-   void main(){
-     vec3 wind=vec3(time*2.7+sin(time+position.x)*.35,-time*3.2,time*.49);
-     vec3 point=mod(position+wind-cameraPosition+24.5,49.)-24.5;
-     opacity=.76*(1.-smoothstep(8.,24.,length(point)));
-     gl_Position=projectionMatrix*viewMatrix*vec4(point+cameraPosition,1.);
-     gl_PointSize=clamp(pixel*21./gl_Position.w,1.,7.);
-   }`,
-   fragmentShader:`varying float opacity;void main(){gl_FragColor=vec4(1.,1.,1.,opacity*(1.-smoothstep(.2,.52,length(gl_PointCoord-.5))));}`
- });
- const flakes=new T.Points(geo,mat);flakes.frustumCulled=false;scene.add(flakes);
- return (t,pixel,visible)=>{flakes.visible=visible;mat.uniforms.time.value=t;mat.uniforms.pixel.value=pixel};
-}
-
 // Opening the game with #debug in the address exposes the live run to test scripts.
 const debug=location.hash==='#debug'?(window.arcticDebug={}):null;
 // Colour of the sunlit and the shaded side of a track in each kind of weather.
@@ -144,7 +126,7 @@ export function createView(root){
    a.z!==b.z?(a.renderOrder===-2?a.z-b.z:b.z-a.z):a.id-b.id);
  root.append(renderer.domElement);
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.065,740);
- const sky=createSky(),flakes=storm(scene),hills=makeRange(sky);
+ const sky=createSky(),snowfall=createSnowfall(scene),hills=makeRange(sky);
  const hemi=new T.HemisphereLight(0xbddaff,0x8097cb,1.93);
  const light=new T.DirectionalLight(0xffefd2,2.52);
  light.castShadow=true;
@@ -204,19 +186,20 @@ export function createView(root){
  }
  function quality(low){
   eco=low;renderer.shadowMap.enabled=!eco;
-  if(c)scene.fog.far=climate===2?180:eco?255:445;
+  if(c)scene.fog.far=reach();
   resize();
  }
  function weather(condition=0){
    if(!c)return;
    climate=condition?condition-1:c.trail.climate;
+   const w=weathers[climate];
    sky.material.uniforms.climate.value=climate;
-   scene.fog=new T.Fog([0xb0cce6,0xcacbe1,0xc0d9eb,0x243b66][climate],28,climate===2?180:eco?255:445);
-   light.color.set([0xfff0d7,0xffd5a5,0xf3f7ff,0x83a6ff][climate]);
-   hemi.color.set([0xbad7ff,0xc2cbff,0xc3deff,0x86a0dd][climate]);
-   light.intensity=[2.6,3.55,1.42,.97][climate];
-   hemi.intensity=[1.93,1.6,2.4,1.1][climate];
+   scene.fog=new T.Fog(w.fog,28,reach());
+   light.color.set(w.sun);hemi.color.set(w.air);
+   light.intensity=w.sunPower;hemi.intensity=w.airPower;
  }
+ // How far the near ground is drawn before it fades into the haze.
+ const reach=()=>weathers[climate].reach||(eco?255:445);
  function load(course,low,condition){
    if(course!==c){
     disposeTree(group);c=course;group=new T.Group();scene.add(group);tick=buildMountain(c,group);
@@ -231,7 +214,12 @@ export function createView(root){
   if(debug)Object.assign(debug,{p,c,camera,scene,renderer,view:api,traceSlide,slideAt});
   tick(s,elapsed,eco,x);
   sky.material.uniforms.time.value=elapsed;
-  flakes(elapsed,dpr,climate===2);
+  // The weather of the moment: gusts close the view in during snowfall, the
+  // northern lights tint the light on the snow, the wind moves loose snow.
+  const w=weathers[climate];
+  if(w.reach)scene.fog.far=w.reach*(.8+.36*gust(elapsed));
+  hemi.color.copy(airColor(w,elapsed));
+  snowWeather.value.set(w.fresh,w.blow,w.night,elapsed%3600);
   const helmet=options.view===2;
   athlete.root.visible=!helmet;
   if(!helmet)athlete.update(p,c);
@@ -283,10 +271,11 @@ export function createView(root){
   contact.scale.set(.33,.56,1);contact.material.opacity=.124/(1+air*2);
   light.target.position.set(east+12*Math.sin(angle),y-3,-north-12*Math.cos(angle));
   const orientation=c.bearing(0);
-  light.position.set(east-51*Math.cos(orientation)+36*Math.sin(orientation),y+(climate===1?23:49),-north-36*Math.cos(orientation)-51*Math.sin(orientation));
+  light.position.set(east-51*Math.cos(orientation)+36*Math.sin(orientation),y+w.sunHeight,-north-36*Math.cos(orientation)-51*Math.sin(orientation));
   fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),
     trackLight[climate][0],trackLight[climate][1],scene.fog.far);
   const brushed=rush.update(p,camera,dt,renderer.domElement.height,climate,eco);
+  snowfall.update(elapsed,camera,rush.velocity,renderer.domElement.height,climate===2?1:0,eco);
   if(brushed){
    // Snow flies where the rider just missed something.
    const dir=angle+p.yaw,reach=brushed.side*(brushed.gap+.5);
