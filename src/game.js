@@ -156,7 +156,10 @@ function results(){
   if(persisted)save('ghost-'+key,p.record);
  }
  const medal=score<=target?'Gold':score<=target*1.14?'Silver':score<=target*1.34?'Bronze':'Finished';
- const stats=c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Score',p.score]]:
+ // Free ski keeps the best score for the piste the run started on, per physics mode and gear.
+ const scoreKey='score-'+key,bestScore=c.free?Math.max(p.score,read(scoreKey,0)):0;
+ if(c.free&&p.score>read(scoreKey,0))save(scoreKey,p.score);
+ const stats=c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Score',p.score],['Best score',bestScore]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(c.open?[p.east,p.north]:trailEnd(t),trails)):'';   // from where the rider really stopped
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
@@ -421,8 +424,18 @@ function liftHud(){
  if(p.time>9)$('hint').textContent='';
  minimap();
 }
+// A gamepad that can rumble shakes with crashes, hard landings, close calls and the rocket.
+function rumble(strength,ms){
+ if(!motion)return;
+ try{navigator.getGamepads?.()?.[0]?.vibrationActuator?.playEffect?.('dual-rumble',{duration:ms,strongMagnitude:strength,weakMagnitude:strength*.6})?.catch?.(()=>{})}catch{}
+}
 function onEvent(e){
  audio.play(e,p.streak);
+ if(e==='crash')rumble(1,380);
+ if(e==='heavy'||e==='sketchy')rumble(.6,200);
+ if(e==='land'&&p.spring>.5)rumble(.35,120);
+ if(e==='close')rumble(.3,90);
+ if(e==='boost')rumble(.25,160);
  if(e==='gate')notice(p.streak>=3?p.streak+' in a row':'Gate cleared',.64,'#acffdf');
  if(e==='miss')notice('Missed gate  +'+(c.penalty??2)+' s',1.22,'#ffb094');
  if(e==='powder')notice('Deep snow',.7);

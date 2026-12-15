@@ -117,9 +117,10 @@ test('a crash cuts the rocket',()=>{
  assert.equal(p.rocket.on,false);assert.ok(seen.includes('boostEnd'));
  assert.ok(p.speed<12);
 });
-test('gold is a tenth harder with the rocket',()=>{
+test('gold is harder with the rocket, by about what the rocket gains',()=>{
  for(const t of trails)for(const mode of ['fun','realistic'])for(const gear of ['ski','board']){
-  assert.equal(goldTime(t,mode,gear,true),Math.round(goldTime(t,mode,gear)*.9));
+  assert.equal(goldTime(t,mode,gear,true),Math.round(goldTime(t,mode,gear)*modes[mode].rocket.gold));
   assert.equal(goldTime(t,mode,gear,false),goldTime(t,mode,gear));
  }
+ assert.ok(modes.realistic.rocket.gold<modes.fun.rocket.gold&&modes.fun.rocket.gold<1);
 });

@@ -52,11 +52,11 @@ export function measureTrails(){
 // faster a straight tucked descent of the same real profile is, plus room for turning.
 const golds=new Map();
 // gear is 'ski' or 'board' (board.js). A board gets the ski time scaled the same way.
-// With the rocket the bar is a tenth higher. level is the time-trial difficulty (modes.js).
+// With the rocket the bar is higher (rocket.gold in modes.js). level is the time-trial difficulty (modes.js).
 // The first argument after the trail may also be a setup or a run state: {mode,gear,rocket,level}.
 export function goldTime(trail,mode,gear,rocket,level){
  if(mode&&typeof mode==='object')return goldTime(trail,mode.mode,mode.gear,mode.rocket,mode.level);
- const share=(rocket?.9:1)*trialOf(level).gold;
+ const share=(rocket?modeOf(mode).rocket.gold:1)*trialOf(level).gold;
  if(share!==1)return Math.round(goldTime(trail,mode,gear)*share);
  const m=rigOf({mode,gear}),key=trail.id+m.id+(m.board?'board':'');
  if(m.id==='fun'&&!m.board)return trail.target;
