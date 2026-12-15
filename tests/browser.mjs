@@ -25,7 +25,14 @@ try{
  await page.goto(pathToFileURL(resolve('index.html')).href);
  assert.equal(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-14')+'|'+localStorage.getItem('arctic-2:ghost-14')),'null|null');
  await page.evaluate(()=>document.fonts.ready);
- await click('help');await visible('#dialog.help');await key('Escape');
+ // How to play lists the controls of every ride for keyboard, gamepad and touch.
+ await click('help');await visible('#dialog.help');
+ assert.match(await page.locator('#dialog.help').innerText(),/carve left \/ right/i);
+ await page.locator('#dialog.help [data-on="snowmobile"]').click();await page.locator('#dialog.help [data-with="pad"]').click();
+ assert.match(await page.locator('#dialog.help').innerText(),/throttle\s*RT[\s\S]*get off[\s\S]*\bA\b/i);
+ await page.locator('#dialog.help [data-on="lift"]').click();await page.locator('#dialog.help [data-with="touch"]').click();
+ assert.match(await page.locator('#dialog.help').innerText(),/fast-forward[\s\S]*Fast[\s\S]*Skip/i);
+ await key('Escape');
  await click('settings');await page.locator('[data-key="performance"]').click();
  await page.locator('[data-key="metric"]').click();await key('Escape');
  await click('next');await click('prev');
@@ -179,7 +186,24 @@ try{
  assert.match(await page.locator('#dialog.results .label').first().innerText(),/Steering sled/i);
  assert.match(await page.locator('#dialog.results').innerText(),/first time down|new best/i);
  assert.ok(await page.evaluate(()=>Number(localStorage.getItem('arctic-2:sled-1-fun'))>5),'the sled descent has its own best time');
- await click('menu');await visible('#home');await equip(['gear','ski']);
+ // The sled goes up the lift with its rider, and sets off again from the top station.
+ assert.match(await page.locator('#dialog.results').innerText(),/Nedre stolliften/i);
+ await click('lift');await page.waitForSelector('#overlay',{state:'hidden'});
+ await page.waitForTimeout(600);await key('Enter');await visible('#dialog.junction',90000);
+ assert.match(await page.locator('#dialog.junction').innerText(),/sled from here/i);
+ await click('skiTop');await page.waitForSelector('#overlay',{state:'hidden'});await page.waitForTimeout(1500);
+ assert.match(await page.locator('#hint').innerText(),/steer[\s\S]*brake/i);
+ assert.ok(await page.evaluate(()=>window.arcticDebug.p.vehicle?.kind==='sled'&&window.arcticDebug.p.ground>700),'on the sled at the top of the lift');
+ await key('Escape');await visible('#dialog.pause');
+ assert.match(await page.locator('#dialog.pause').innerText(),/controls/i);
+ await click('menu');await visible('#home');
+ // The equipment menu also opens with E, and its choices can be made from the keyboard.
+ await key('e');await visible('#dialog.equipment');
+ assert.match(await page.locator('#dialog.equipment .tile[aria-pressed="true"]').innerText(),/steering sled/i);
+ await key('ArrowLeft');await key('ArrowLeft');await key('Enter');
+ assert.match(await page.locator('#dialog.equipment .tile[aria-pressed="true"]').innerText(),/skis/i);
+ await key('Escape');await page.waitForSelector('#overlay',{state:'hidden'});
+ assert.match(await page.locator('#gear').innerText(),/skis/i);
  assert.equal(errors.length,0);
  console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, equipment, lift ride, race, snowmobile and sled checks.');
 }finally{

@@ -1,6 +1,6 @@
 # transport agent progress
 
-heartbeat: 2026-12-15T09:27:17Z
+heartbeat: 2026-12-15T09:47:44Z
 
 ## Done
 - Item 1, ride the six real lifts. Covered by `tests/lifts.test.js` and a two-lift ride in `tests/browser.mjs`. After a Free ski run the results panel offers the lifts whose bottom station is at the end of the run, and the runs that start there. The ride follows the real line; at the top a panel offers the runs and lifts that start there. Chairs carry the rider in the air, T-bars and button lifts tow the rider on the snow (balance with left/right, steering out of the track drops the rider, who catches the next bar). Hold tuck to fast-forward (x16 time-lapse), Enter/Space/A to skip.
@@ -23,6 +23,11 @@ heartbeat: 2026-12-15T09:27:17Z
   - A machine collides with other riders at its own width, and loses the speed the collision takes.
   - Bug fixed: at the start of every run some of the other riders were thrown tens of metres into the air (they were moved sideways onto their line after being put down, so the ground they remembered was at another height). `tests/riders.test.js` now checks nobody gets more than 2.5 m of air.
   - Snowmobile: the first time a ride reaches the top of Nordalsfjäll it is announced with the time taken (event `'summit'`, `p.vehicle.summit`), and the best time from the foot of each piste is kept per physics mode. Its HUD is titled Snowmobile and shows a ride clock.
+
+  - On the open mountain (Free ski, sled, snowmobile) the two pistes beside the starting piste have riders too, three each (`withNeighbours` in `src/riders.js`, `pistesBeside(trail,trails)` in `src/lifts.js`). They are only simulated near the player, so the cost per frame is unchanged (measured 0.19 ms with 7 or 13 riders).
+  - A snowboarder keeps the board on while riding a lift (`newLiftRide(course,clock,{gear})`).
+  - Race HUD: beside the position it names the rider just ahead and the gap, or the lead over the chaser.
+  - `tests/browser.mjs` also checks How to play (rides and devices), a sled taken up a lift and started from the top station, and the equipment menu from the keyboard.
 
 ## In progress
 - Polish and checks in my area.
@@ -67,4 +72,6 @@ Features from the transport agent:
 - **all**: the previous transport run changed the Ride setting to cycle through the snowmobile too, which broke the snowboard part of `tests/browser.mjs` (one click no longer went back to skis). Ride, rocket and physics are now chosen by value in the equipment menu: `[data-action="equip"][data-key="gear"|"rocket"|"physics"][data-value="ski"|"board"|"sled"|"snowmobile"|"on"|"off"|"fun"|"realistic"]`. `tests/browser.mjs` has an `equip(['gear','board'],['rocket','on'])` helper. Please do not add Ride, Rocket or Physics rows back to Settings.
 - **riding**: the rocket also works on the sled (`rig.rocket` in `src/sled.js`; `drive()` in `src/vehicles.js` calls your `rocket()` and `boosting()` unchanged). `settings.gear` can now be `'ski'`, `'board'`, `'sled'` or `'snowmobile'`; `setup().gear` is still only `'ski'` or `'board'`.
 - **graphics**: `src/vehicleview.js` draws the snowmobile and the steering sled as plain boxes and rods (your item 5). Restyle or replace them; keep `update(p,c)`, `aim(camera,p,c,mode)` and `hide()`. The state to animate from is `p.vehicle` (documented at the top of `src/vehicles.js`): `steer`, `throttle`, `brake`, `pitch`, `bank`, `travel`, `skid`, `reverse`, and for the sled `walking` and `tipping(p)` from `src/sled.js` (-1..1, how far the inside runner has lifted). The seated pose is `src/seatlook.js`. Seen from behind into the low sun the sky has a hard vertical seam (see a sled screenshot looking up the hill); it is in the sky texture, not in my code.
+- **graphics**: thank you for `src/machines.js`; the models sit right on the vehicle state. Riders now also come down the pistes beside a lift during a lift ride and beside the starting piste on the open mountain: more `makeRider` models are alive at once (up to 13 in Free ski, 8 on a lift), though only those within 190 m (340 m from a lift) are visible. If that costs too much in your performance pass, the counts are the `count` arguments in `start()` and `boardLift()` in `src/game.js`.
+- **mountain**: the snowmobile can be parked anywhere and "Ski from here" then starts Free ski at that spot (`start(true,{at:{east,north,heading},foot:true})` in `src/game.js`, which calls your `c.place`). So the summit of Nordalsfjäll is already reachable that way; a start at the summit of your own (item 5) can use the same `opts.at`.
 - **riding**: lift rides do not call `simulate`. The ride state starts from `newRun(course)` so any new fields you add get their defaults.
