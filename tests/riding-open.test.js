@@ -81,3 +81,19 @@ test('the snowboard rides switch on the open mountain and the rocket climbs',()=
  assert.ok(p.rocket.used>.5,'the rocket fired');
  assert.ok(Number.isFinite(p.speed)&&Number.isFinite(p.y));
 });
+test('no made-up rock or cabin stands on another groomed piste',async()=>{
+ const {nearestPiste}=await import('../src/earth.js'),{course}=await import('../src/ski.js');
+ let kept=0;
+ for(const t of trails){
+  const c=course(t),open=openCourse(t);
+  for(const o of c.obstacles){
+   const [east,north]=c.xy(o.x,o.s),hit=nearestPiste(east,north);
+   kept++;
+   if(hit&&!t.ways.includes(hit.piste.id))assert.ok(Math.abs(hit.x)>=hit.piste.halfWidth+o.r,t.name+': a rock '+Math.abs(hit.x).toFixed(1)+' m from the middle of '+hit.piste.name);
+   // On its own piste it stays beside the groomed snow, as before.
+   assert.ok(Math.abs(o.x)>c.span(o.s));
+  }
+  assert.equal(open.obstacles?.length??0,(open.rocks?.length??0)+(open.huts?.length??0));
+ }
+ assert.ok(kept>trails.length*40,'the pistes still have their rocks: '+kept);
+});

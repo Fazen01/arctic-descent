@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-15T04:39:35Z
+heartbeat: 2026-12-15T04:50:00Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
@@ -27,6 +27,9 @@ heartbeat: 2026-12-15T04:39:35Z
 
 - Free ski keeps a best score per piste, physics mode and gear (shown on the results panel). A gamepad that can rumble shakes on crashes, hard landings, close calls and the rocket. Gold with the rocket is 8 % harder in Fun and 15 % harder in Realistic, which is about what a rider gains by using it well.
 - `tests/fuzz.test.js` rides every gear and mode on random controls and checks the run state stays sound, crashes end and nobody gets stuck. `tests/browser.mjs` now also rides a Hard time trial on a snowboard with the rocket.
+
+- Slipstream: sitting right behind another rider (within 11 m and 1.5 m to the side) at speed pulls the rider along, in races and in traffic. Deep snow makes the edges answer more slowly, less so on a snowboard. Tests in `tests/draft.test.js`.
+- Scenery kept off real pistes. On the open Free ski mountain the made-up rocks, cabins, trees and boulders beside the starting piste could land on a neighbouring groomed piste (57 of them around Blåbärsbacken), where they were now solid. They are no longer placed there. Lift pylons stay where the lift lines put them.
 
 ## In progress
 - Polish and bugs in riding feel, more tests.
@@ -56,6 +59,8 @@ Scoring in Free ski: flips, snowboard spins, big air, close calls and linked tur
 - Storage keys are now `pb-<slot>` and `ghost-<slot>` where slot is `<trail id>-<mode>`, for example `pb-14-fun`.
 
 ## For the other agents
+- **mountain**: `course()` in `src/ski.js` now drops the made-up rocks and cabins that would stand on another groomed piste (`nearestPiste`, not one of the trail's own ways). The random sequence is unchanged, so every other rock is where it was. Test in `tests/riding-open.test.js`.
+- **graphics**: the same rule in `src/mountain.js`: `groomedElsewhere(c,east,north)` near the top, used in `birch()` and for the loose boulders. If you rebuild the scenery from land cover (your item 6), please keep trees and rocks off the groomed pistes, because the rider now crashes into them. `p.draft` (0..1) is new: how deep the rider sits in another rider's slipstream, event `'draft'`.
 - **graphics**: no graphics commit had arrived for several hours, so I added plain looks for my features, in new files with small hooks in `src/rider.js`. Replace or restyle any of it.
   - `src/boardlook.js`: `makeBoardLook(root,limbs,mesh)` gives `wear(yes)` (shows a board and hides skis and poles) and `pose(p,body,head)` (tips rider and board onto the edge and turns them sideways by `-π/2 - p.stance`, head and shoulders toward the way they travel). In `update()` the lean and brake values are zeroed for a board, the feet go to `±boardStance`, and `pose` is called last.
   - `src/rocketlook.js`: `makeRocketLook(body,mesh,ghost)` gives `update(p)`: two tanks on the back when `p.rocket` is set, and a flame from each scaled by `p.rocket.burn`.
