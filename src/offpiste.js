@@ -137,18 +137,6 @@ export function openMountain(guide){
    p.y=p.ground=height(p.x,p.s);p.lift=p.air=0;p.vy=-13;p.speed=speed;
    Object.assign(p,{east,north,heading,toGo:hypot(east-e1,north-n1),edge:edgeDistance(east,north)});
  }
- // The rider has run into a rock or a cabin: move them clear of it and turn their line along its side.
- function deflect(p,o){
-   const d=hypot(p.x-o.x,p.s-o.s)||1,nx=(p.x-o.x)/d,ns=(p.s-o.s)/d,clear=o.r+.3;
-   p.x=o.x+nx*clear;p.s=o.s+ns*clear;
-   let vx=sin(p.yaw),vs=cos(p.yaw);
-   const into=vx*nx+vs*ns;
-   if(into<0){
-     vx-=into*nx;vs-=into*ns;
-     if(hypot(vx,vs)<.2){vx=-ns;vs=nx}   // head on: slide off to one side
-     p.yaw=p.line=atan2(vx,vs);
-   }
- }
  // Slope for the camera: along the line the rider holds, looking further ahead than behind.
  const grade=p=>slope(p.x,p.s,p.line,4,14);
  const remaining=p=>p.toGo??length;
@@ -159,7 +147,7 @@ export function openMountain(guide){
  // Scenery built along the guide reports its trees, pylons and rocks to the same list.
  guide.hazards=hazards;guide.seeded=true;
  const c={open:true,free:true,trail,guide,length,axis,start:[e0,n0],finish:[e1,n1],
-   xy,nearest,bearing,base,height,powder,slope,fallLine,follow,arrive,begin,place,deflect,grade,remaining,progress,
+   xy,nearest,bearing,base,height,powder,slope,fallLine,follow,arrive,begin,place,grade,remaining,progress,
    pts:guide.pts,pieces:guide.pieces,gates:[],bumps:[],rocks,huts,obstacles:[...rocks,...huts],hazards,
    center:()=>0,span:()=>1e6,lip:()=>0};
  c.radar=(g,p,w,h)=>radar(c,g,p,w,h);

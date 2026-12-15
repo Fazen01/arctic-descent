@@ -223,12 +223,12 @@ test('a rider placed on the mountain stands on the snow without a false take-off
  }
 });
 
-test('a rock off the piste stops the rider where they are',()=>{
+test('a rock off the piste is solid: the rider crashes beside it, gets up and rides on',()=>{
  const rock=open.rocks.find(o=>o.r>1.2&&open.powder(o.x,o.s)===1);
  const [e,n]=open.xy(rock.x,rock.s),p=newRun(open);
  open.place(p,e,n+12,Math.PI,9);   // 12 m north of it, heading south
  let closest=Infinity;
- for(let i=0;i<120*4;i++){
+ for(let i=0;i<120*6;i++){
    simulate(open,p,toward(Math.PI)(p));
    closest=min(closest,hypot(p.east-e,p.north-n));
  }

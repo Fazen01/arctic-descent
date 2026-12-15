@@ -38,18 +38,33 @@ export function bendLimits(lane,mode){
 }
 // Speed of a clean, tucked run down the middle, for every metre of the piste.
 export function referenceRun(lane,mode){
+ const L=lane.trail.length,limit=bendLimits(lane,mode);
+ // Where the real terrain drops away, full speed can end in a wipeout (Realistic landings).
+ // A racer knows the piste: find those take-offs and slow down for them until the run is clean.
+ for(let pass=0;pass<12;pass++){
+   const run=tuckedRun(lane,mode,limit);
+   if(!run.wipeout)return run;
+   const [from,speed]=run.wipeout;
+   for(let i=max(0,from-14);i<=min(L+1,from+4);i++)limit[i]=min(limit[i],speed*.9);
+   for(let i=L;i>=0;i--)limit[i]=min(limit[i],sqrt(limit[i+1]**2+2*3));
+ }
+ return tuckedRun(lane,mode,limit);
+}
+function tuckedRun(lane,mode,limit){
  const L=lane.trail.length,speeds=new Float32Array(L+2),q=newRun(lane,{mode}),input={steer:0,tuck:true,brake:false};
- const limit=bendLimits(lane,mode);
- let at=0,steps=0;
+ let at=0,steps=0,off=null,wipeout=null;
  while(!q.done&&steps++<120*1200){
    aim(q,input,0);
    const cap=limit[clamp(floor(q.s),0,L+1)];
    input.brake=q.speed>cap+.4;input.tuck=!input.brake&&q.speed<cap-.6;
+   if(!q.lift)off=[floor(q.s),q.speed];   // the last place the rider's weight was on the snow
    simulate(lane,q,input);
+   if(!wipeout&&q.events.includes('slam'))wipeout=off;
+   q.events.length=0;
    while(at<=min(L+1,q.s))speeds[at++]=q.speed;
  }
  while(at<L+2)speeds[at++]=q.speed;
- return {speeds,time:q.time};
+ return {speeds,time:q.time,wipeout};
 }
 // setup: mode, level ('easy','medium','hard'), opponents (3, 5 or 7), seed, course (reuse an existing race course).
 export function createRace(trail,setup={}){

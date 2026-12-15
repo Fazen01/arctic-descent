@@ -12,6 +12,10 @@ export const modes={
   gravity:8.6,hop:5,reach:.22,airYaw:5,airControl:.5,steer:()=>8.6,
   grip:0,heavy:10,slam:Infinity,heavyKeep:.9,
   hitKeep:.29,hitTime:1.35,
+  // A crash (crash.js): seconds down for a light and a heavy one, how long getting up takes,
+  // the share of speed kept by kind, sliding friction (constant, per m/s), how much of the
+  // slope's pull acts on a fallen rider, and the seconds of safety after getting up.
+  fall:{time:[1.15,1.5],up:.45,keep:{slam:.5,hit:.55,collide:.45},slide:[2,.5],pull:0,safe:.9},
   // A close call counts inside this gap in metres, and gives this much speed at most.
   margin:1.6,kick:1.5,
   // Flips: top rate in rad/s, how fast it builds, and how far from upright a landing may be.
@@ -32,6 +36,7 @@ export const modes={
   // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².
   grip:17,gripDeep:9,heavy:4.6,slam:7.6,heavyKeep:.72,
   hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,
+  fall:{time:[1.8,2.8],up:.7,keep:{slam:.5,hit:.45,collide:.45},slide:[2.5,.6],pull:1,safe:.6},
   // A rotation is set in the first moments after take-off. Later the rider can only
   // stay tucked to keep it fast or open up to slow it (open is the share of the rate kept).
   flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62},

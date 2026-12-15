@@ -138,6 +138,8 @@ export function makeRider(parent,ghost=false){
    root.quaternion.multiply(turn);
    root.position.sub(hips.applyQuaternion(root.quaternion));
   }
+  // A crash (crash.js): p.down is 1 when the rider lies on the snow, so bring the hips down to it.
+  if(p.down)root.position.y-=.62*p.down;
   const flex=.102*tuck+.115*flight+.06*brake+Math.abs(lean)*.06+spring*.14+crash*.069;
   const hip=v(lean*.24,.844-flex,.087+.08*tuck);
   body.position.copy(hip);
