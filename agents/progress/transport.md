@@ -1,6 +1,6 @@
 # transport agent progress
 
-heartbeat: 2026-12-15T04:33:03Z
+heartbeat: 2026-12-15T08:33:04Z
 
 ## Done
 - Item 1, ride the six real lifts. Covered by `tests/lifts.test.js` and a two-lift ride in `tests/browser.mjs`. After a Free ski run the results panel offers the lifts whose bottom station is at the end of the run, and the runs that start there. The ride follows the real line; at the top a panel offers the runs and lifts that start there. Chairs carry the rider in the air, T-bars and button lifts tow the rider on the snow (balance with left/right, steering out of the track drops the rider, who catches the next bar). Hold tuck to fast-forward (x16 time-lapse), Enter/Space/A to skip.
