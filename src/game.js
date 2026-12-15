@@ -406,7 +406,7 @@ function onEvent(e){
  if(e==='gate')notice(p.streak>=3?p.streak+' in a row':'Gate cleared',.64,'#acffdf');
  if(e==='miss')notice('Missed gate  +2 s',1.22,'#ffb094');
  if(e==='powder')notice('Deep snow',.7);
- if(e==='hit')notice('Back on track',1.05);
+ if(e==='hit')notice({tree:'Hit a tree',pylon:'Hit a lift pylon',hut:'Hit a cabin',rock:'Hit a rock'}[p.wreck?.what]??'Crash',1.1,'#ffb094');
  if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}
  const scored=p.trick&&p.time-p.trick.time<.2;   // a trick was just announced: keep its notice
  if(e==='land'&&p.spring>.7&&!scored)notice('Landed',.6);
@@ -414,7 +414,7 @@ function onEvent(e){
  if(e==='sketchy'&&!scored)notice('Sketchy landing',.9,'#ffb094');
  if(e==='trick')notice((p.trick.clean?'':'Sketchy ')+p.trick.name+'  +'+p.trick.points+(p.trick.flow>1?'  ×'+p.trick.flow:''),1.3,p.trick.clean?'#acffdf':'#ffe08a');
  if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
- if(e==='slam')notice('Wipeout',1.2,'#ffb094');
+ if(e==='slam'){audio.play('hit');notice('Wipeout',1.2,'#ffb094')}
  if(e==='finish')results();
 }
 function readInput(){

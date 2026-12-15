@@ -4,6 +4,7 @@
 // Pure logic. ridersview.js draws them.
 import {course as buildCourse,newRun,simulate,stepSize,seeded,clamp,mix} from './ski.js';
 import {modeOf} from './modes.js';
+import {crash} from './crash.js';
 
 const {abs,sin,cos,atan,sign,min,max,hypot,floor}=Math;
 export const coats=[0x1f7fbf,0xe9a332,0x218089,0x8c3fb0,0xd94b8a,0x3aa655,0xd23e28,0xf0f0e8];
@@ -122,18 +123,16 @@ export function touch(r,me,player){
  const q=r.q;
  if(!me||r.cool||q.done||hypot(r.east-me.east,r.north-me.north)>=body*2+.08||abs(q.y-me.y)>=1.3)return false;
  const state=player.state;
- if(state&&state.crash)return false;
+ if(state&&(state.crash||state.safe))return false;   // down, or only just back up
  collide(q,state,sign(q.x-me.x)||1);
  r.cool=2.5;
  return true;
 }
 // Both riders go down. `side` is +1 when rider a is to the right of rider b.
-// Until the riding agent's crash state lands this uses the same knock as hitting a rock.
+// Each is thrown away from the other and tumbles (crash() in crash.js, the riding agent's crash state).
 export function collide(a,b,side=1){
  for(const [p,dir] of [[a,side],[b,-side]]){
-   if(!p)continue;
-   const m=modeOf(p.mode);
-   p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*max(m.hitKeep,.25));p.streak=0;
+   if(!p||!crash(p,'collide',{side:dir,what:'rider'}))continue;
    p.turn=dir*.7;p.yaw=clamp(p.yaw+dir*.45,-1.1,1.1);
    p.events.push('collide');
  }

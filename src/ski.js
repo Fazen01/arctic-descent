@@ -2,6 +2,7 @@ import {survey,route,elevation,angleDiff} from './earth.js';
 import {modeOf,pace} from './modes.js';
 import {feel,startFeel} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
+import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
 export const trails = [
@@ -105,25 +106,28 @@ export function course(trail,free=false){
  return {...data,trail,free,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts]};
 }
 export const stepSize=1/120;
+const limp={steer:0};
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
 export function newRun(course,setup={}){
  const state={mode:modeOf(setup.mode).id,s:0,x:0,speed:6.5,y:course.height(0,0),air:0,lift:0,vy:-13,ground:0,
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
   jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
- state.ground=state.y;startFeel(state);startTricks(state);
+ state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);
  for(const gate of course.gates)gate.passed=0;
  sample(state);
  return state;
 }
 function sample(p){
- p.record.push([p.s,p.x,p.y,p.air,p.lean,p.yaw,p.tuck,p.pitch,p.roll].map(v=>Math.round(v*100)));
+ p.record.push([p.s,p.x,p.y,p.air,p.lean,p.yaw,p.tuck,p.pitch,p.roll,p.down].map(v=>Math.round(v*100)));
 }
 export function replayAt(record,t){
  if(!record||t*10>=record.length-1)return null;
  const i=Math.floor(t*10),a=record[i],b=record[i+1],f=t*10-i;
- const [s,x,y,air,lean,yaw,tuck,pitch=0,roll=0]=a.map((v,k)=>mix(v,b[k],f)*.01);
- return {s,x,y,air,lean,yaw,tuck,pitch,roll,brake:0,crash:0,spring:0};
+ // A flip or tumble that passes upright drops whole turns from its angle: take the short way round.
+ const whole=628.3185,near=(v,k)=>k===7||k===8?v-Math.round((v-a[k])/whole)*whole:v;
+ const [s,x,y,air,lean,yaw,tuck,pitch=0,roll=0,down=0]=a.map((v,k)=>mix(v,near(b[k]??v,k),f)*.01);
+ return {s,x,y,air,lean,yaw,tuck,pitch,roll,down,brake:0,crash:0,spring:0};
 }
 export function simulate(c,p,input,dt=stepSize){
  if(p.done)return;
@@ -131,6 +135,9 @@ export function simulate(c,p,input,dt=stepSize){
  p.time+=dt;
  p.lock=max(0,p.lock-dt);
  p.crash=max(0,p.crash-dt);
+ // A rider who is down (crash.js) has no control until they are nearly back on their feet.
+ const out=p.crash>stunned;
+ if(out)input=limp;
  p.spring*=Math.exp(-dt*8);
  const grounded=p.air<=.001;
  const x=p.x,s=p.s,dx=x-center(s),w=span(s);
@@ -139,7 +146,7 @@ export function simulate(c,p,input,dt=stepSize){
  p.off=off>.65;
  const control=grounded?1:m.airControl;
  let steering=input.steer||0;
- if(p.crash>.42||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
+ if(out||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
  p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)));
@@ -147,7 +154,7 @@ export function simulate(c,p,input,dt=stepSize){
  p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
  p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
  const fall=clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
- p.speed=clamp(p.speed+(grounded?m.drive(p,fall,off):m.glide(p,fall))*dt,...m.speed);
+ p.speed=clamp(p.speed+(out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))*dt,...m.speed);
  const homestretch=ease(t.length-65,t.length-10,s);
  const finishSteer=-Math.sign(dx)*ease(8,12,abs(dx))*homestretch;
  const heading=mix(p.turn*(.84+.22*p.brake-.10*p.tuck),finishSteer,Math.abs(finishSteer));
@@ -160,6 +167,7 @@ export function simulate(c,p,input,dt=stepSize){
    p.skid=mix(p.skid,grounded&&abs(swing)>limit?ease(.2,.9,slip):0,1-Math.exp(-dt*9));
    swing=clamp(swing,-limit,limit);
  }
+ if(out)swing=0;   // sliding on the snow: the rider keeps going the way they were thrown
  p.yaw+=swing;
  p.s+=p.speed*cos(p.yaw)*dt/sqrt(1+fall*fall);
  p.yaw-=angleDiff(c.bearing(p.s),c.bearing(s))*(c.free?1:.76);
@@ -181,18 +189,19 @@ export function simulate(c,p,input,dt=stepSize){
    p.air=max(0,p.lift-m.reach);
    if(p.air>0){
      const rise=p.vy-drop;   // time to touchdown if the ground keeps its slope
-     p.airtime+=dt;p.flight+=dt;airTricks(p,input,dt,m,(rise+sqrt(rise*rise+2*m.gravity*p.air))/m.gravity);
+     p.airtime+=dt;p.flight+=dt;
+     if(!p.crash)airTricks(p,input,dt,m,(rise+sqrt(rise*rise+2*m.gravity*p.air))/m.gravity);
    }
    else if(flying){
      // The harder the rider meets the snow, the more it costs. A landing slope that falls away is soft.
      // landed is the verdict on the rider's rotation: 0 clean, 1 sketchy, 2 not on their feet.
      // What counts is the speed into the snow, at right angles to the slope the rider lands on.
      const run=max(1,p.speed/sqrt(1+fall*fall)),impact=max(0,drop-p.vy)/sqrt(1+(drop/run)**2);
-     const landed=landTricks(p,m,impact>m.slam);
+     const landed=p.crash?0:landTricks(p,m,impact>m.slam);   // a rider already down just lands in a heap
      p.spring=max(p.spring,min(1,impact/4.5));
      if(p.flight>.25||landed){
        if(!p.launch&&p.flight>.25)p.airs++;   // air from the real terrain, not from a jump
-       if(landed>1){p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*.4);p.streak=0;p.events.push('slam')}
+       if(landed>1){crash(p,'slam');p.events.push('slam')}
        else{
          if(impact>m.heavy||landed){p.speed*=m.heavyKeep;p.lock=.5;p.events.push(landed?'sketchy':'heavy')}
          p.events.push('land');
@@ -204,17 +213,17 @@ export function simulate(c,p,input,dt=stepSize){
  }else p.vy=drop;
  p.y=floor+p.air;
  if(!p.air)settleTricks(p,dt);
- if(!p.crash&&off>.01&&p.air<1.6){
+ if(off>.01&&p.air<1.6){
    for(const obj of c.obstacles){
      if(abs(obj.s-p.s)>obj.r+1)continue;
      if((obj.s-p.s)**2+(obj.x-p.x)**2<(obj.r+.22)**2){
-       p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*m.hitKeep);p.streak=0;
-       p.turn=-Math.sign(dx)*.93;p.yaw=p.turn*.88;
-       p.x=center(p.s)+Math.sign(dx)*min(abs(dx),w-1.6);
-       p.y=p.ground=height(p.x,p.s);p.air=p.lift=0;p.vy=-13;p.events.push('hit');break;
+       // Solid: the rider glances off it and, unless already down, crashes (crash.js).
+       strike(c,p,obj,obj.r>4?'hut':'rock');
+       p.y=p.ground=height(p.x,p.s);p.air=p.lift=0;p.vy=-13;break;
      }
    }
  }
+ fallen(p,dt);
  feel(c,p,dt);   // sense of speed and close calls, see feel.js
  p.top=max(p.top,p.speed);
  if(!c.free&&p.next<c.gates.length){

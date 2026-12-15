@@ -10,6 +10,7 @@
 // Every close call also pushes the event 'close'.
 import {angleDiff} from './earth.js';
 import {modeOf} from './modes.js';
+import {crash} from './crash.js';
 const {abs,sin,cos,min,max,hypot,floor,exp,round}=Math;
 const clamp=(n,a,b)=>max(a,min(n,b));
 const cell=12,key=(east,north)=>floor(east/cell)+4096*floor(north/cell);
@@ -25,14 +26,26 @@ export function mark(c,kind,east,north,r=.3){
 // updated in place by whoever moves them.
 function seed(c){
  c.seeded=true;c.hazards??=new Map();
- for(const o of c.rocks??[])mark(c,'rock',...c.xy(o.x,o.s),o.r);
- for(const o of c.huts??[])mark(c,'hut',...c.xy(o.x,o.s),o.r);
+ // simulate() already stops the rider at the course's own rocks and cabins.
+ for(const o of c.rocks??[])mark(c,'rock',...c.xy(o.x,o.s),o.r).own=true;
+ for(const o of c.huts??[])mark(c,'hut',...c.xy(o.x,o.s),o.r).own=true;
 }
 const body=.3;   // half the width of a rider
+// Trees, pylons and loose rocks are solid. Running into one is a crash (crash.js). A
+// rider in the air clears a rock but not a tree or a pylon.
+const tall={tree:5,pylon:9};
 function pass(c,p,m,item,east,north,ve,vn){
  const de=item.east-east,dn=item.north-north,ahead=de*ve+dn*vn;
  if(abs(ahead)>20)return;
  const side=de*vn-dn*ve,gap=abs(side)-item.r-body;
+ if(gap<0&&ahead>-.2&&ahead<item.r+body&&!item.own&&item.kind!=='rider'&&!p.crash&&!p.safe&&p.speed>3
+    &&p.air<(tall[item.kind]??item.r*1.5+.3)&&de*de+dn*dn<(item.r+body)**2){
+   // Thrown to the side away from it, with a glancing change of direction.
+   const away=side>0?-1:1;
+   if(crash(p,'hit',{side:away,what:item.kind})){p.yaw+=away*.3*(c.open?1:max(0,1-abs(p.yaw)));p.turn=away*.5;p.events.push('hit')}
+   item.ahead=null;
+   return;
+ }
  if(ahead>0){
    item.ahead=p;
    if(gap<3)p.near=max(p.near,(1-max(0,gap)/3)*(1-ahead/20));

@@ -84,12 +84,12 @@ export function landTricks(p,m,slammed=false){
    p.trick={name:name||(off>.2?'Flip':'Landing'),points:0,clean:false,crashed:true,flips,sides,flow:p.flow,time:p.time};
    p.flow=1;p.flowTime=0;
  }
- p.pitchRate=p.rollRate=0;
+ if(verdict<2)p.pitchRate=p.rollRate=0;   // a crash carries the rotation on (crash.js)
  return verdict;
 }
 // On the snow any small lean left over eases back to upright.
 export function settleTricks(p,dt){
- if(p.crash){p.pitch=p.roll=0;return}
+ if(p.crash)return;   // a rider who is down is turned by crash.js
  const k=exp(-dt*14);
  p.pitch*=k;p.roll*=k;
 }
