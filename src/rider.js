@@ -2,6 +2,7 @@ import * as T from 'three';
 import {clamp} from './ski.js';
 import {makeBoardLook,boardStance} from './boardlook.js';
 import {makeRocketLook} from './rocketlook.js';
+import {makeSeatLook} from './seatlook.js';
 
 const v=(x,y,z)=>new T.Vector3(x,y,z),up=v(0,1,0);
 function group(parent,...xyz){
@@ -129,11 +130,15 @@ export function makeRider(parent,ghost=false){
  const boardLook=makeBoardLook(root,limbs,mesh);
  // The rocket pack and its flame (p.rocket, rocket.js): see rocketlook.js.
  const rocketLook=makeRocketLook(body,mesh,ghost);
+ // On a snowmobile or a sled (p.vehicle, vehicles.js) the rider sits: see seatlook.js.
+ const seatLook=makeSeatLook(root,limbs);
  function update(p,c){
+  const seated=seatLook.sit(p);
+  if(seated)p=seated;
   const {x,s,y,tuck,air,yaw,crash,spring}=p,board=p.gear==='board';
   // On a board the lean tips the whole rider onto an edge instead of shifting the hips.
   const lean=board?0:p.lean,brake=board?0:p.brake;
-  boardLook.wear(board);rocketLook.update(p);
+  boardLook.wear(board);rocketLook.update(p);seatLook.wear(!!p.vehicle,board);
   // A rider who is down (p.down, crash.js) goes limp: legs and skis apart, arms thrown out.
   const sprawl=p.down||0;
   const flight=clamp(air*1.1,0,1);
@@ -180,6 +185,7 @@ export function makeRider(parent,ghost=false){
   }
   if(board)boardLook.pose(p,body,head);
   else if(p.stance)root.quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,-p.stance));   // skis spinning a 360 (tricks.js)
+  if(seated)seatLook.place(p,c);
  }
  return {root,update};
 }
