@@ -74,7 +74,7 @@ let racing=false,race=null,lastPlace=0;
 const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
 const keys=new Set(),pointers=new Map();
 const input={steer:0,tuck:false,brake:false,jump:false,swap:false,boost:false,hold:false,flip:0,side:0};
-const pad={steer:0,buttons:[],x:0,y:0,flip:0,side:0,live:false};   // live: the gamepad was the last thing the player touched
+const pad={steer:0,buttons:[],squeeze:[1,1],x:0,y:0,flip:0,side:0,live:false};   // live: the gamepad was the last thing the player touched
 const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
 const showSpeed=v=>Math.round(v*(settings.metric?3.6:2.23694));
 const unit=()=>settings.metric?'km/h':'mph';
@@ -672,8 +672,10 @@ function onEvent(e){
 function readInput(){
  const held=(...codes)=>codes.some(k=>keys.has(k)||[...pointers.values()].includes(k));
  input.steer=clamp(held('ArrowRight','KeyD')-held('ArrowLeft','KeyA')+pad.steer,-1,1);
- input.brake=held('ArrowDown','KeyS')||!!(pad.buttons[6]||pad.buttons[13]);
- input.tuck=held('ArrowUp','KeyW')||!!(pad.buttons[7]||pad.buttons[12]);
+ // A key, a touch button or the D-pad is all or nothing. A gamepad trigger says how far it is
+ // squeezed, so the rider can feather the brake or tuck part of the way (ski.js takes an amount).
+ input.brake=held('ArrowDown','KeyS')||!!pad.buttons[13]||(pad.buttons[6]?pad.squeeze[0]:false);
+ input.tuck=held('ArrowUp','KeyW')||!!pad.buttons[12]||(pad.buttons[7]?pad.squeeze[1]:false);
  // Flips, see tricks.js. In the air a fresh press of tuck or brake is a front flip or a backflip.
  // Q and E, the shoulder buttons, or jump held with left or right, are side flips.
  input.hold=held('Space')||!!pad.buttons[0];
@@ -741,12 +743,14 @@ function keyAction(code,repeated=false){
 }
 function gamepad(){
  const g=navigator.getGamepads?.()?.[0];
- if(!g){pad.steer=pad.flip=pad.side=0;pad.buttons=[];return}
+ if(!g){pad.steer=pad.flip=pad.side=0;pad.buttons=[];pad.squeeze=[1,1];return}
  const stick=v=>Math.abs(v||0)>.35?Math.sign(v):0;
  pad.flip=stick(g.axes[3]);pad.side=stick(g.axes[2]);   // right stick: forward and back flip, left and right side flip
  const x=g.axes[0]||0,y=g.axes[1]||0;
  pad.steer=Math.abs(x)>.15?Math.sign(x)*(Math.abs(x)-.15)/.85:0;
  const b=g.buttons.map(v=>v.pressed);
+ // How far the left and right triggers are squeezed. One that only reports on and off counts as all the way.
+ pad.squeeze=[6,7].map(i=>{const v=g.buttons[i]?.value;return b[i]&&v>0&&v<1?Math.max(.2,v):1});
  if(b.some(Boolean)||Math.abs(x)>.5||Math.abs(y)>.5)pad.live=true;
  if(b[14]||b[15])pad.steer=+b[15]-b[14];
  if(b[9]&&!pad.buttons[9])keyAction('Escape');

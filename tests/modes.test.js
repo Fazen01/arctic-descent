@@ -124,21 +124,25 @@ test('an obstacle costs more in Realistic',()=>{
  }
  assert.ok(left.realistic.crash>left.fun.crash);
 });
-// The six pistes and two full descents the game started with. New courses get their Fun gold
-// time by hand and their Realistic one from the same scaling.
-for(const id of [14,7,15,3,9,1,714,301]){
- const t=trails.find(t=>t.id===id);
+// Every course: the pistes and full descents the game started with and the nine added since.
+// A course gets its Fun gold time by hand and its Realistic one from the same scaling.
+for(const t of trails){
  test(t.name+' has a reachable gold time in both modes',()=>{
   assert.equal(goldTime(t,'fun'),t.target);
   assert.equal(goldTime(t),t.target);
   const gold=goldTime(t,'realistic');
-  assert.ok(gold>t.target*.8&&gold<t.target*1.6,'realistic gold '+gold);
+  // On a flat traverse such as Transporten, Fun's steady pull is worth far more than on a steep piste.
+  assert.ok(gold>t.target*.8&&gold<t.target*2.3,'realistic gold '+gold);
   const c=course(t),memo={};
   const p=run(c,'realistic',(p,i)=>careful(c,p,i,memo),60000);
   assert.ok(p.done,'finished');
   assert.ok(p.passed>=t.n-1,'gates '+p.passed);
   assert.ok(p.time+p.penalty<=gold*1.14,'careful run '+(p.time+p.penalty).toFixed(1)+' s against gold '+gold);
   assert.ok(p.top<=50);
+  // In Fun the same careful rider is inside the gold time, and not by so much that it means nothing.
+  const easy={},f=run(c,'fun',(p,i)=>careful(c,p,i,easy),60000),took=f.time+f.penalty;
+  assert.ok(f.done&&f.passed>=t.n-1,'fun gates '+f.passed);
+  assert.ok(took<=t.target&&took>=t.target*.6,'fun careful run '+took.toFixed(1)+' s against gold '+t.target);
  });
 }
 test('every air is measured: how far, how high and how far down, and the longest is kept',()=>{
@@ -173,4 +177,19 @@ test('an air that ends in a wipeout is not counted as a jump',()=>{
  for(let i=0;i<6000&&!p.done&&!seen.includes('slam');i++){simulate(step,p,{tuck:true});seen.push(...p.events);p.events.length=0}
  assert.ok(seen.includes('slam'));
  assert.equal(p.jump,null);assert.equal(p.far,0);
+});
+test('an analogue trigger feathers the brake and the tuck: half way slows and tucks half as much',()=>{
+ const c=slope(s=>-.2*s,4000);
+ for(const mode of ['fun','realistic']){
+  const after=input=>{const p=newRun(c,{mode});p.speed=22;for(let i=0;i<240;i++)simulate(c,p,input);return p};
+  const none=after({}),half=after({brake:.5}),whole=after({brake:1}),key=after({brake:true});
+  assert.ok(Math.abs(half.brake-.5)<.01&&Math.abs(whole.brake-1)<.01,mode);
+  assert.equal(whole.speed,key.speed,'all the way is the same as the key');
+  assert.ok(none.speed>half.speed+.5&&half.speed>whole.speed+.5,mode+' '+[none.speed,half.speed,whole.speed].map(v=>v.toFixed(1)));
+  const part=after({tuck:.5}),full=after({tuck:true});
+  assert.ok(Math.abs(part.tuck-.5)<.01&&Math.abs(full.tuck-1)<.01);
+  assert.ok(full.speed>part.speed&&part.speed>none.speed,mode+' tuck');
+  // Out of range or odd values are harmless.
+  assert.ok(Math.abs(after({brake:7}).brake-1)<.01);assert.equal(after({brake:NaN,tuck:-3}).brake,0);
+ }
 });
