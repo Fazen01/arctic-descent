@@ -1,6 +1,6 @@
-import {survey,route,elevation,angleDiff} from './earth.js';
+import {survey,route,elevation,angleDiff,nearestPiste} from './earth.js';
 import {modeOf,pace,trialOf} from './modes.js';
-import {feel,startFeel} from './feel.js';
+import {feel,startFeel,slipstream} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
 import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
@@ -84,11 +84,11 @@ export function measureTrails(){
 // faster a straight tucked descent of the same real profile is, plus room for turning.
 const golds=new Map();
 // gear is 'ski' or 'board' (board.js). A board gets the ski time scaled the same way.
-// With the rocket the bar is a tenth higher. level is the time-trial difficulty (modes.js).
+// With the rocket the bar is higher (rocket.gold in modes.js). level is the time-trial difficulty (modes.js).
 // The first argument after the trail may also be a setup or a run state: {mode,gear,rocket,level}.
 export function goldTime(trail,mode,gear,rocket,level){
  if(mode&&typeof mode==='object')return goldTime(trail,mode.mode,mode.gear,mode.rocket,mode.level);
- const share=(rocket?.9:1)*trialOf(level).gold;
+ const share=(rocket?modeOf(mode).rocket.gold:1)*trialOf(level).gold;
  if(share!==1)return Math.round(goldTime(trail,mode,gear)*share);
  const m=rigOf({mode,gear}),key=trail.id+m.id+(m.board?'board':'');
  if(m.id==='fun'&&!m.board)return trail.target;
@@ -146,6 +146,13 @@ export function course(trail,free=false,level){
    const s=L-36+Math.floor(i/2)*23,sign=(i%2?1:-1);
    huts.push({x:(span(s)+15+rnd()*14)*sign,s,r:5});
  }
+ // The rocks and cabins beside the piste are made up. None may stand on another real
+ // groomed piste, where the data says there is open snow.
+ const elsewhere=o=>{
+   const hit=nearestPiste(...xy(o.x,o.s));
+   return !!hit&&!trail.ways.includes(hit.piste.id)&&abs(hit.x)<hit.piste.halfWidth+o.r+1;
+ };
+ for(const list of [rocks,huts])for(let i=list.length-1;i>=0;i--)if(elsewhere(list[i]))list.splice(i,1);
  return {...data,trail,free,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts],level:trial.id,penalty:trial.penalty};
 }
 // Free ski: the whole mountain as an open course, entered at the top of the chosen piste.
@@ -203,7 +210,7 @@ export function simulate(c,p,input,dt=stepSize){
  if(out||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=open?0:ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
- p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m)));   // carve.js: how the edge bites
+ p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m,off)));   // carve.js: how the edge bites
  p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
  p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
  p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
@@ -216,7 +223,7 @@ export function simulate(c,p,input,dt=stepSize){
  const fall=open?clamp(c.slope(x,s,p.yaw),-1.1,m.slope[1]):clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
  if(open)p.yaw=0;   // the slope is already measured along the skis
  const thrust=p.rocket?rocket(p,m.rocket,boost,dt):0,rebound=carving(p,m,dt,grounded,off);   // linked turns give a little back
- p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust)*dt+rebound,m.speed[0],topSpeed(p,m,thrust));
+ p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust+slipstream(p,m))*dt+rebound,m.speed[0],topSpeed(p,m,thrust));
  if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
  if(open)p.yaw=line+yaw;
  const homestretch=open?0:ease(t.length-65,t.length-10,s);

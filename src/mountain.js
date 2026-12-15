@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {elevation,liftLines,village} from './earth.js';
+import {elevation,liftLines,village,nearestPiste} from './earth.js';
 import {landClass} from './range.js';
 import {cableLine} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
@@ -10,6 +10,13 @@ import {jumpMarkers} from './jumpmarks.js';
 // The course being built. Trees, pylons and loose rocks are reported to feel.js so the
 // riding simulation can reward close calls near them.
 let riding=null;
+// True where another real groomed piste runs (not the one the scene is built along). No
+// invented tree or boulder may stand there. Added by the riding agent when trees and
+// rocks became solid.
+function groomedElsewhere(c,east,north,room=2){
+ const hit=nearestPiste(east,north);
+ return !!hit&&!c.trail?.ways?.includes(hit.piste.id)&&Math.abs(hit.x)<hit.piste.halfWidth+room;
+}
 import horizon from '../assets/horizon.png';
 
 const {PI,sin,cos,abs,min,max}=Math;
@@ -87,6 +94,7 @@ function boulder(b,c,x,s,r,rand){
  b.part(cap,0xe5f2ff,vector(x-.067*r,y+h*.19,s),r*.97,h,d,q);
 }
 function birch(b,c,x,s,h,rand){
+ if(riding&&groomedElsewhere(riding,...(c.xy?c.xy(x,s):[x,s])))return;
  let y=c.height(x,s)-.14;
  if(riding)mark(riding,'tree',...(c.xy?c.xy(x,s):[x,s]),.18);
  const bark=0x594452;
@@ -401,7 +409,7 @@ export function buildMountain(c,parent){
        const rr=rand(),xx=x+d*(3+rand()*22),ss=s+rand()*18;
        const [wx,wy]=c.xy(xx,ss);
        const crag=landClass(wx,wy)===60||abs(elevation(wx,wy)-elevation(wx+3,wy-1))>1.3;
-       if(crag||rr<.31){
+       if((crag||rr<.31)&&!groomedElsewhere(c,wx,wy)){
         boulder(b,c,xx,ss,crag?.52+rr*2.33:.21+rr*1.1,rand);
         mark(c,'rock',wx,wy,(crag?.52+rr*2.33:.21+rr*1.1)*.5);
        }

@@ -27,13 +27,16 @@ for(const mode of ['fun','realistic'])for(const gear of ['ski','board']){
   for(const t of [trails[0],trails[3]]){
    const c=openCourse(t),p=newRun(c,{mode,gear,rocket:true});
    assert.equal(p.gear,gear);assert.ok(p.rocket);
-   let worst=null;
-   const seen=ride(c,p,(q,i)=>({...weave(q),tuck:i%900<500,boost:i%1300>1100,jump:i%700===0,swap:i%1900===950,side:i%700<60?1:0}),120*90,q=>{if(!worst&&!finite(q))worst={...q,record:null,events:null}});
+   let worst=null,fakie=0;
+   const seen=ride(c,p,(q,i)=>({...weave(q),tuck:i%900<500,boost:i%1300>1100,jump:i%700===0,swap:i%500===250,side:i%700<60?1:0}),120*90,q=>{
+    if(!worst&&!finite(q))worst={...q,record:null,events:null};
+    if(q.switch)fakie++;
+   });
    assert.equal(worst,null,'a value went wrong');
    assert.ok(p.dist>300,t.name+' covered '+p.dist);
    assert.ok(seen.includes('boost'));
-   if(gear==='board')assert.ok(seen.includes('switch')||seen.includes('trick'),'the board was swung round');
-   else assert.equal(p.stance,0);
+   if(gear==='board')assert.ok(fakie>60,'the board was ridden switch for a while');
+   else{assert.equal(p.stance,0);assert.equal(fakie,0)}
   }
  });
 }
@@ -77,4 +80,20 @@ test('the snowboard rides switch on the open mountain and the rocket climbs',()=
  ride(c,p,q=>({steer:Math.max(-1,Math.min(1,angleDiff(up,q.heading)*2.5)),boost:abs(angleDiff(up,q.heading))<.5}),120*6);
  assert.ok(p.rocket.used>.5,'the rocket fired');
  assert.ok(Number.isFinite(p.speed)&&Number.isFinite(p.y));
+});
+test('no made-up rock or cabin stands on another groomed piste',async()=>{
+ const {nearestPiste}=await import('../src/earth.js'),{course}=await import('../src/ski.js');
+ let kept=0;
+ for(const t of trails){
+  const c=course(t),open=openCourse(t);
+  for(const o of c.obstacles){
+   const [east,north]=c.xy(o.x,o.s),hit=nearestPiste(east,north);
+   kept++;
+   if(hit&&!t.ways.includes(hit.piste.id))assert.ok(Math.abs(hit.x)>=hit.piste.halfWidth+o.r,t.name+': a rock '+Math.abs(hit.x).toFixed(1)+' m from the middle of '+hit.piste.name);
+   // On its own piste it stays beside the groomed snow, as before.
+   assert.ok(Math.abs(o.x)>c.span(o.s));
+  }
+  assert.equal(open.obstacles?.length??0,(open.rocks?.length??0)+(open.huts?.length??0));
+ }
+ assert.ok(kept>trails.length*40,'the pistes still have their rocks: '+kept);
 });

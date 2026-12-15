@@ -68,6 +68,26 @@ try{
  for(let i=0;i<4&&!(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-14-fun')));i++){await page.waitForTimeout(2500);await page.reload()}
  await click('map');await visible('#mapArt');
  assert.match(await page.locator('.mapData').innerText(),/\d\d:\d\d\.\d\d/);
+ // A Hard time trial on a snowboard with the rocket. The choices are made in Settings, the run
+ // shows them, and its record is kept apart from the one on skis.
+ await key('Escape');await click('settings');
+ for(const k of ['gear','rocket','trial'])await page.locator('[data-key="'+k+'"]').click();
+ assert.match(await page.locator('[data-key="trial"]').innerText(),/hard/i);
+ await key('Escape');await click('map');await visible('#mapArt');
+ await page.locator('.tab',{hasText:/Skimastern\s*Expert/i}).click();await click('trial');
+ assert.match(await page.locator('#modeHelp').innerText(),/\+4 s per miss.*Snowboard.*Rocket.*Hard/i);
+ await click('start');await page.waitForSelector('#overlay',{state:'hidden'});
+ assert.match(await page.locator('#hint').innerText(),/switch[\s\S]*rocket/i);
+ await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(2500);
+ assert.ok(await page.evaluate(()=>{const bar=document.querySelector('#fuel');return !!bar&&!bar.hidden&&parseFloat(bar.firstChild.style.width)<100}),'the fuel bar shows and has gone down');
+ await pic('rocket');await page.keyboard.up('Shift');await key('x');
+ await page.waitForSelector('#dialog.results',{timeout:150000});await page.keyboard.up('w');
+ assert.match(await page.locator('#dialog.results .label').first().innerText(),/Snowboard.*Rocket.*Hard/i);
+ assert.ok(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-1-fun-board-rocket-hard')),'the run has its own record');
+ await click('menu');await visible('#home');await click('settings');
+ for(const k of ['gear','rocket','trial','trial'])await page.locator('[data-key="'+k+'"]').click();   // back to skis, no rocket, Medium
+ assert.match(await page.locator('[data-key="trial"]').innerText(),/medium/i);
+ await key('Escape');await click('map');await visible('#mapArt');
  // Free ski to a lift, ride two lifts and choose a run at the top without returning to the menu.
  await page.locator('.tab',{hasText:/Skimastern\s*Expert/i}).click();await click('free');await click('start');
  await page.waitForSelector('#overlay',{state:'hidden'});
@@ -104,7 +124,7 @@ try{
  assert.match(table,/You/i);assert.equal(table.trim().split('\n').length,(rivals+1)*3);
  await click('menu');await visible('#home');
  assert.equal(errors.length,0);
- console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, lift ride and race checks.');
+ console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, lift ride and race checks.');
 }finally{
  console.log('Browser errors:',errors.length,errors.slice(0,2));await browser.close();
 }

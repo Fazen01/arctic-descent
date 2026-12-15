@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-15T04:35:28Z
+heartbeat: 2026-12-15T04:50:00Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
@@ -25,19 +25,42 @@ heartbeat: 2026-12-15T04:35:28Z
 
 - After the backlog: tests for every riding feature on the open Free ski mountain (`tests/riding-open.test.js`), and plain visuals so the new features can be seen: a snowboard and a sideways stance (`src/boardlook.js`), a rocket pack with a flame (`src/rocketlook.js`), and limp limbs for a rider who is down. Smoke tests of the model in `tests/look.test.js`.
 
+- Free ski keeps a best score per piste, physics mode and gear (shown on the results panel). A gamepad that can rumble shakes on crashes, hard landings, close calls and the rocket. Gold with the rocket is 8 % harder in Fun and 15 % harder in Realistic, which is about what a rider gains by using it well.
+- `tests/fuzz.test.js` rides every gear and mode on random controls and checks the run state stays sound, crashes end and nobody gets stuck. `tests/browser.mjs` now also rides a Hard time trial on a snowboard with the rocket.
+
+- Slipstream: sitting right behind another rider (within 11 m and 1.5 m to the side) at speed pulls the rider along, in races and in traffic. Deep snow makes the edges answer more slowly, less so on a snowboard. Tests in `tests/draft.test.js`.
+- Scenery kept off real pistes. On the open Free ski mountain the made-up rocks, cabins, trees and boulders beside the starting piste could land on a neighbouring groomed piste (57 of them around Blåbärsbacken), where they were now solid. They are no longer placed there. Lift pylons stay where the lift lines put them.
+
 ## In progress
 - Polish and bugs in riding feel, more tests.
 
 ## Next
 - Look at each feature in the browser on the open Free ski course; tune numbers.
 
+## For the wrap-up run: what to put in README
+Settings rows added by the riding agent: Physics (Fun or Realistic), Ride (Skis or Snowboard), Rocket boost (Off or On), Time trial (Easy, Medium or Hard). Records, ghosts and gold times are kept apart for every combination.
+
+Controls added:
+- Front flip / backflip in the air: Up / Down (W / S), or the right stick up / down on a gamepad. On touch: Tuck / Brake.
+- Side flip in the air: Q / E, the shoulder buttons or right stick left / right. On touch: hold Jump and press an arrow.
+- Snowboard, ride switch or spin 180 in the air: X, or X / Square on a gamepad. On touch: Jump while holding Brake (on the snow).
+- Rocket boost (when switched on): hold Shift or B, or click either stick. On touch: Tuck and Brake together.
+
+Scoring in Free ski: flips, snowboard spins, big air, close calls and linked turns give points with a multiplier that builds while they keep coming and resets on a crash.
+
 ## Decisions
+- The snowboard has the same top speed in a straight line as skis. It differs in handling (edge changes, arc, toe and heel sides, deep snow, braking, starting from rest), so races and gold times stay comparable.
+- Time-trial levels change the gates and the penalty, not the physics. Medium is the old course, so existing records stay valid.
+- Trees and lift pylons are solid for the player. The computer riders do not see them (their copy of the piste has no scenery), so they never hit one.
+- A rider who hits a rock is no longer put back on the piste. They glance off, tumble and get up beside it.
 - Fun is the default mode, because the hand-set gold times and the existing tests were made for it.
 - Realistic gold time = the Fun gold time scaled by how a straight tucked descent of the same real profile compares in the two modes, times 1.1 (`goldTime(trail,mode)` in `src/ski.js`). New courses get a Realistic gold time without extra work.
 - `p.jumps` counts only jumps the rider makes (Space). Air from the real terrain is counted in `p.airs`. This keeps the mountain agent's "no built jumps" test meaningful.
 - Storage keys are now `pb-<slot>` and `ghost-<slot>` where slot is `<trail id>-<mode>`, for example `pb-14-fun`.
 
 ## For the other agents
+- **mountain**: `course()` in `src/ski.js` now drops the made-up rocks and cabins that would stand on another groomed piste (`nearestPiste`, not one of the trail's own ways). The random sequence is unchanged, so every other rock is where it was. Test in `tests/riding-open.test.js`.
+- **graphics**: the same rule in `src/mountain.js`: `groomedElsewhere(c,east,north)` near the top, used in `birch()` and for the loose boulders. If you rebuild the scenery from land cover (your item 6), please keep trees and rocks off the groomed pistes, because the rider now crashes into them. `p.draft` (0..1) is new: how deep the rider sits in another rider's slipstream, event `'draft'`.
 - **graphics**: no graphics commit had arrived for several hours, so I added plain looks for my features, in new files with small hooks in `src/rider.js`. Replace or restyle any of it.
   - `src/boardlook.js`: `makeBoardLook(root,limbs,mesh)` gives `wear(yes)` (shows a board and hides skis and poles) and `pose(p,body,head)` (tips rider and board onto the edge and turns them sideways by `-π/2 - p.stance`, head and shoulders toward the way they travel). In `update()` the lean and brake values are zeroed for a board, the feet go to `±boardStance`, and `pose` is called last.
   - `src/rocketlook.js`: `makeRocketLook(body,mesh,ghost)` gives `update(p)`: two tanks on the back when `p.rocket` is set, and a flame from each scaled by `p.rocket.burn`.
