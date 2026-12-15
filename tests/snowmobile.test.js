@@ -7,6 +7,8 @@ import {surface} from '../src/offpiste.js';
 import {mount,vehicleRules} from '../src/vehicles.js';
 import {snowmobile,newSnowmobile,stepSnowmobile,snowmobileStart,trailAt,trailPosts,trailLines,trailRules,trailName,highest} from '../src/snowmobile.js';
 import {field,run} from './vehicle-helpers.js';
+import {createTraffic,touch,body} from '../src/riders.js';
+import {sled,newSled} from '../src/sled.js';
 
 loadTerrain(read(new URL('../assets/terrain.bin',import.meta.url)));
 measureTrails();
@@ -249,4 +251,23 @@ test('on a very steep side slope it slides down, and in Realistic it rolls over'
  const fun=run(stepSnowmobile,d,q,gas,4);
  assert.ok(!fun.includes('roll')&&q.crashes===0);
  assert.ok(q.x>3,'Fun slides down the slope sideways, x='+q.x);
+});
+test('a machine that runs into another rider puts both down and loses its speed; it is wider than a skier',()=>{
+ for(const [name,rig,fresh] of [['snowmobile',snowmobile,newSnowmobile],['sled',sled,newSled]])for(const mode of modes){
+   const c=openCourse(trails[0]),traffic=createTraffic(c,{mode}),r=traffic.riders[0],wide=rig[mode].body;
+   assert.ok(wide>body);
+   // Beside the rider, further apart than two skiers touch but closer than the machine's own width.
+   const gap=body+wide-.05,p=fresh(c,{mode},{east:r.east+gap,north:r.north,heading:0});
+   p.vehicle.v=p.speed=9;
+   const me={east:p.east,north:p.north,y:r.q.y};
+   assert.equal(touch(r,me,{state:p}),false,'a skier there would pass');
+   assert.equal(touch(r,{...me,r:wide},{state:p}),true,name+' '+mode+' collides');
+   assert.ok(p.crash>0&&r.q.crash>0,'both are down');
+   assert.ok(p.speed<9);
+   const slowed=p.speed;
+   stepSnowmobile(c,p,gas);   // the same drive() steps both machines
+   assert.ok(Math.abs(p.vehicle.v)<=slowed+1e-6,'the machine lost the speed too, v='+p.vehicle.v);
+   // It does not hit the same rider again straight away.
+   assert.equal(touch(r,{...me,r:wide},{state:p}),false);
+ }
 });

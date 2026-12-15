@@ -30,7 +30,7 @@ export function createRidersView(scene){
    pool.forEach((model,i)=>{
      const r=traffic?.riders[i],show=!!r&&!r.parked&&(r.east-east)**2+(r.north-north)**2<reach*reach;
      model.root.visible=show;
-     if(show)model.update(r.q,traffic.lane);
+     if(show)model.update(r.q,r.lane??traffic.lane);   // bystanders beside a lift each bring their own piste
    });
  }
  return {update,hide(){update(null)}};

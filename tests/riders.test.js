@@ -23,6 +23,8 @@ for(const mode of ['fun','realistic']){
          // On the groomed piste, between its edges, and on its surface.
          assert.ok(Math.abs(q.x)<traffic.lane.span(q.s)+3,t.name+' rider off the piste at '+q.s.toFixed(0)+' m');
          assert.ok(Math.abs(q.y-q.air-traffic.lane.height(q.x,q.s))<.01);
+         // Nobody is thrown into the sky: at a skier's pace the real pistes give very little air.
+         assert.ok(q.air<2.5,t.name+': a rider is '+q.air.toFixed(1)+' m up at '+q.s.toFixed(0)+' m, '+(i/120).toFixed(1)+' s in');
          const [east,north]=traffic.lane.xy(q.x,q.s);
          assert.ok(Math.abs(r.mover.east-east)<1e-9&&Math.abs(r.mover.north-north)<1e-9);
        }
@@ -115,4 +117,37 @@ test('collide knocks both riders and turns them apart',()=>{
  collide(a,b,1);
  assert.ok(a.crash>0&&b.crash>0&&a.speed<18&&b.speed<18);
  assert.ok(a.turn>0&&b.turn<0);
+});
+test('riders to watch from a lift come down the pistes beside it, on the ground that is drawn there',async()=>{
+ const {lifts,pistesBeside}=await import('../src/lifts.js');
+ const {createBystanders}=await import('../src/riders.js');
+ const {elevation}=await import('../src/earth.js');
+ for(const lift of lifts){
+   const beside=pistesBeside(lift,trails);
+   assert.ok(beside.length>=1&&beside.length<=2,lift.name+' has '+beside.length+' pistes beside it');
+   assert.ok(beside.every(t=>!t.legs));
+   const watchers=createBystanders(beside,{ground:elevation,count:3});
+   assert.equal(watchers.riders.length,beside.length*3);
+   const from=watchers.riders.map(r=>r.q.s);
+   for(let i=0;i<seconds(25);i++){
+     watchers.step();
+     if(i%10)continue;
+     for(const r of watchers.riders){
+       const q=r.q;
+       assert.ok(Number.isFinite(q.s)&&Number.isFinite(q.x)&&Number.isFinite(q.y),lift.name);
+       // On the source elevation, which is what a lift ride draws, and inside the piste.
+       assert.ok(Math.abs(q.y-q.air-elevation(...r.lane.xy(q.x,q.s)))<1e-6,lift.name+': a rider is off the ground');
+       assert.ok(q.air<2.5,lift.name+': a rider is '+q.air.toFixed(1)+' m up');
+       assert.ok(Math.abs(q.x)<=r.lane.span(q.s)+12);
+       assert.deepEqual([r.east,r.north],r.lane.xy(q.x,q.s));
+     }
+   }
+   assert.ok(watchers.riders.some((r,i)=>Math.abs(r.q.s-from[i])>60),lift.name+': they ride');
+ }
+ // The pistes named are the ones that really run along the lift line.
+ const names=name=>pistesBeside(lifts.find(l=>l.name===name),trails,5).map(t=>t.name);
+ assert.ok(names('Vinkelliften').includes('Lämmeln'));
+ assert.ok(names('Solliften').includes('Ripan')&&names('Solliften').includes('Fjällräven'));
+ assert.ok(names('Nedre stolliften').includes('Skimastern'));
+ assert.ok(!names('Vinkelliften').includes('Smygarn'));
 });
