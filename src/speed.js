@@ -5,7 +5,7 @@ import {clamp,mix} from './ski.js';
 // leaves rush, gees, rumble, near, thrill and close on the run state. This
 // module turns them into camera movement, ice crystals streaking past, a
 // tightening of the edges of the view and a flash on the side something passed.
-const calm=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion:reduce)').matches;
+export const calm=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion:reduce)').matches;
 const {sin,cos,min,max,exp,PI}=Math;
 
 // The values this module reads, with fallbacks for run states that lack them

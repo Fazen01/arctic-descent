@@ -1,11 +1,12 @@
 import * as T from 'three';
-import {clamp,mix,replayAt,seeded} from './ski.js';
+import {clamp,ease,mix,replayAt,seeded} from './ski.js';
 import {makeRider} from './rider.js';
 import {buildMountain,createSky} from './mountain.js';
-import {angleDiff} from './earth.js';
+import {angleDiff,elevation} from './earth.js';
 import {makeRange} from './range.js';
 import {createTracks} from './tracks.js';
-import {createSpeed} from './speed.js';
+import {createSpeed,calm} from './speed.js';
+import {createAvalancheView,traceSlide,slideAt} from './avalancheview.js';
 
 function effects(scene){
  const n=352,rand=seeded(109);
@@ -145,10 +146,51 @@ export function createView(root){
  light.shadow.mapSize.set(1536,1536);light.shadow.normalBias=.034;light.shadow.bias=-.00032;
  Object.assign(light.shadow.camera,{left:-26,right:26,bottom:-26,top:26,near:.1,far:154});
  light.shadow.camera.updateProjectionMatrix();scene.add(hemi,light,light.target);
- const athlete=makeRider(scene),ghost=makeRider(scene,true),fx=effects(scene),rush=createSpeed(scene,root);
+ const athlete=makeRider(scene),ghost=makeRider(scene,true),fx=effects(scene),rush=createSpeed(scene,root),slides=createAvalancheView(scene);
+ // The drawn ground at a world point: the course's own surface where it has one, the elevation data elsewhere.
+ const groundAt=(east,north)=>{const q=c.nearest(east,north),h=elevation(east,north);return q?c.height(q[0],q[1],h):h};
  const contact=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x466492,opacity:.2,transparent:true,depthWrite:false}));
  scene.add(contact);ghost.root.visible=false;
  let group,tick,c,eco=false,heading=0,pitch=0,bounce=0,roll=0,first=true,dpr=1,climate=0;
+ // A look behind while an avalanche is coming down on the rider: a small picture in the corner.
+ const rear=new T.PerspectiveCamera(60,16/9,.3,740),mirror=document.createElement('div');
+ mirror.style.cssText='position:absolute;display:none;pointer-events:none;box-sizing:border-box;border:3px solid #fff6e3;border-radius:6px;box-shadow:0 5px 0 #04182e62,inset 0 0 0 1px #071e3560;font:clamp(11px,1vw,18px)/1 Race,sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#fff6e3';
+ mirror.innerHTML='<span style="position:absolute;left:0;top:0;background:#c8321f;padding:.35em .6em .3em;border-radius:2px 0 4px 0">Behind you</span>';
+ mirror.setAttribute('aria-hidden','true');root.append(mirror);
+ let mirrorOn=false,mirrorBox='';
+ // How an avalanche (p.slide) bears on the rider: null without one, else where the rider is in
+ // its path and `threat`, 0..1, which grows as the front closes in.
+ function slideDanger(p,east,north){
+  const s=p.slide;
+  if(!s||!s.path||s.path.length<2||!(s.head>=0)||(s.state!=='run'&&s.state!=='crack'))return null;
+  const at=slideAt(s,east,north),beside=ease(at.width+70,at.width+5,Math.abs(at.across));
+  at.threat=s.state==='run'?beside*ease(170,8,at.ahead)*ease(-45,-5,at.ahead):0;
+  at.show=at.ahead>-45&&at.ahead<600&&Math.abs(at.across)<at.width+140;
+  return at;
+ }
+ function lookBehind(p,danger,east,north,y,orientation){
+  const show=!!danger&&danger.show;
+  if(show!==mirrorOn){mirrorOn=show;mirror.style.display=show?'block':'none'}
+  if(!show)return;
+  const W=innerWidth,H=innerHeight,w=Math.round(clamp(W*.25,150,430)),h=Math.round(w*.56),left=Math.round(W-w-clamp(W*.024,14,48)),top=Math.round(H*.145);
+  const box=left+'px;'+top+'px;'+w+'px;'+h+'px';
+  if(box!==mirrorBox){mirrorBox=box;Object.assign(mirror.style,{left:left+'px',top:top+'px',width:w+'px',height:h+'px'})}
+  // From just below the rider, looking back up at the front of the slide.
+  const s=p.slide,f=s.path[clamp(Math.floor(s.head/s.step),0,s.path.length-1)];
+  const dx=east-f.east,dz=f.north-north,l=Math.hypot(dx,dz)||1;
+  rear.position.set(east+dx/l*6,y+2.4,-north+dz/l*6);
+  rear.position.y=Math.max(rear.position.y,groundAt(rear.position.x,-rear.position.z)+1.2);
+  rear.lookAt(f.east,Math.max(groundAt(f.east,f.north)+3,y+1+Math.min(l,60)*.04),-f.north);
+  rear.aspect=w/h;rear.updateProjectionMatrix();
+  const streaks=rush.streaks.visible;
+  rush.streaks.visible=false;renderer.shadowMap.autoUpdate=false;
+  renderer.setScissorTest(true);renderer.setScissor(left,H-top-h,w,h);renderer.setViewport(left,H-top-h,w,h);
+  sky.position.copy(rear.position);
+  hills(renderer,rear,orientation,climate,eco);
+  renderer.render(scene,rear);
+  renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);
+  sky.position.copy(camera.position);rush.streaks.visible=streaks;renderer.shadowMap.autoUpdate=true;
+ }
  const phone=matchMedia('(pointer:coarse)').matches;
  function resize(){
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
@@ -176,11 +218,12 @@ export function createView(root){
     sky.material.uniforms.offset.value=-.12;
     sky.rotation.y=-c.bearing(0);
    }
-   weather(condition);quality(low);fx.reset();rush.reset();first=true;
+   weather(condition);quality(low);fx.reset();rush.reset();slides.reset();first=true;
+   if(mirrorOn){mirrorOn=false;mirror.style.display='none'}
  }
  function draw(p,dt,options,record,elapsed){
   const {s,x,y,air,speed}=p;
-  if(debug)Object.assign(debug,{p,c,camera,scene,renderer,view:api});
+  if(debug)Object.assign(debug,{p,c,camera,scene,renderer,view:api,traceSlide,slideAt});
   tick(s,elapsed,eco,x);
   sky.material.uniforms.time.value=elapsed;
   flakes(elapsed,dpr,climate===2);
@@ -191,6 +234,8 @@ export function createView(root){
   ghost.root.visible=!!(sample&&Math.abs(sample.s-s)<100&&Math.hypot(sample.x-x,sample.s-s)>1.5);
   if(ghost.root.visible){sample.gear=p.gear;ghost.update(sample,c)}   // the ghost rode what the rider rides: records are kept per gear
   fx.tick(c,p,dt,renderer.domElement.height,climate);
+  // An avalanche (p.slide, set by the mountain agent's logic): see avalancheview.js.
+  slides.update(p.slide||null,dt,groundAt,climate,scene.fog);
   // On an open course (offpiste.js) the rider holds a line of their own, p.line, and p.yaw is the
   // whole heading. The camera follows the line and part of the turn about it, as it does on a piste.
   const open=c.open,line=open?p.line:0;
@@ -213,7 +258,10 @@ export function createView(root){
   camera.position.set(east-Math.sin(heading)*back,z,-north+Math.cos(heading)*back);
   camera.rotation.set(-pitch,-heading,roll+kick.roll*(helmet?1.4:1),'YXZ');
   camera.translateX(kick.x);camera.translateY(kick.y);
-  camera.fov=(helmet?76:57)+kick.fov+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20);
+  // The ground shakes harder and harder as an avalanche closes in from behind.
+  const danger=slideDanger(p,east,north),quake=danger&&!calm?danger.threat*danger.threat*.07:0;
+  if(quake){camera.translateX(quake*Math.sin(elapsed*47));camera.translateY(quake*Math.sin(elapsed*61+1));camera.rotateZ(quake*.12*Math.sin(elapsed*39+2))}
+  camera.fov=(helmet?76:57)+kick.fov+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20)+(danger?4*danger.threat:0);
   camera.updateProjectionMatrix();
   // Optional hook: lets a ride mode (lift, vehicle) place the camera itself.
   api.onCamera?.(camera,p,dt);
@@ -234,6 +282,7 @@ export function createView(root){
   }
   hills(renderer,camera,orientation,climate,eco);
   renderer.render(scene,camera);
+  lookBehind(p,danger,east,north,y,orientation);
  }
  // scene and camera let other modules (lift carrier, vehicles, other riders) add their own objects.
  // tracks lets them cut their own tracks in the snow (see src/tracks.js).
