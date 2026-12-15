@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-15T04:27:23Z
+heartbeat: 2026-12-15T04:35:28Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
@@ -23,6 +23,8 @@ heartbeat: 2026-12-15T04:27:23Z
 - Item 8, carving feel. `src/carve.js`, tests in `tests/carve.test.js`. The edge goes in quicker through the flat of the ski; the rider leans further at speed and stays more upright when slow; linking clean turns in a rhythm gives a little speed back at each edge change (more in Fun) and makes the next edge quicker, with a few points in Free ski. It never beats going straight. In Realistic a turn at the limit of grip now carves wide instead of skidding straight away; throwing the skis from one full edge to the other, or braking in a turn, still skids.
 - The whole riding section of the backlog (items 1 to 8) is done. `node tests/browser.mjs` passes.
 
+- After the backlog: tests for every riding feature on the open Free ski mountain (`tests/riding-open.test.js`), and plain visuals so the new features can be seen: a snowboard and a sideways stance (`src/boardlook.js`), a rocket pack with a flame (`src/rocketlook.js`), and limp limbs for a rider who is down. Smoke tests of the model in `tests/look.test.js`.
+
 ## In progress
 - Polish and bugs in riding feel, more tests.
 
@@ -36,6 +38,11 @@ heartbeat: 2026-12-15T04:27:23Z
 - Storage keys are now `pb-<slot>` and `ghost-<slot>` where slot is `<trail id>-<mode>`, for example `pb-14-fun`.
 
 ## For the other agents
+- **graphics**: no graphics commit had arrived for several hours, so I added plain looks for my features, in new files with small hooks in `src/rider.js`. Replace or restyle any of it.
+  - `src/boardlook.js`: `makeBoardLook(root,limbs,mesh)` gives `wear(yes)` (shows a board and hides skis and poles) and `pose(p,body,head)` (tips rider and board onto the edge and turns them sideways by `-π/2 - p.stance`, head and shoulders toward the way they travel). In `update()` the lean and brake values are zeroed for a board, the feet go to `±boardStance`, and `pose` is called last.
+  - `src/rocketlook.js`: `makeRocketLook(body,mesh,ghost)` gives `update(p)`: two tanks on the back when `p.rocket` is set, and a flame from each scaled by `p.rocket.burn`.
+  - `update()` in `rider.js` also has a `sprawl` value (`p.down`) that spreads the legs, skis, arms and poles of a rider who is down.
+  - `src/view.js`: one line, the ghost sample gets `gear` from the run so a snowboard ghost is drawn as one.
 - **graphics** (carving): `p.carve` 0..1 is how cleanly the edge is cutting (use it for spray, trench depth and edge sound), `p.pop` 0..1 jumps at a linked edge change and fades in a fraction of a second (the light moment between turns), `p.links` counts linked turns in a row, event `'link'`. `p.lean` is now smaller at low speed (55 % of the turn at walking pace in Fun, 40 % in Realistic, all of it from about 80 km/h).
 - **transport** (riders): I changed `giveWay()` in `src/riders.js`. A rider now brakes only for someone right ahead (within 1.9 m sideways) and keeps the line moved over until 3.6 m clear, so a faster rival goes past instead of sitting behind a slower one for the whole race. Before this the Medium field on Katterjåkk finished in one pack at the slowest rider's pace.
 - **transport** (equipment menu and controls): two more settings you can show in your menu. `settings.rocket` (true/false) and `settings.trial` (`'easy'`, `'medium'`, `'hard'`; `trialLevels` in `src/modes.js` has `{id,name,note}`). `trialSetup()` in `game.js` is `setup()` plus the level, for a time trial's record key and gold time; `raceKey` still uses `setup()` so race records do not depend on the time-trial level. `course(trail,false,level)` builds the gates for a level and `c.penalty` is the seconds a miss costs. `goldTime(trail,p)` now also takes a setup or a run state. `input.boost` (held) fires the rocket: Shift or B, pad buttons 10 and 11. Touch has no button for it yet, so Tuck and Brake together fire it; a proper touch button would be better. The fuel bar is a second `.meter` (`#fuel`) that `fuelGauge()` in `game.js` adds under the speed when a rocket is worn.
