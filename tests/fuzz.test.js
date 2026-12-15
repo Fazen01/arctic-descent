@@ -42,3 +42,9 @@ for(const mode of ['fun','realistic']){
   assert.ok(finished>=trials*(mode==='fun'?.8:.5),'wandering riders still reach the finish: '+finished+' of '+trials);
  });
 }
+// The full descents and the pistes added later, each once, with the gear and the kind of course taking turns.
+test('random riding never breaks a run on any other course',()=>{
+ trails.slice(6).forEach((t,i)=>{
+  for(const mode of ['fun','realistic'])wander(t,mode,(i+(mode==='fun'))%2?'board':'ski',1+(i+(mode==='fun'?1:0))%3);
+ });
+});

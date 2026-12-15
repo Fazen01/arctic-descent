@@ -12,6 +12,8 @@ export const modes={
   gravity:8.6,hop:5,reach:.22,airYaw:5,airControl:.5,steer:()=>8.6,
   grip:0,heavy:10,slam:Infinity,heavyKeep:.9,
   hitKeep:.29,hitTime:1.35,
+  // Slower than this, in m/s, a rock, a cabin or a tree is only a bump and no crash (crash.js).
+  bump:5.5,
   // A crash (crash.js): seconds down for a light and a heavy one, how long getting up takes,
   // the share of speed kept by kind, sliding friction (constant, per m/s), how much of the
   // slope's pull acts on a fallen rider, and the seconds of safety after getting up.
@@ -50,7 +52,7 @@ export const modes={
   steer:v=>8.6/(1+v/14),
   // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².
   grip:17,gripDeep:9,slip:[.34,1.05],heavy:4.6,slam:7.6,heavyKeep:.72,
-  hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,
+  hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,bump:4,
   fall:{time:[1.8,2.8],up:.7,keep:{slam:.5,hit:.45,collide:.45},slide:[2.5,.6],pull:1,safe:.6},
   rocket:{thrust:9,burn:2,refill:13,rest:1.2,spark:.2,lift:.15,top:1.2,gold:.85},
   carve:{edge:.35,hold:.45,quick:.6,kick:.3,bite:.15,float:.8,upright:.4},

@@ -12,7 +12,7 @@
 // 'draft' once, and slipstream() gives the pull the rider gets from it.
 import {angleDiff} from './earth.js';
 import {modeOf} from './modes.js';
-import {crash,bump} from './crash.js';
+import {crash,bump,strike,touch} from './crash.js';
 const {abs,sin,cos,min,max,hypot,floor,exp,round}=Math;
 const clamp=(n,a,b)=>max(a,min(n,b));
 const cell=12,key=(east,north)=>floor(east/cell)+4096*floor(north/cell);
@@ -37,11 +37,28 @@ const draftReach=11,draftWidth=1.5;   // how far behind and to the side a slipst
 // Trees, pylons and loose rocks are solid. Running into one is a crash (crash.js). A
 // rider in the air clears a rock but not a tree or a pylon.
 const tall={tree:5,pylon:9};
-function pass(c,p,m,item,east,north,ve,vn){
+// Big things from the scenery, such as cabins and boulders, are as solid as the course's
+// own rocks on the open mountain, where a place in the world maps straight back to the
+// course. The rider is kept out of them, crashes into them at speed and side-steps round
+// them when slow (strike in crash.js). solid is the least radius in metres.
+const solid=.8,big=item=>item.r>=solid&&!item.own&&item.kind!=='rider';
+const placed=(c,item)=>item.at??=(([x,s])=>({x,s,r:item.r}))(c.nearest(item.east,item.north));
+function around(c,east,north){
+ const list=[...(c.obstacles??[])],a=floor(east/cell),b=floor(north/cell);
+ for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)for(const item of c.hazards.get(i+4096*j)??[])if(big(item))list.push(placed(c,item));
+ return list;
+}
+function pass(c,p,m,item,east,north,ve,vn,dt,from){
  const de=item.east-east,dn=item.north-north,ahead=de*ve+dn*vn;
+ if(c.open&&!p.vehicle&&big(item)&&p.air<(tall[item.kind]??item.r*1.5+.3)&&de*de+dn*dn<(item.r+touch(p))**2){
+   strike(c,p,placed(c,item),item.kind,dt,from,around(c,east,north));
+   p.y=p.ground=c.height(p.x,p.s);p.air=p.lift=0;p.vy=-13;
+   item.ahead=null;
+   return;
+ }
  if(abs(ahead)>20)return;
  const side=de*vn-dn*ve,gap=abs(side)-item.r-body;
- if(gap<0&&ahead>-.2&&ahead<item.r+body&&!item.own&&item.kind!=='rider'&&!p.crash&&!p.safe&&p.speed>bump
+ if(gap<0&&ahead>-.2&&ahead<item.r+body&&!item.own&&item.kind!=='rider'&&!p.crash&&!p.safe&&p.speed>bump(p)
     &&p.air<(tall[item.kind]??item.r*1.5+.3)&&de*de+dn*dn<(item.r+body)**2){
    // Thrown to the side away from it, with a glancing change of direction.
    const away=side>0?-1:1;
@@ -73,7 +90,8 @@ function pass(c,p,m,item,east,north,ve,vn){
 export function startFeel(p){
  Object.assign(p,{rush:0,gees:0,rumble:0,near:0,thrill:0,close:null,closeCalls:0,flow:1,flowTime:0,score:0,head:null,draft:0,wake:0});
 }
-export function feel(c,p,dt){
+// from is where the rider stood before this step, [x,s] in course metres.
+export function feel(c,p,dt,from){
  const m=modeOf(p.mode),grounded=p.air<=.001;
  if(!c.seeded)seed(c);
  const [east,north]=c.xy(p.x,p.s),head=c.bearing(p.s)+p.yaw,ve=sin(head),vn=cos(head);
@@ -81,9 +99,9 @@ export function feel(c,p,dt){
  const a=floor(east/cell),b=floor(north/cell);
  for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
    const list=c.hazards.get(i+4096*j);
-   if(list)for(const item of list)pass(c,p,m,item,east,north,ve,vn);
+   if(list)for(const item of list)pass(c,p,m,item,east,north,ve,vn,dt,from);
  }
- if(c.movers)for(const item of c.movers)pass(c,p,m,item,east,north,ve,vn);
+ if(c.movers)for(const item of c.movers)pass(c,p,m,item,east,north,ve,vn,dt,from);
  const k=r=>1-exp(-dt*r);
  // The slipstream builds and fades over about half a second, and only counts at speed on the snow.
  const wake=grounded&&!p.crash&&p.speed>9?p.wake:0,was=p.draft;

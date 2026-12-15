@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync as read} from 'node:fs';
-import {devices,controlList,controlsOf,controlRows,caps,hintHtml,touchButtons} from '../src/controls.js';
+import {devices,controlList,controlsOf,controlRows,caps,hintHtml,airHintHtml,touchButtons} from '../src/controls.js';
 
 const shell=read(new URL('../src/shell.html',import.meta.url),'utf8');
 const touchCodes=[...shell.matchAll(/<button data-key="(\w+)"/g)].map(m=>m[1]);
@@ -59,4 +59,15 @@ test('touch: every button a ride uses exists on the page, and each ride names it
  assert.equal(label('ski','ShiftLeft',{rocket:true}),'Rocket');assert.equal(label('ski','ShiftLeft',{}),undefined);
  // The steering arrows are always on the page.
  assert.ok(touchCodes.includes('ArrowLeft')&&touchCodes.includes('ArrowRight'));
+});
+test('the second page of the hint bar lists what can be done in the air, for skis and a snowboard only',()=>{
+ assert.equal(airHintHtml(controlRows('ski',{}),'keys'),
+  '<span>In the air</span> <kbd>↑</kbd><kbd>↓</kbd> Flip <kbd>Q</kbd><kbd>E</kbd> Side flip <kbd>G</kbd> Grab <kbd>X</kbd> Spin');
+ // In Realistic a flip on the keys needs Jump held as well. A stick does not.
+ assert.match(airHintHtml(controlRows('ski',{}),'keys',true),/^<span>In the air<\/span> <kbd>Space<\/kbd> \+ <kbd>↑<\/kbd><kbd>↓<\/kbd> Flip <kbd>Q<\/kbd>/);
+ assert.equal(airHintHtml(controlRows('board',{rocket:true}),'pad',true),
+  '<span>In the air</span> <kbd>Right stick ↑</kbd><kbd>↓</kbd> Flip <kbd>LB</kbd><kbd>RB</kbd> Side flip <kbd>LB + RB</kbd> Grab <kbd>X</kbd> Spin');
+ for(const id of ['sled','snowmobile','lift'])for(const d of devices)assert.equal(airHintHtml(controlRows(id,{rocket:true,drag:true}),d.id),'');
+ // Nothing in it can break the page.
+ for(const d of devices)assert.ok(!/<(?!\/?(kbd|span)>)/.test(airHintHtml(controlRows('board',{}),d.id,true)));
 });
