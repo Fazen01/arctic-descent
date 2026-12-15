@@ -6,6 +6,7 @@ import {clamp, ease, seeded, mix} from './ski.js';
 import {snowMaterial} from './snow.js';
 import {createTerrain} from './terrain.js';
 import {mark} from './feel.js';
+import {jumpMarkers} from './jumpmarks.js';
 // The course being built. Trees, pylons and loose rocks are reported to feel.js so the
 // riding simulation can reward close calls near them.
 let riding=null;
@@ -440,6 +441,7 @@ export function buildMountain(c,parent){
    if(b.pos.length)section.add(b.mesh(mat));
  }
  const lift=liftCars(c,mat,parent);
+ parent.add(jumpMarkers(whole));   // poles beside the natural jumps (jumps.js)
  // s and across place the rider on the course. The ground is drawn around that point.
  return (s,time,eco,across=0)=>{
    const [x,y]=whole.xy(across,s),limit=eco?255:445;
