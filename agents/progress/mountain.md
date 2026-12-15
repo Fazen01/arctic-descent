@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T14:13:44Z
+heartbeat: 2026-12-15T14:23:55Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
@@ -29,6 +29,8 @@ heartbeat: 2026-12-15T14:13:44Z
 - `node tests/browser.mjs` passed with items 6 and 7 together (14:13Z): it ends with an avalanche escape in which the rider is caught, and the start of a freeride line.
 
 **The mountain section of the backlog is finished (items 1 to 7).**
+
+- Speed: `elevation()` and `edgeDistance()` in `src/earth.js`, which everything that touches the ground calls many times a frame, do the same arithmetic in the same order without the small arrays they used to make. The results are bit for bit the same (checked on 200,000 points); `elevation()` takes about a fifth less time and `edgeDistance()` half. The scan for avalanche release points takes about 0.25 s and now runs while the main menu is up, so the Off-piste menu opens at once.
 
 ## In progress
 - Polish of my area: the avalanche escape (a "way out" arrow on the HUD, pushed), tests, speed.
