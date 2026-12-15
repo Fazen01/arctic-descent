@@ -36,6 +36,12 @@ export function snowField(size=256){
  return data;
 }
 
+// The weather on the snow, shared by every snow material and set once a frame:
+// fresh snow on the piste (0..1), snow blowing over the ground (0..1),
+// darkness (0..1) and the time in seconds.
+export const snowWeather={value:new T.Vector4()};
+// The rider's lamp after dark: where it is (east, south) and the way it points (east, south).
+export const snowLamp={value:new T.Vector4()};
 // Shader chunks, exported so the test can check that they still fit three's Lambert shader.
 const declare='varying vec3 snowGround;\nvarying vec4 snowLane;\n';
 const surface=`#include <color_fragment>
@@ -47,6 +53,17 @@ const surface=`#include <color_fragment>
  // 0 on the groomed piste, 1 in the untouched snow beside it.
  float rough=smoothstep(-2.2,2.8,snowLane.y);
  float rock=clamp((1.-vColor.b)*1.32,0.,1.);
+ if(rock>.002){
+  // Where the ground steepens the snow gives way to rock in patches with a
+  // crisp edge: ledges that hold snow, and banded faces too steep for it.
+  vec4 ledge=texture2D(snowMap,ground*.047+.6,1.);
+  vec4 chip=texture2D(snowMap,ground.yx*.31);
+  vec3 lying=vColor.rgb/vec3(1.-.95*rock*.758,1.-.88*rock*.758,1.-.76*rock*.758);
+  float bare=smoothstep(.46,.54,rock+(ledge.b-.5)*.9+(chip.b-.5)*.22);
+  float bands=.8+.3*chip.b+.25*sin(vViewPosition.y*0.+ground.x*.9+ground.y*.4+ledge.b*9.);
+  diffuseColor.rgb=mix(lying,lying*vec3(.075,.14,.25)*bands,bare)*diffuse;
+  rock=bare;
+ }
  float powder=rough*(1.-rock);
  vec4 fine=texture2D(snowMap,ground*.93);
  vec4 mid=texture2D(snowMap,ground.yx*.23+.31);
@@ -111,6 +128,9 @@ const surface=`#include <color_fragment>
  float width=.021+mid.b*.049;
  float etched=(1.-smoothstep(width*.4,width+.018+dist*.001,cut))*(1.-smoothstep(6.,49.,dist))*regular;
  float ridge=(1.-smoothstep(.002,.051+dist*.001,abs(cut-width-.027)))*closeup*regular;
+ // New snow lies over the grooming and softens every mark in it.
+ float fresh=snowWeather.x,kept=regular*(1.-.75*fresh);
+ combed*=regular*(1.-.72*fresh);etched*=kept;ridge*=kept;tone*=regular*(1.-.6*fresh);seam*=regular*(1.-.6*fresh);
  combed*=1.-.8*etched;
  relief+=across*cos(comb)*combed*.13;
  float grain=(fine.a-.5)*.13*closeup+(mid.b-.5)*.116+(dune.b-.5)*.078+(gust.b-.5)*.18*crust;
@@ -126,6 +146,17 @@ const surface=`#include <color_fragment>
  float scree=rock*smoothstep(.28,.65,.38*wind.b+.4*mid.b+.22*fine.b);
  diffuseColor.rgb*=1.-scree*vec3(.65,.62,.56);
  diffuseColor.rgb=streetsOnSnow(diffuseColor.rgb,snowGround,mid.b);
+ if(snowWeather.y>0.){
+  // Loose snow snakes over the ground with the wind.
+  float clock=snowWeather.w;
+  vec2 blown=vec2(ground.x*.021+ground.y*.006-clock*.33,ground.y*.085-ground.x*.024+clock*.021);
+  float snake=texture2D(snowMap,blown).b;
+  // The snakes come and go in sheets as wide as the drifts (no further lookup: the drift field is to hand).
+  float sheet=dune.b+.5*sin(clock*.4+bank.b*12.)*.3;
+  float drifting=smoothstep(.5,.72,snake)*smoothstep(.36,.6,sheet)*snowWeather.y*(1.-rock)*(1.-smoothstep(60.,150.,dist));
+  diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.06*snowWeather.y),vec3(1.04),drifting*.7);
+  relief*=1.-.6*drifting;
+ }
  // Loose crystals flash as the view moves across them.
  vec3 toEye=normalize(vViewPosition);
  float twinkle=fract(fine.a*23.+mid.a*7.+dot(toEye.xy,vec2(13.,17.))*5.);
@@ -150,6 +181,13 @@ const shine=`#include <lights_fragment_end>
   crystals*=smoothstep(0.,.15,lit)*(.18+.47*pow(halfway,5.));
  }
  #endif
+ if(snowWeather.z>0.){
+  // After dark the rider's lamp throws a pool of warm light on the snow ahead.
+  vec2 reach=ground-snowLamp.xy;
+  float ahead=dot(reach,snowLamp.zw),aside=abs(reach.x*snowLamp.w-reach.y*snowLamp.z);
+  float beam=smoothstep(.4,4.,ahead)*(1.-smoothstep(.16,.66,aside/max(ahead,.01)))/(1.+ahead*ahead*.0045);
+  totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.88,.68)*beam*snowWeather.z*(.36+.6*crystals);
+ }
 `;
 // Keep colour and surface contrast on slopes that face the sun. Roll off
 // the direct and sky contributions together in linear light, before sRGB.
@@ -175,7 +213,7 @@ export function snowShader(shader){
   return source.replace(mark,text);
  };
  shader.vertexShader='attribute vec4 lane;\n'+declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n snowGround=position;snowLane=lane;');
- let f='#define CLOSE_SNOW\n'+declare+occlusionGLSL+settlementGLSL+iceGLSL+'uniform sampler2D snowMap;\n'+shader.fragmentShader;
+ let f='#define CLOSE_SNOW\n'+declare+occlusionGLSL+settlementGLSL+iceGLSL+'uniform sampler2D snowMap;\nuniform vec4 snowWeather;\nuniform vec4 snowLamp;\n'+shader.fragmentShader;
  f=swap(f,'#include <color_fragment>',surface);
  f=swap(f,'#include <normal_fragment_maps>',bend);
  f=swap(f,'#include <lights_fragment_end>',shine);
@@ -195,7 +233,7 @@ export function snowMaterial(shadows){
  m.addEventListener('dispose',()=>texture.dispose());
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,shadows?.uniforms);
-  shader.uniforms.snowMap={value:texture};snowShader(shader);
+  shader.uniforms.snowMap={value:texture};shader.uniforms.snowWeather=snowWeather;shader.uniforms.snowLamp=snowLamp;snowShader(shader);
  };
  return m;
 }

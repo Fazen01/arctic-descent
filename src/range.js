@@ -58,7 +58,8 @@ void main(){
  float fine=noise(p*.0133);
  float wind=(high-.5)*.11+(grain-.5)*.12+(rough-.5)*.084+(fine-.5)*.07;
  float steep=1.-n.y;
- float stone=smoothstep(.094,.22,steep+wind+(high-.5)*.12+.071*climateMask.z);
+ // Bare rock from about 40 degrees, all rock near 55: the same angles as the near ground (terrain.js).
+ float stone=smoothstep(.234,.426,steep+wind+(high-.5)*.12+.071*climateMask.z);
  // Dither the cover boundary at the scale of a stand of mountain birch.
  float scrub=noise(vec2(p.x*.0028,p.y*.0046));
  float canopy=noise(vec2(p.x*.0012,p.y*.0017));
@@ -84,7 +85,7 @@ void main(){
  if(climate==1.)horizon=mix(vec3(.49,.54,.73),vec3(.95,.67,.42),pow(glow,8.));
  vec3 color=mix(material,horizon,air);
  color+=pow(glow,36.)*vec3(.064,.039,.014);
- if(climate==2.)color=mix(color,vec3(.55,.691,.842),1.-exp(-d*.0018));
+ if(climate==2.)color=mix(color,vec3(.45,.55,.69),1.-exp(-d*.0034));
  if(climate==3.)color*=vec3(.067,.142,.312);
  gl_FragColor=vec4(color,1.);
  #include <colorspace_fragment>

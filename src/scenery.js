@@ -155,6 +155,7 @@ function finish(out){
  const geometry=new T.BufferGeometry();
  geometry.setAttribute('position',new T.Float32BufferAttribute(out.position,3));
  geometry.setAttribute('color',new T.Float32BufferAttribute(out.color,3));
+ geometry.setAttribute('glow',new T.BufferAttribute(new Float32Array(out.position.length/3),1));
  geometry.computeVertexNormals();
  return geometry;
 }

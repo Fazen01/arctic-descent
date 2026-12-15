@@ -8,6 +8,9 @@
 //  keys, pad, touch   what to press on each device: key caps separated by spaces, and
 //          alternatives separated by ' / '. An underscore stands for a space inside a cap.
 //  hint    the short label on the hint bar; rows without one are left off it
+//  air     the short label on the second page of the hint bar in Free ski, which lists
+//          what can be done in the air; hold marks the row that needs Jump held as well
+//          on the keys in Realistic physics
 //  button  for touch: [code of the touch button, its label], see #touch in shell.html
 export const devices=[{id:'keys',name:'Keyboard'},{id:'pad',name:'Gamepad'},{id:'touch',name:'Touch'}];
 export const deviceOf=id=>devices.find(d=>d.id===id)??devices[0];
@@ -22,18 +25,18 @@ const onSnow=[
  {does:'Tuck for speed',hint:'Tuck',keys:'↑ / W',pad:'RT / D-pad_↑',touch:'Tuck',button:['ArrowUp','Tuck']},
  {does:'Brake',hint:'Brake',keys:'↓ / S',pad:'LT / D-pad_↓',touch:'Brake',button:['ArrowDown','Brake']},
  {does:'Jump',hint:'Jump',keys:'Space',pad:'A',touch:'Jump',button:['Space','Jump']},
- {does:'Front flip / backflip, in the air',keys:'↑ ↓',pad:'Right_stick_↑ ↓',touch:'Tuck Brake'},
- {does:'Side flip, in the air',keys:'Q E',pad:'LB RB / Right_stick_← →',touch:'Jump_+_‹ ›'},
- {does:'Grab, in the air: hold it. Steering left or right as the hand goes down picks the grab',keys:'G',pad:'LB_+_RB',touch:'Grab',button:['KeyG','Grab']}
+ {does:'Front flip / backflip, in the air. In Realistic physics, hold Jump as well',air:'Flip',hold:true,keys:'↑ ↓',pad:'Right_stick_↑ ↓',touch:'Tuck Brake'},
+ {does:'Side flip, in the air',air:'Side flip',keys:'Q E',pad:'LB RB / Right_stick_← →',touch:'Jump_+_‹ ›'},
+ {does:'Grab, in the air: hold it. Steering left or right as the hand goes down picks the grab',air:'Grab',keys:'G',pad:'LB_+_RB',touch:'Grab',button:['KeyG','Grab']}
 ];
 // The things a rider can be on. `rows(o)` lists the controls; o.rocket says a rocket pack
 // is worn and o.drag that the lift is a drag lift.
 export const controlSets={
  ski:{id:'ski',name:'Skis',rows:o=>[...onSnow,
-   {does:'Spin a 360 in the air',keys:'X',pad:'X',touch:'Spin',button:['KeyX','Spin']},
+   {does:'Spin a 360 in the air',air:'Spin',keys:'X',pad:'X',touch:'Spin',button:['KeyX','Spin']},
    ...(o.rocket?[rocket]:[]),camera,pause,restart]},
  board:{id:'board',name:'Snowboard',rows:o=>[...onSnow,
-   {does:'Turn the board round to ride switch. In the air: spin a 180',hint:'Switch',keys:'X',pad:'X',touch:'Switch',button:['KeyX','Switch']},
+   {does:'Turn the board round to ride switch. In the air: spin a 180',hint:'Switch',air:'Spin',keys:'X',pad:'X',touch:'Switch',button:['KeyX','Switch']},
    ...(o.rocket?[rocket]:[]),camera,pause,restart]},
  sled:{id:'sled',name:'Steering sled',rows:o=>[
    steer('Turn the steering wheel. At a standstill: turn the sled round on the spot','Steer'),
@@ -65,6 +68,14 @@ export function caps(row,device='keys'){
 export function hintHtml(rows,device='keys'){
  const d=deviceOf(device).id;
  return rows.filter(r=>r.hint).map(r=>r[d].split(' / ')[0].split(' ').map(cap=>'<kbd>'+esc(cap.replaceAll('_',' '))+'</kbd>').join('')+' '+esc(r.hint)).join(' ');
+}
+// The second page of the hint bar, for Free ski: what can be done in the air. realistic
+// says the physics mode is Realistic, where a flip on the keys needs Jump held as well.
+// Empty for a ride that does no tricks.
+export function airHintHtml(rows,device='keys',realistic=false){
+ const d=deviceOf(device).id,cap=text=>'<kbd>'+esc(text.replaceAll('_',' '))+'</kbd>';
+ const list=rows.filter(r=>r.air).map(r=>(realistic&&r.hold&&d==='keys'?cap('Space')+' + ':'')+r[d].split(' / ')[0].split(' ').map(cap).join('')+' '+esc(r.air));
+ return list.length?'<span>In the air</span> '+list.join(' '):'';
 }
 // The touch buttons a list of rows uses: a Map from the button's code to its label.
 export function touchButtons(rows){

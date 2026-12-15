@@ -91,7 +91,7 @@ test('Fun: a long air fits two flips and the multiplier grows with each landed t
  assert.equal(q.trick.flow,2);assert.equal(q.flow,2.5);   // third landed trick in a row
 });
 test('Realistic: a jump on the flat has no room for a flip, so trying one is a wipeout',()=>{
- const p=hop('realistic',{brake:true});
+ const p=hop('realistic',{brake:true,hold:true});
  assert.ok(p.seen.includes('slam')&&!p.seen.includes('trick'));
  assert.ok(p.trick.crashed&&p.trick.points===0&&p.score===0);
  assert.ok(p.crash>0);
@@ -102,7 +102,7 @@ test('Realistic: a jump on the flat has no room for a flip, so trying one is a w
 test('Realistic: off a real drop a backflip lands when it is held the right time',()=>{
  const result={};
  for(const hold of [60,135,200]){
-  const p=drop('realistic',{brake:true},hold);
+  const p=drop('realistic',{brake:true,hold:true},hold);
   result[hold]=p.seen.includes('slam')?'crash':p.trick?.clean?'clean':'sketchy';
   if(hold===135){assert.equal(p.trick.name,'Backflip');assert.ok(p.trick.points>=500)}
  }
@@ -111,16 +111,16 @@ test('Realistic: off a real drop a backflip lands when it is held the right time
  const c=edge(),late=newRun(c,{mode:'realistic'});let start=null,seen=[];
  for(let i=0;i<9000&&!late.done;i++){
   const air=late.air>0;if(air&&start===null)start=i;
-  simulate(c,late,air?{brake:i-start>60}:{tuck:true});
+  simulate(c,late,air?{brake:i-start>60,hold:true}:{tuck:true});
   seen.push(...late.events);late.events.length=0;
  }
  assert.ok(seen.includes('slam'));
 });
 test('a landing that is not quite upright is sketchy: fewer points and lost speed',()=>{
- const p=drop('realistic',{brake:true},120);
+ const p=drop('realistic',{brake:true,hold:true},120);
  assert.ok(p.seen.includes('sketchy')&&p.seen.includes('trick')&&!p.seen.includes('slam'));
  assert.ok(!p.trick.clean&&p.trick.points>0);
- assert.ok(p.trick.points<drop('realistic',{brake:true},135).trick.points);
+ assert.ok(p.trick.points<drop('realistic',{brake:true,hold:true},135).trick.points);
  assert.equal(p.flow,1);
 });
 test('big air without a flip is worth a little, and flips are saved in the replay',()=>{
@@ -257,7 +257,7 @@ test('Realistic: a grab keeps the body small, so a rotation keeps its speed',()=
   for(let i=0;i<9000&&!p.done;i++){
    const up=p.air>0;if(up&&first===null)first=i;
    const k=first===null?-1:i-first;
-   simulate(c,p,up?{brake:k<40,grab:grab&&k>=30}:{tuck:true});
+   simulate(c,p,up?{brake:k<40,hold:k<40,grab:grab&&k>=30}:{tuck:true});
    if(k===110)out=p.pitchRate;
   }
   return out;
@@ -265,8 +265,28 @@ test('Realistic: a grab keeps the body small, so a rotation keeps its speed',()=
  assert.ok(rate(true)>rate(false)*1.8,rate(true)+' against '+rate(false));
 });
 test('a crash lets go of a grab',()=>{
- const p=grabRun('realistic',k=>({grab:true,brake:k<200}));
+ const p=grabRun('realistic',k=>({grab:true,brake:k<200,hold:true}));
  assert.ok(p.seen.includes('slam'));
  assert.equal(p.grab,0);assert.equal(p.grabKind,null);assert.equal(p.grabTime,0);
  assert.ok(p.trick.crashed);
+});
+test('Realistic: tuck or brake pressed in the air is only a flip with jump held, a stick always is',()=>{
+ // Reaching for the tuck or the brake in the air must not throw a rotation by accident.
+ for(const input of [{brake:true},{tuck:true}]){
+  const p=hop('realistic',input);
+  assert.ok(p.seen.includes('land')&&!p.seen.includes('slam')&&!p.seen.includes('sketchy'),JSON.stringify(input)+': '+p.seen);
+  assert.ok(Math.abs(p.most.pitch)<.01,'no rotation: '+p.most.pitch);
+  assert.equal(p.crashes,0);
+ }
+ // Tucking in the air still tucks.
+ const c=edge(),q=newRun(c,{mode:'realistic'});let tucked=0;
+ for(let i=0;i<9000&&!q.done;i++){const air=q.air>0;simulate(c,q,{tuck:air||i%2===0});if(air)tucked=Math.max(tucked,q.tuck);q.events.length=0}
+ assert.ok(tucked>.6,'tuck in the air '+tucked);assert.equal(q.crashes,0);
+ // With jump held, or on a stick, the same press is a flip (and on a hop there is no room for one).
+ for(const input of [{brake:true,hold:true},{tuck:true,hold:true},{flip:1},{flip:-1}]){
+  const p=hop('realistic',input);
+  assert.ok(Math.abs(p.most.pitch)>1,JSON.stringify(input)+' turned '+p.most.pitch);
+ }
+ // Fun needs no second key.
+ assert.equal(hop('fun',{brake:true}).trick.name,'Backflip');
 });

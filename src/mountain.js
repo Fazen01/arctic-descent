@@ -3,7 +3,7 @@ import {elevation,liftLines,village,nearestPiste} from './earth.js';
 import {landClass} from './range.js';
 import {liftGeometry,liftMotion} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
-import {snowMaterial} from './snow.js';
+import {snowMaterial,snowWeather} from './snow.js';
 import {createTerrain} from './terrain.js';
 import {mark} from './feel.js';
 import {jumpMarkers} from './jumpmarks.js';
@@ -46,9 +46,11 @@ function outcrop(seed){
 }
 const crags=Array.from({length:6},(_,i)=>outcrop(i+2));
 
+// The colours of window panes. After dark they shine with the light inside.
+const lit=new Set([0xffc252,0xfdb650,0xffc255,0xffba57]);
 // Flatten small static props into one buffer per section of the mountain.
 class Batch{
- constructor(course){this.course=course;this.pos=[];this.norm=[];this.col=[];this.idx=[]}
+ constructor(course){this.course=course;this.pos=[];this.norm=[];this.col=[];this.glow=[];this.idx=[]}
  part(geo,color,pos,w,h,d,quaternion,world=false){
    if(this.course&&!world){
     const s=-pos.z,xy=this.course.xy(pos.x,s);
@@ -58,13 +60,14 @@ class Batch{
    }
    const a=geo.attributes.position,n=geo.attributes.normal,o=this.pos.length/3;
    size.set(w,h,d);tint.set(color);
+   const lamp=lit.has(color)?1:0;
    for(let i=0;i<a.count;i++){
     vertex.fromBufferAttribute(a,i).multiply(size);
     normal.fromBufferAttribute(n,i).divide(size).normalize();
     if(quaternion){vertex.applyQuaternion(quaternion);normal.applyQuaternion(quaternion)}
     vertex.add(pos);
     this.pos.push(vertex.x,vertex.y,vertex.z);this.norm.push(normal.x,normal.y,normal.z);
-    this.col.push(tint.r,tint.g,tint.b);
+    this.col.push(tint.r,tint.g,tint.b);this.glow.push(lamp);
    }
    if(geo.index)for(const i of geo.index.array)this.idx.push(i+o);
    else for(let i=0;i<a.count;i++)this.idx.push(i+o);
@@ -83,6 +86,7 @@ class Batch{
  mesh(mat){
    const geo=new T.BufferGeometry();
    for(const [name,data] of [['position',this.pos],['normal',this.norm],['color',this.col]])geo.setAttribute(name,new T.Float32BufferAttribute(data,3));
+   geo.setAttribute('glow',new T.Float32BufferAttribute(this.glow,1));
    geo.setIndex(this.idx);
    const m=new T.Mesh(geo,mat);m.castShadow=true;m.receiveShadow=true;
    return m;
@@ -349,7 +353,10 @@ export function buildMountain(c,parent,shadows){
  const L=c.trail.length,mat=new T.MeshLambertMaterial({vertexColors:true}),snow=snowMaterial(shadows);
  const rand=seeded(223+c.trail.seed),side=c.trail.side,sections=[];
  mat.onBeforeCompile=shader=>{
-  shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',`
+  // Window panes glow after dark (snowWeather.z is the darkness, see snow.js).
+  shader.uniforms.snowWeather=snowWeather;
+  shader.vertexShader='attribute float glow;\nvarying float lamp;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n lamp=glow;');
+  shader.fragmentShader='uniform vec4 snowWeather;\nvarying float lamp;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vColor.rgb*lamp*snowWeather.z*1.7;').replace('#include <fog_fragment>',`
    float drop=smoothstep(fogFar*.57,fogFar*.98,length(vViewPosition));
    vec2 px=gl_FragCoord.xy;
    if(fract(52.982*fract(dot(px,vec2(.06711,.005838))))<drop)discard;
@@ -437,10 +444,10 @@ export function createSky(){
  const texture=new T.TextureLoader().load(horizon);
  texture.colorSpace=T.SRGBColorSpace;
  const material=new T.ShaderMaterial({
-  uniforms:{art:{value:texture},climate:{value:0},time:{value:0}},
+  uniforms:{art:{value:texture},climate:{value:0},time:{value:0},glow:{value:0},pulse:{value:1}},
   vertexShader:`varying vec3 dir;
   void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w;}`,
-  fragmentShader:`uniform sampler2D art;uniform float climate;uniform float time;varying vec3 dir;
+  fragmentShader:`uniform sampler2D art;uniform float climate;uniform float time;uniform float glow;uniform float pulse;varying vec3 dir;
   float random(vec2 p){return fract(sin(dot(p,vec2(53.431,91.3)))*39389.2);}
   void main(){
     vec3 n=normalize(dir);
@@ -460,8 +467,17 @@ export function createSky(){
     col+=mix(vec3(.53,.69,.79),vec3(1.,.51,.19),low)*(.39*exp(-radius*7.)+.64*exp(-radius*30.));
     col=mix(col,vec3(1.22,1.12,.96),1.-smoothstep(.012,.014,radius));
     col=mix(vec3(.71,.81,.94),col,smoothstep(-.06,.067,n.y));
-    if(climate==1.) col=col*vec3(1.13,.91,.82)+vec3(.054,.01,.025);
-    if(climate==2.) col=mix(col,vec3(.59,.71,.86),.72);
+    float facing=max(1.-radius*radius*.5,0.);
+    if(climate==1.){
+      // Low sun: gold along the horizon toward the sun, deepening to violet overhead.
+      col=col*vec3(1.14,.91,.86)+vec3(.07,.012,.02);
+      float low=1.-smoothstep(0.,.3,n.y),side=.25+.75*facing*facing;
+      col+=vec3(.5,.2,.05)*low*low*side*.55;
+      col*=mix(vec3(.8,.8,1.06),vec3(1.),low);
+    }
+    // Glare around the sun.
+    col+=vec3(1.,.86,.62)*glow*(pow(facing,220.)*.45+pow(facing,28.)*.2+pow(facing,5.)*.07)*smoothstep(-.02,.05,n.y);
+    if(climate==2.) col=mix(col,mix(vec3(.43,.53,.67),vec3(.5,.6,.74),smoothstep(0.,.5,n.y)),.84);
     if(climate==3.){
       float x=atan(n.x,-n.z),y=asin(n.y);
       float sky=smoothstep(.04,.088,y);
@@ -469,13 +485,22 @@ export function createSky(){
       vec2 uv=vec2(x,y)*164.;
       float stars=step(.987,random(floor(uv)))*(1.-smoothstep(.02,.18,length(fract(uv)-.5)));
       night+=stars*(.44+.25*sin(time+30.*x));
-      float phase=x*6.+sin(x*4.5+time*.12)*1.8;
-      float edge=.13+.072*sin(phase+time*.18)+.017*cos(x*18.+1.)+.022*cos(phase*3.+1.);
-      float h=y-edge;
-      float rays=.74+.15*sin(x*137.+time*.5)+.07*sin(x*531.+time*.15);
-      float ribbon=smoothstep(-.025,.018,h)*exp(-max(0.,h)*13.)*rays;
-      night+=mix(vec3(.018,.83,.49),vec3(.24,.065,.66),smoothstep(.01,.17,h))*ribbon;
-      night+=vec3(.016,.14,.12)*exp(-abs(h)*13.);
+      // Two curtains of northern lights, the higher one fainter. Each hangs
+      // from a wandering lower edge in fine rays that shimmer and drift,
+      // green below and violet toward the top.
+      vec3 lights=vec3(0.);
+      // Below the horizon the ground hides the sky, so nothing is worked out there.
+      if(sky>0.)for(int k=0;k<2;k++){
+        float f=float(k);
+        float phase=x*(6.-2.3*f)+sin(x*(4.5+1.9*f)+time*(.12+.05*f))*1.8+f*2.1;
+        float edge=.13+.12*f+.072*sin(phase+time*.18)+.017*cos(x*18.+1.+f)+.022*cos(phase*3.+1.);
+        float h=y-edge;
+        float rays=.68+.17*sin(x*137.+time*.5+f)+.08*sin(x*531.+time*.15)+.1*sin(x*61.-time*.9+3.*f);
+        float ribbon=smoothstep(-.025,.018,h)*exp(-max(0.,h)*(13.-4.5*f))*rays;
+        lights+=mix(vec3(.018,.83,.49),vec3(.24,.065,.66),smoothstep(.01,.17+.06*f,h))*ribbon*(1.-.5*f);
+        lights+=vec3(.016,.14,.12)*exp(-abs(h)*13.)*(1.-.5*f);
+      }
+      night+=lights*pulse;
       col=mix(col*vec3(.06,.17,.32),night,sky);
     }
     gl_FragColor=vec4(col,1.);

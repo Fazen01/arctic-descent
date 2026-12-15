@@ -9,6 +9,8 @@
 // the other riders use it, on this same ground.
 import {elevation,edgeDistance,nearestPiste,pistes,realLifts,angleDiff} from './earth.js';
 import {naturalJumps} from './jumps.js';
+import {startEscape,stepEscape} from './avalanche.js';
+import {crash} from './crash.js';
 
 const {abs,sin,cos,atan2,hypot,min,max,sign,PI}=Math;
 const clamp=(v,a,b)=>max(a,min(v,b));
@@ -132,6 +134,17 @@ export function openMountain(guide,descent=null){
      if(d>openRules.spot||d<12||p.called===j)continue;
      if(abs(angleDiff(atan2(de,dn),p.heading))<.3&&abs(angleDiff(j.heading,p.heading))<.7){p.called=j;p.events.push('natural');break}
    }
+   // An avalanche escape (avalanche.js) ends with its verdict and nowhere else but the edge of the data.
+   if(p.escape){
+     const decided=p.escape.verdict,over=stepEscape(p,east,north,snow(p.x,p.s).depth);
+     if(!decided&&p.escape.verdict==='caught')crash(p,'hit',{what:'avalanche',power:1.3,time:3});   // knocked down and buried
+     if(over||(edge<openRules.edge&&!p.escape.verdict)){
+      const v=p.escape.verdict;
+      p.where={kind:v??'edge',name:v==='caught'?'Caught by the avalanche':v?'Escaped the avalanche':'Edge of the map',east,north};
+      return true;
+     }
+     return false;
+   }
    let where=null;
    const finish=inFinish(east,north,p.x,p.s,p.toGo);
    if(!finish)p.leavingFinish=false;
@@ -150,6 +163,7 @@ export function openMountain(guide,descent=null){
    p.leavingFinish=false;
    p.line=p.yaw=angleDiff(descent?.heading??guide.bearing(0),axis);
    Object.assign(p,{dist:0,steep:0,where:null,warned:false,called:null,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
+   if(descent?.slide)startEscape(p,descent.slide);   // the slab cracks above the rider
  }
  // Put the rider anywhere on the mountain, for example at the top of a lift.
  // heading is in radians clockwise from north.
@@ -221,6 +235,31 @@ export function radar(c,g,p,w=216,h=420){
    dot(...l.lift.bottom,6,'#0c2940');dot(...l.lift.bottom,3.5,'#8fa6c2');
  }
  g.setLineDash([]);
+ // An avalanche (avalanche.js): the whole path it can take in outline, the snow that has come
+ // to rest in grey and the snow that is moving in white with a red front.
+ if(p.slide){
+   const s=p.slide,n=s.path.length;
+   const rim=(i,side)=>{
+     const a=s.path[max(0,i-1)],b=s.path[min(n-1,i+1)],q=s.path[i],l=hypot(b.east-a.east,b.north-a.north)||1;
+     return to(q.east+(b.north-a.north)/l*side*q.width,q.north-(b.east-a.east)/l*side*q.width);
+   };
+   const patch=(from,upto,fill,line)=>{
+     const i0=clamp(Math.floor(from/s.step),0,n-1),i1=clamp(Math.ceil(upto/s.step),0,n-1);
+     if(i1<=i0)return;
+     g.beginPath();
+     for(let i=i0;i<=i1;i++)g.lineTo(...rim(i,1));
+     for(let i=i1;i>=i0;i--)g.lineTo(...rim(i,-1));
+     g.closePath();
+     if(fill){g.fillStyle=fill;g.fill()}
+     if(line){g.strokeStyle=line;g.lineWidth=2;g.stroke()}
+   };
+   patch(0,s.total,'#ff5a4626','#ff6b55');
+   patch(0,s.tail,'#dfe9f5b0');
+   if(s.state!=='crack')patch(s.tail,s.head,'#ffffff');
+   else patch(s.tail,s.head,'#ffffff80');
+   const k=clamp(Math.round(s.head/s.step),0,n-1);
+   g.strokeStyle='#e0321f';g.lineWidth=4;g.beginPath();g.moveTo(...rim(k,1));g.lineTo(...rim(k,-1));g.stroke();
+ }
  // Natural jumps: a small arrowhead pointing the way the rider flies.
  for(const j of naturalJumps()){
    if(hypot(j.east-east,j.north-north)>reach)continue;
@@ -229,7 +268,9 @@ export function radar(c,g,p,w=216,h=420){
    g.beginPath();g.moveTo(x+ux*7,y+uy*7);g.lineTo(x-ux*4-uy*5,y-uy*4+ux*5);g.lineTo(x-ux*4+uy*5,y-uy*4-ux*5);g.fill();
  }
  // The finish of the piste the run started on. When it is off the map a marker on the rim points to it.
+ // An avalanche escape has no finish: getting clear of the slide is the aim.
  let [fx,fy]=to(...c.finish);
+ if(!p.escape){
  const inside=fx>12&&fx<w-12&&fy>12&&fy<h-12;
  if(!inside){
    const k=min((fx<cx?cx-12:w-12-cx)/max(1e-3,abs(fx-cx)),(fy<cy?cy-12:h-12-cy)/max(1e-3,abs(fy-cy)));
@@ -237,6 +278,7 @@ export function radar(c,g,p,w=216,h=420){
  }
  g.fillStyle='#0c2940';g.beginPath();g.arc(fx,fy,inside?11:8,0,PI*2);g.fill();
  g.fillStyle='white';g.beginPath();g.arc(fx,fy,inside?8:5,0,PI*2);g.fill();
+ }
  // The rider, with a tick showing where the skis point.
  const turn=angleDiff(p.yaw??0,p.line??0);
  g.strokeStyle='#ffb833';g.lineWidth=4;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+sin(turn)*26,cy-cos(turn)*26);g.stroke();

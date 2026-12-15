@@ -11,6 +11,9 @@ const lerp=(a,b,t)=>a+(b-a)*t;
 // position in the elevation grid and the geoid separation. Its size and the size of
 // the grid are read from the data, so a larger terrain file needs no change here.
 const latticeRows=lattice.length,latticeCols=lattice[0].length;
+// The same numbers in one flat array (three per node), for the lookups made many times a frame.
+const nodes=new Float64Array(latticeRows*latticeCols*3),stride=latticeCols*3;
+for(let j=0;j<latticeRows;j++)for(let i=0;i<latticeCols;i++)nodes.set(lattice[j][i],(j*latticeCols+i)*3);
 let heights,rows=0;
 // Lattice node of the local origin. Confirmed against the surveyed heights in
 // pistes-osm.json when the terrain loads (see locate).
@@ -43,15 +46,24 @@ function sample(east,north){
  const interp=i=>lerp(lerp(a[i],b[i],u),lerp(c[i],d[i],u),v);
  return [interp(0)-ox,interp(1)-oy,interp(2)];
 }
+// elevation() and edgeDistance() are called many times a frame, so they do the work of
+// sample() in place, with the same arithmetic in the same order, without making an array.
 export function elevation(east,north){
- const [sx,sy,geoid]=sample(east,north);
+ const gx=i0+east*.01,gy=j0+north*.01;
+ const col=clamp(floor(gx),0,latticeCols-2),row=clamp(floor(gy),0,latticeRows-2),u=gx-col,v=gy-row;
+ const a=(row*latticeCols+col)*3,c=a+stride;   // the node below left; b and d follow them
+ const sx=lerp(lerp(nodes[a],nodes[a+3],u),lerp(nodes[c],nodes[c+3],u),v)-ox,sy=lerp(lerp(nodes[a+1],nodes[a+4],u),lerp(nodes[c+1],nodes[c+4],u),v)-oy;
+ const geoid=lerp(lerp(nodes[a+2],nodes[a+5],u),lerp(nodes[c+2],nodes[c+5],u),v);
  // Beyond the grid the nearest edge sample repeats, so the result is always finite.
  const px=clamp(sx,0,width-1.0001),py=clamp(sy,0,rows-1.0001),ix=floor(px),iy=floor(py),k=iy*width+ix;
  return .1*lerp(lerp(heights[k],heights[k+1],px-ix),lerp(heights[k+width],heights[k+width+1],px-ix),py-iy)-geoid;
 }
 // Metres from the nearest edge of the elevation data. Negative outside it.
 export function edgeDistance(east,north){
- const [sx,sy]=sample(east,north);
+ const gx=i0+east*.01,gy=j0+north*.01;
+ const col=clamp(floor(gx),0,latticeCols-2),row=clamp(floor(gy),0,latticeRows-2),u=gx-col,v=gy-row;
+ const a=(row*latticeCols+col)*3,c=a+stride;
+ const sx=lerp(lerp(nodes[a],nodes[a+3],u),lerp(nodes[c],nodes[c+3],u),v)-ox,sy=lerp(lerp(nodes[a+1],nodes[a+4],u),lerp(nodes[c+1],nodes[c+4],u),v)-oy;
  return min(sx,width-1-sx,sy,rows-1-sy)*extent.spacing;
 }
 // True where the detailed elevation data covers the point, optionally at least
@@ -179,6 +191,9 @@ export function pisteWidth(piste,s){
 export const approachWidth=(left,width)=>lerp(3.2,width,smooth((left-46)/47));
 const cell=48,corridors=new Map();
 const cellKey=(a,b)=>a+4096*b;
+// For every 48 m square near a piste, the pieces of piste in it and in the eight squares
+// round it, in one list: nearestPiste() then needs a single look-up for any point.
+let blocks=[],blockWest=0,blockSouth=0,blockCols=0,blockRows=0;
 function prepareMap(){
  const height=(point,recorded)=>covered(...point)?elevation(...point):recorded;
  const ordered=way=>{
@@ -218,22 +233,34 @@ function prepareMap(){
     corridors.get(key).push(piece);
    }
  }
+ let a0=Infinity,a1=-Infinity,b0=Infinity,b1=-Infinity;
+ for(const list of corridors.values())for(const piece of list){
+   const a=floor((piece.x+piece.dx/2)/cell),b=floor((piece.y+piece.dy/2)/cell);
+   a0=min(a0,a);a1=max(a1,a);b0=min(b0,b);b1=max(b1,b);
+ }
+ blockWest=a0-1;blockSouth=b0-1;blockCols=a1-a0+3;blockRows=b1-b0+3;
+ blocks=new Array(blockCols*blockRows);
+ for(let b=blockSouth;b<blockSouth+blockRows;b++)for(let a=blockWest;a<blockWest+blockCols;a++){
+   // The same order the nine squares were searched in before, so ties fall the same way.
+   const near=[];
+   for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){const list=corridors.get(cellKey(i,j));if(list)near.push(...list)}
+   if(near.length)blocks[a-blockWest+blockCols*(b-blockSouth)]=near;
+ }
 }
 // Nearest groomed piste within about 48 m of a point, or null. `x` is the distance
 // from its centre line in metres (positive to the right when facing downhill) and
 // `s` the distance along it from the top.
 export function nearestPiste(east,north){
- const a=floor(east/cell),b=floor(north/cell);
+ const a=floor(east/cell)-blockWest,b=floor(north/cell)-blockSouth;
+ if(a<0||b<0||a>=blockCols||b>=blockRows)return null;
+ const list=blocks[a+blockCols*b];
+ if(!list)return null;
  let best=cell*cell,found=null,side=1,s=0;
- for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
-   const list=corridors.get(cellKey(i,j));
-   if(!list)continue;
-   for(const piece of list){
-    const u=east-piece.x,v=north-piece.y;
-    const t=clamp((u*piece.dx+v*piece.dy)/piece.l2,0,1);
-    const d=(u-t*piece.dx)**2+(v-t*piece.dy)**2;
-    if(d<best){best=d;found=piece;s=piece.i+piece.n*t;side=u*piece.dy-v*piece.dx>0?1:-1}
-   }
+ for(let k=0;k<list.length;k++){
+   const piece=list[k],u=east-piece.x,v=north-piece.y;
+   const t=clamp((u*piece.dx+v*piece.dy)/piece.l2,0,1);
+   const d=(u-t*piece.dx)**2+(v-t*piece.dy)**2;
+   if(d<best){best=d;found=piece;s=piece.i+piece.n*t;side=u*piece.dy-v*piece.dx>0?1:-1}
  }
  return found&&{piste:found.piste,x:Math.sqrt(best)*side,s,halfWidth:pisteWidth(found.piste,s)};
 }

@@ -86,6 +86,7 @@ export function face(batch,color,a,b,c,d){
  u.normalize();shade.set(color);
  for(const p of pts){
    batch.pos.push(p[0],p[2],-p[1]);batch.norm.push(u.x,u.y,u.z);batch.col.push(shade.r,shade.g,shade.b);
+   batch.glow?.push(color===0xf9bc72||color===0xffdd90?1:0);
  }
  batch.idx.push(k,k+1,k+2);
  if(d)batch.idx.push(k,k+2,k+3);

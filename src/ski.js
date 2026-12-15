@@ -2,7 +2,7 @@ import {survey,route,elevation,angleDiff,nearestPiste,byInfrastructure,smygarn,a
 import {modeOf,pace,trialOf} from './modes.js';
 import {feel,startFeel,slipstream} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
-import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
+import {startCrash,crash,fallen,slide,strike,stunned,touch} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
 import {startRocket,rocket,boosting,topSpeed} from './rocket.js';
 import {startCarve,carving,bite,bank} from './carve.js';
@@ -110,7 +110,7 @@ export const format=t=>{
  const hundredths=Math.floor(t*100+.0001),pair=v=>String(v).padStart(2,'0');
  return pair(Math.floor(hundredths/6000))+':'+pair(Math.floor(hundredths/100)%60)+'.'+pair(hundredths%100);
 };
-const {abs,sin,cos,min,max,sqrt}=Math;
+const {abs,sin,cos,min,max,sqrt,hypot}=Math;
 // level is the time-trial difficulty, 'easy', 'medium' or 'hard' (trialLevels in modes.js).
 export function course(trail,free=false,level){
  const {length:L,n,side,grade:g,width,seed}=trail,trial=trialOf(level);
@@ -164,7 +164,7 @@ export function course(trail,free=false,level){
 // the piste it comes out on.
 export const openCourse=(trail,descent)=>openMountain(course(trail,true),descent);
 export const stepSize=1/120;
-const limp={steer:0};
+const limp={steer:0},amount=v=>v===true?1:clamp(+v||0,0,1);
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
 // setup.gear is 'ski' or 'board' (see board.js). Skis are the default.
 // setup.rocket straps on the rocket pack (see rocket.js). It is off by default.
@@ -173,7 +173,7 @@ export function newRun(course,setup={}){
  const state={mode:modeOf(setup.mode).id,level:trialOf(course.level).id,s:0,x:0,speed:6.5,y:course.height(0,0),air:0,lift:0,vy:-13,ground:0,
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
-  jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
+  jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,leap:null,jump:null,far:0,done:false,record:[],events:[]};
  state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);startGear(state,setup.gear);startRocket(state,setup.rocket);startCarve(state);
  course.begin?.(state);   // an open course sets the rider's line and world position
  for(const gate of course.gates)gate.passed=0;
@@ -217,8 +217,9 @@ export function simulate(c,p,input,dt=stepSize){
  steering=mix(steering,-Math.sign(dx),returnForce);
  p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m,off)));   // carve.js: how the edge bites
  p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
- p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
- p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
+ // input.tuck and input.brake are true or false, or an amount from 0 to 1 from an analogue trigger.
+ p.tuck=mix(p.tuck,input.brake?0:amount(input.tuck),1-Math.exp(-dt*6.5));
+ p.brake=mix(p.brake,grounded?amount(input.brake):0,1-Math.exp(-dt*9));
  const swung=m.board&&board(p,m,input,dt,grounded);   // a snowboard: edges, stance and riding switch
  // Open course: the rider holds a line of their own instead of the piste's. `line` is that
  // line and `yaw` the skis' angle from it, so the steering below works the same way for both.
@@ -277,6 +278,9 @@ export function simulate(c,p,input,dt=stepSize){
    if(p.air>0){
      const rise=p.vy-drop;   // time to touchdown if the ground keeps its slope
      p.airtime+=dt;p.flight+=dt;
+     // The air is measured: metres flown over the ground, the greatest height above it and the height dropped.
+     const leap=p.leap??={length:0,high:0,from:p.y};
+     leap.length+=hypot(p.s-s,p.x-x);leap.high=max(leap.high,p.air);
      if(!p.crash)airTricks(p,input,dt,m,(rise+sqrt(rise*rise+2*m.gravity*p.air))/m.gravity);
    }
    else if(flying){
@@ -294,26 +298,33 @@ export function simulate(c,p,input,dt=stepSize){
          p.events.push('land');
        }
      }
+     // p.jump is the last air the rider rode away from, {length,height,drop,time,at}, and p.far the longest so far.
+     if(p.leap&&p.flight>.25&&landed<2&&!p.crash){
+       p.jump={length:p.leap.length,height:p.leap.high,drop:p.leap.from-floor,time:p.flight,at:p.time};
+       p.far=max(p.far,p.jump.length);
+     }
      p.flight=p.launch=0;
    }
    if(!p.lift)p.vy=drop;
  }else p.vy=drop;
  p.y=floor+p.air;
+ if(!p.air)p.leap=null;
  if(!p.air)settleTricks(p,dt);
  if(off>.01&&p.air<1.6){
+   const near=touch(p);
    for(const obj of c.obstacles){
      if(abs(obj.s-p.s)>obj.r+1)continue;
-     if((obj.s-p.s)**2+(obj.x-p.x)**2<(obj.r+.22)**2){
+     if((obj.s-p.s)**2+(obj.x-p.x)**2<(obj.r+near)**2){
        // Solid: the rider glances off it and, unless already down, crashes (crash.js).
-       strike(c,p,obj,obj.r>4?'hut':'rock');
-       if(open)p.line=p.yaw;   // the line the rider holds now runs along the side of it
+       strike(c,p,obj,obj.r>4?'hut':'rock',dt,[x,s]);
+       if(!open)p.x=clamp(p.x,center(p.s)-span(p.s)-11,center(p.s)+span(p.s)+11);   // never pushed past the edge of the course
        p.y=p.ground=height(p.x,p.s);p.air=p.lift=0;p.vy=-13;break;
      }
    }
  }
  fallen(p,dt);
  if(open&&out)p.line=p.yaw;   // a rider who is down has been turned by the fall: they get up facing that way
- feel(c,p,dt);   // sense of speed and close calls, see feel.js
+ feel(c,p,dt,[x,s]);   // sense of speed and close calls, see feel.js
  p.top=max(p.top,p.speed);
  if(!c.free&&p.next<c.gates.length){
    const gate=c.gates[p.next];

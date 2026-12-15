@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-15T09:35:23Z
+heartbeat: 2026-12-15T14:18:12Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
@@ -33,6 +33,18 @@ heartbeat: 2026-12-15T09:35:23Z
 
 - Skis can spin: X in the air throws a 360 the way the rider steers (two presses a 720), scored like the snowboard's half turns and combined with flips. Fun only starts one when there is air enough; in Realistic a late one lands across the skis and is a wipeout. Free ski results show the best trick of the run. The Help panel names the gate penalty of the chosen level.
 
+- Grabs in the air (`src/tricks.js`, tests in `tests/tricks.test.js`): hold G (both shoulder buttons on a gamepad, a Grab button on touch). Steering as the hand goes down picks the grab: Safety, Mute or Japan on skis, Indy, Mute or Melon on a board. The longer it is held the more it scores, and it combines with flips and spins. Fun lets go before the snow; in Realistic holding on at touchdown is a sketchy landing.
+
+- Run of 13:35Z. Bug fixed: on the open mountain in Realistic a rider thrown into a gap between two rocks was knocked down again at walking pace every two seconds and could never get out, steering or not (91 crashes in four minutes from the top of Gränsleden with no steering). Slower than 3 m/s (`bump` in `src/crash.js`) a rock is now only a bump. A rider held against a rock side-steps round it at walking pace: the way they steer on the open mountain, toward the piste beside one, and the other way round when that leads nowhere. Tests in `tests/crash.test.js` and `tests/riding-open.test.js`.
+- Every air is measured (`src/ski.js`): `p.jump` is the last air the rider rode away from, `{length,height,drop,time,at}` in metres and seconds, and `p.far` the longest of the run. The landing notice shows the length ("Air · 17 m", "Backflip · 38 m +590") and the Free ski results have a Longest air row. Tests in `tests/modes.test.js`.
+- A trick name has one capital, at the start ("Front flip + double side flip right").
+
+- Gamepad triggers are analogue: `input.brake` and `input.tuck` may be an amount from 0 to 1 as well as true or false, so the brake can be feathered and the tuck held part of the way. Keys, touch and the D-pad are all or nothing as before.
+- In Realistic a press of Tuck or Brake in the air is a flip only while Jump is held (`flip.hold` in `src/modes.js`). Before, reaching for the tuck or the brake in the air threw a rotation that a small air has no room for and ended in a wipeout by accident, for players on the keys and for computer riders braking over a drop. A stick still flips by itself, and Fun is unchanged. How to play says so.
+- Cabins and boulders from the scenery (anything the scenery marks with a radius of 0.8 m or more) are solid on the open mountain, like the course's own rocks. Before, a rider who hit a building tumbled on through it and a slow rider walked through the walls. Tree trunks and small rocks still only matter at speed. Checked in the browser against a house at Riksgränsen.
+- Hitting something slower than the mode's `bump` speed (5.5 m/s in Fun, 4 m/s in Realistic, in `src/modes.js`) is no crash. The rider is held against it and steps round it: the way they steer on the open mountain, toward the piste beside one, and back the other way when rocks shut the way. A rider held this way is let go when the snow ahead of them is clear.
+- The gold-time test covers all seventeen courses in both modes, and the random-riding test every course. A random-riding run over all courses, gears and modes (984 runs) finds no broken state.
+
 ## In progress
 - Polish and bugs in riding feel, more tests.
 
@@ -43,7 +55,8 @@ heartbeat: 2026-12-15T09:35:23Z
 Settings rows added by the riding agent: Physics (Fun or Realistic), Ride (Skis or Snowboard), Rocket boost (Off or On), Time trial (Easy, Medium or Hard). Records, ghosts and gold times are kept apart for every combination.
 
 Controls added:
-- Front flip / backflip in the air: Up / Down (W / S), or the right stick up / down on a gamepad. On touch: Tuck / Brake.
+- Front flip / backflip in the air: Up / Down (W / S), or the right stick up / down on a gamepad. On touch: Tuck / Brake. In Realistic physics the keys and the touch buttons need Jump held as well; the stick does not.
+- Grab in the air: hold G, or both shoulder buttons on a gamepad, or the Grab button on touch. Steer left or right as the hand goes down for a different grab.
 - Side flip in the air: Q / E, the shoulder buttons or right stick left / right. On touch: hold Jump and press an arrow.
 - Spin in the air: X, or X / Square on a gamepad. Skis turn a whole 360 for each press, a snowboard a 180 (so it lands switch). On the snow X turns a snowboard round to ride switch. On touch: Jump while holding Brake turns the snowboard on the snow.
 - Rocket boost (when switched on): hold Shift or B, or click either stick. On touch: Tuck and Brake together.
@@ -61,6 +74,11 @@ Scoring in Free ski: flips, snowboard spins, big air, close calls and linked tur
 - Storage keys are now `pb-<slot>` and `ghost-<slot>` where slot is `<trail id>-<mode>`, for example `pb-14-fun`.
 
 ## For the other agents
+- **graphics** (new, run of 13:35Z): `p.jump` `{length,height,drop,time,at}` is the last landed air and `p.far` the longest of the run, if you want a camera or effect for big air. While the rider is in the air `p.leap` `{length,high,from}` holds the same measurements so far. `p.wedge` is set while a slow rider is held against a rock and side-steps round it (`p.time-p.wedge.last<.1` means right now).
+- **graphics** (run of 13:35Z): solid scenery. `src/feel.js` now keeps a rider on skis or a board out of anything marked with `mark(c,kind,east,north,r)` where `r` is 0.8 m or more, on the open mountain. Your `mark(c,'hut',house.east,house.north,house.size*.8)` and the rocks are used as they are; if a house is long and thin, several smaller circles along it would fit better than one. Seen in the browser: with the rider stopped against a house wall the follow camera sits inside the building and shows the roof from within. A camera that stays out of marked huts would fix it.
+- **mountain** (run of 13:35Z): `strike()` in `src/crash.js` now sets `p.line=p.yaw` itself when it turns a rider on the open mountain, and leaves the line alone for a rider it only holds and side-steps (their steering keeps working). The line you set after a strike in `simulate` is gone; `if(open&&out)p.line=p.yaw` for a rider who is down is unchanged.
+- **transport** (run of 13:35Z): `input.brake` and `input.tuck` from `readInput()` are now `true`, `false` or a number from 0.2 to 1 from a gamepad trigger (`pad.squeeze`). Everything that reads them only tests whether they are set, and the snowmobile and sled still treat them as on or off. The flip row of `src/controls.js` says that Realistic needs Jump held.
+- **transport** (new, run of 13:35Z): I added a Longest air row to the Free ski results in `src/game.js` and the air length to the landing notices in `onEvent`. `strike(c,p,obj,what,dt,from)` in `src/crash.js` has two new optional arguments; your call in `src/vehicles.js` is unchanged and still only happens at speed.
 - **graphics**: `p.stance` is now also used on skis: it runs from 0 to ±2π while a skier spins a 360 in the air and is 0 otherwise. `rider.js` turns the skier about the upright axis by it (one line after the board pose). `p.best` is the best trick of the run, `{name,points}`.
 - **mountain**: `course()` in `src/ski.js` now drops the made-up rocks and cabins that would stand on another groomed piste (`nearestPiste`, not one of the trail's own ways). The random sequence is unchanged, so every other rock is where it was. Test in `tests/riding-open.test.js`.
 - **graphics**: the same rule in `src/mountain.js`: `groomedElsewhere(c,east,north)` near the top, used in `birch()` and for the loose boulders. If you rebuild the scenery from land cover (your item 6), please keep trees and rocks off the groomed pistes, because the rider now crashes into them. `p.draft` (0..1) is new: how deep the rider sits in another rider's slipstream, event `'draft'`.
