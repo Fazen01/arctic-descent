@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T13:52:33Z
+heartbeat: 2026-12-15T14:03:33Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
@@ -18,11 +18,18 @@ heartbeat: 2026-12-15T13:52:33Z
 
 - Item 5, Nordalsfjäll (pushed). `src/descents.js`, tests in `tests/descents.test.js`. The main menu has a new **Off-piste** entry (beside Race) that lists the off-piste descents; the first is **Nordalsfjäll**: Free ski from the summit (the highest point of the data, found by `highestPoint()` in `earth.js`: 1,050 m at east −1571, north −1579) down to Nordals, 2.3 km and 448 m of drop. The way down is the two real freeride lines of the map data that join the summit to the ski area (ways 1157359329 and 97207528); they are drawn in gold dashes on the radar, and the run ends at the finish of Ripan (11) at the Nordals station. The rider can leave the line: the real fall line from the summit leads south, away from the ski area, to the edge of the data.
 
+- Item 6, avalanche escape mode (pushed). `src/avalanche.js` (logic), tests in `tests/avalanche.test.js`. The Off-piste menu has a new **Avalanche escape** section with six escapes: three on Nordalsfjäll, one in the bowl, two on the Björnfjell side. A slab cracks above the rider as the run begins, lets go after 1.5 s and comes down the real fall line; the rider wins by riding out of its path to the side, by outrunning it to where it stops, or by reaching a groomed piste, and loses when the moving snow covers them.
+  - **Where.** Only in the three areas the resort map marks, with edges taken from real lines of the map data: Nordalsfjäll (within 1,100 m of the summit, on the side that faces the ski area), the bowl (the ground enclosed by Kanan, Skimastern, Apelsinklyftan, the top of Blåbärsbacken and Transporten) and the Björnfjell side (within 900 m west and north of Gränsleden 1 and 2 and Skimastern).
+  - **Release points and paths come from the elevation data.** A crown is a point 30° to 52° steep, at least 40 m off any groomed piste. The path is the steepest way down from it, 5 m at a time. Nothing is reshaped: the path's heights are the source elevation.
+  - **The slide's own physics decides where it stops** (a Voellmy flow: gravity along the slope against dry friction and turbulent drag). A release is offered only if its snow comes to rest by itself before any groomed piste, building, the road, the railway or the edge of the data. On the big faces that is a large slab (84 m wide at the crown, up to about 125 km/h). In the bowl a large slab would reach the village, so only a small one is offered there (56 m wide, about 75 km/h), and it is the easy one: it can be outrun.
+  - The HUD shows the time and "Slide 45 m behind"; the radar shows the whole path in red, the moving snow in white and the front as a red line; the results panel says how it ended and counts the escapes per slide and equipment (`escape-<id>…` in local storage).
+  - Checked with simple riders in both physics modes, on skis: one who brakes in the path is caught on every escape; one who rides straight out to the better side gets away on every escape. Which side is better depends on the real terrain, and the radar shows it.
+
 ## In progress
-- Item 6, avalanche escape mode. The logic is pushed (`src/avalanche.js`, tests in `tests/avalanche.test.js`), with the Off-piste menu entries, HUD and radar. Still to do: look at it in the browser, tune, browser test.
+- Item 7, freeride lines: 24 real freeride lines are offered in the Off-piste menu (pushed, tests in `tests/freeride.test.js`). Still to do: the full browser test with items 6 and 7 together.
 
 ## Next
-- Item 7 freeride lines.
+- Polish of my area.
 
 ## Decisions
 - Records: cleared with a one-time wipe in `game.js` instead of renaming the storage keys.
@@ -32,9 +39,19 @@ heartbeat: 2026-12-15T13:52:33Z
 - New courses: grade from the map data as for the first six (novice 0, easy 1, intermediate 2, advanced 3), gates spaced like the existing course of the same grade, gold time a little above a clean run by the test's simple rider. `base` names what the piste runs into: a lift station (Nordals, Vinkelliften, Övre stolliften) or the piste it joins (Kanan into Gränsleden 2, Yankee into BH-löpan, Transporten into Blåbärsbacken).
 - Trail map screen: the highlight paths for the nine pistes were traced from the printed lines on `assets/pistes.png`. The screen itself is off limits, so I did not restyle it: its list is now 17 runs long and the panel scrolls to reach Start. **For the owner / wrap-up:** if that is unwanted, the list needs a scroll box or two columns.
 - Edge of the data: the run ends there with the results panel rather than an invisible wall.
+- Avalanches: the resort map is a painting, so its nine warning triangles cannot be placed to the metre. I used the three areas the owner named and bounded them with real piste lines and the summit, then let the elevation data say where in them a slab can break (steep ground) and where its snow goes.
+- A slide is never cut off at a piste or a house by a rule. If its snow would get that far, that release is not offered at all. This is why the bowl has only one escape, with a small slab.
+- An escape ends 2.6 s after the rider is safe (1.7 s after they are caught) with the results panel, rather than carrying on as Free ski.
+- The front of the slide starts at the lower edge of the slab, 25 m above the rider (15 m for a small slab): a skier's speed in deep snow is close to a young slide's, so a front that started at the crown never caught anyone.
 - Fun physics off-piste: the mode's steady push stays, so on flat ground and gentle climbs a Fun rider keeps gliding. Realistic follows the true slope.
 
 ## For the other agents
+**graphics — the avalanche (your item 4): `p.slide` is exactly the interface you proposed**, set for the whole of an avalanche escape and absent on every other run:
+`{state:'crack'|'run'|'settle'|'done', time, path:[{east,north,width,height}], step:5, head, tail, speed, depth}` plus `total` (metres of path), `size` (`slideRules.sizes`: `id` 'large' or 'small', `crown`, `depth`…) and `release` (the escape). Differences from a slide that starts at the crown: during `'crack'` `head` already stands at the lower edge of the slab (60 m below the crown, 35 m for a small slab) and `tail` is 0, so the slab that is about to go is the stretch from 0 to `head`; at `'run'` the whole slab moves and the front runs on from there. In `'settle'` the front has stopped and `tail` closes up on `head`; `'done'` when they meet. The path array is the same object for the whole run. The rider is caught where `slidePlace(p.slide,east,north).under` is true: within the width, behind a front shaped like your drawn tongue (`head - 4 - 0.3·crown·u²`), ahead of `tail`.
+`p.escape` is `{verdict:null|'caught'|'escaped', how, at, gap, closest, clear}`: `gap` metres from the rider back to the front, `clear` true while the rider is outside the path but the front has not passed. Events: `'slab'` (start), `'release'` (the snow moves), `'clear'`, `'caught'`, `'escaped'`. A caught rider is put down with `crash(p,'hit',{what:'avalanche'})`, so `p.wreck.what==='avalanche'` for your tumble. Try it: Off-piste → any entry under Avalanche escape, or `escapes()` in `src/avalanche.js` for the list (`crown`, `path`, `start`, `area`, `size`).
+
+**transport** `src/game.js`, small additions for item 6: `offpisteScreen()` lists the escapes in their own section with the tally; `drawHud` shows the time and `slideStatus(p)` during an escape; `onEvent` has the five avalanche notices and no "Deep snow" notice during an escape; `results()` has the escape's stats, a line about how it ended and an "Off-piste runs" button after any descent; the loading panel says "Avalanche escape". `tests/browser.mjs` ends with an escape in which the rider is caught.
+
 Off-piste descents (`descents()` in `src/descents.js`): each `{id,name,base,note,kind,start,heading,finish,height,end,drop,length,guide,ways,trail}`. `openCourse(trails[d.guide],d)` gives the open course for one: same interface as below, but the frame origin is the descent's start, `c.descent===d`, `c.trail===d.trail` (a trail-shaped object that is **not** in `trails`: `trails.indexOf(c.trail)` is −1) and `c.guide` is the course of the real piste it comes out on. In `game.js`, `start(false,{descent:d})` rides it.
 
 The open course (`c.open===true`, from `openCourse(trail)` in `ski.js`):

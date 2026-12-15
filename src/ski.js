@@ -161,7 +161,7 @@ export function course(trail,free=false,level){
 // the piste it comes out on.
 export const openCourse=(trail,descent)=>openMountain(course(trail,true),descent);
 export const stepSize=1/120;
-const limp={steer:0};
+const limp={steer:0},amount=v=>v===true?1:clamp(+v||0,0,1);
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
 // setup.gear is 'ski' or 'board' (see board.js). Skis are the default.
 // setup.rocket straps on the rocket pack (see rocket.js). It is off by default.
@@ -214,8 +214,9 @@ export function simulate(c,p,input,dt=stepSize){
  steering=mix(steering,-Math.sign(dx),returnForce);
  p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m,off)));   // carve.js: how the edge bites
  p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
- p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
- p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
+ // input.tuck and input.brake are true or false, or an amount from 0 to 1 from an analogue trigger.
+ p.tuck=mix(p.tuck,input.brake?0:amount(input.tuck),1-Math.exp(-dt*6.5));
+ p.brake=mix(p.brake,grounded?amount(input.brake):0,1-Math.exp(-dt*9));
  const swung=m.board&&board(p,m,input,dt,grounded);   // a snowboard: edges, stance and riding switch
  // Open course: the rider holds a line of their own instead of the piste's. `line` is that
  // line and `yaw` the skis' angle from it, so the steering below works the same way for both.

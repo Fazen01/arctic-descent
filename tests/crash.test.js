@@ -114,7 +114,7 @@ test('a bad landing carries the rotation on into the tumble',()=>{
  // A backflip that is far from round when the snow arrives.
  const c=slope(s=>s<150?-.25*s:-37.5-6-.25*(s-150),900);
  const p=newRun(c,{mode:'realistic'});
- const seen=ride(c,p,q=>({tuck:q.air===0,brake:q.air>0}),3000,q=>{if(q.wreck&&!q.wreck.dir)q.wreck.dir=Math.sign(q.wreck.rest[0]-q.wreck.from[0])});
+ const seen=ride(c,p,q=>({tuck:q.air===0,brake:q.air>0,hold:q.air>0}),3000,q=>{if(q.wreck&&!q.wreck.dir)q.wreck.dir=Math.sign(q.wreck.rest[0]-q.wreck.from[0])});
  assert.ok(seen.includes('slam')&&seen.includes('crash')&&seen.includes('up'),String(seen));
  assert.equal(p.wreck.kind,'slam');assert.equal(p.wreck.axis,'pitch');
  assert.equal(p.wreck.dir,1,'keeps going backwards');

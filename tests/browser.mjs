@@ -214,8 +214,37 @@ try{
  await page.keyboard.down('w');await page.waitForTimeout(4000);await pic('summit');await page.keyboard.up('w');
  assert.ok(await page.evaluate(()=>window.arcticDebug.p.dist>5),'and the rider is under way');
  await key('Escape');await visible('#dialog.pause');await click('menu');await visible('#home');
+ // Avalanche escape: a slab cracks above the rider on Nordalsfjäll and comes down the fall line.
+ // A rider who brakes in its path is caught, and the try is counted.
+ await click('offpiste');await visible('#dialog.offpiste');
+ assert.match(await page.locator('#dialog.offpiste').innerText(),/freeride line/i);
+ assert.ok(await page.locator('#dialog.offpiste [data-action="descent"]').count()>10,'the freeride lines are listed');
+ await page.locator('#dialog.offpiste [data-tab="slides"]').click();
+ assert.match(await page.locator('#dialog.offpiste').innerText(),/slab breaks away[\s\S]*Nordalsfj[\s\S]*bowl[\s\S]*Björnfjell/i);
+ await page.locator('#dialog.offpiste [data-action="descent"]').first().click();
+ await page.waitForSelector('#overlay',{state:'hidden'});
+ assert.match(await page.locator('#gates').innerText(),/slab is cracking/i);
+ assert.ok(await page.evaluate(()=>{const {p}=window.arcticDebug;return p.slide.state==='crack'&&p.slide.path.length>50&&p.slide.head>0}),'the slab has cracked above the rider');
+ await key('Enter');await page.keyboard.down('s');
+ await page.waitForFunction(()=>window.arcticDebug.p.slide.state==='run'&&window.arcticDebug.p.escape.gap<30,null,{timeout:300000});
+ assert.match(await page.locator('#gates').innerText(),/slide \d+ (m|ft) behind/i);
+ await pic('avalanche');
+ await visible('#dialog.results',300000);await page.keyboard.up('s');
+ assert.match(await page.locator('#dialog.results h2').innerText(),/caught by the avalanche/i);
+ assert.match(await page.locator('#dialog.results').innerText(),/escapes\s*0 of 1/i);
+ assert.ok(await page.evaluate(()=>{const {p}=window.arcticDebug;return p.escape.verdict==='caught'&&p.where.kind==='caught'}),'caught');
+ await click('offpiste');await visible('#dialog.offpiste');
+ assert.match(await page.locator('#dialog.offpiste').innerText(),/escaped 0 of 1/i);
+ // A marked freeride line is started from the other list.
+ await page.locator('#dialog.offpiste [data-tab="lines"]').click();
+ await page.locator('#dialog.offpiste [data-action="descent"]').nth(1).click();
+ await page.waitForSelector('#overlay',{state:'hidden'});await key('Enter');
+ assert.ok(await page.evaluate(()=>{const {p,c}=window.arcticDebug;return c.descent.kind==='freeride'&&!p.slide&&c.trail.marked.length===1}),'on a freeride line');
+ await page.keyboard.down('w');await page.waitForTimeout(3000);await pic('freeride');await page.keyboard.up('w');
+ assert.ok(await page.evaluate(()=>window.arcticDebug.p.dist>5),'and under way');
+ await key('Escape');await visible('#dialog.pause');await click('menu');await visible('#home');
  assert.equal(errors.length,0);
- console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, equipment, lift ride, race, snowmobile, sled and off-piste checks.');
+ console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, equipment, lift ride, race, snowmobile, sled, off-piste, avalanche escape and freeride line checks.');
 }finally{
  console.log('Browser errors:',errors.length,errors.slice(0,2));await browser.close();
 }
