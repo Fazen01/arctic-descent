@@ -136,3 +136,58 @@ test('big air without a flip is worth a little, and flips are saved in the repla
  assert.ok(ghost.pitch>2&&ghost.pitch<4.5&&ghost.roll===0);
  assert.equal(replayAt([[0,0,0,0,0,0,0],[100,0,0,0,0,0,0]],.05).pitch,0);   // older replays have no rotation
 });
+// Spins on skis: a fresh press of swap in the air is a 360.
+function spin(mode,presses,extra={},gear){
+ const c=slope(s=>s<300?-.1*s:-30-.7*(s-300),900),p=newRun(c,{mode,gear}),seen=[];let first=null,most=0;
+ for(let i=0;i<12000&&!p.done;i++){
+  const air=p.air>0;if(air&&first===null)first=i;
+  const k=first===null?-1:i-first;
+  simulate(c,p,air?{swap:presses.includes(k),...(k<40?extra:{})}:{tuck:true});
+  most=Math.max(most,Math.abs(p.stance));
+  seen.push(...p.events);p.events.length=0;
+ }
+ return Object.assign(p,{seen,most});
+}
+test('skis spin a 360 in the air, the way the rider steers, and land pointing downhill',()=>{
+ for(const mode of ['fun','realistic']){
+  const p=spin(mode,[8]);
+  assert.ok(p.seen.includes('trick')&&!p.seen.includes('crash'),mode+': '+p.seen);
+  assert.equal(p.trick.name,'360');assert.equal(p.trick.spins,2);assert.ok(p.trick.clean);
+  assert.ok(Math.abs(p.most-turn)<.01,'one whole turn: '+p.most);
+  assert.equal(p.stance,0);assert.equal(p.switch,false);
+  assert.deepEqual(p.best,{name:'360',points:p.trick.points});
+ }
+ // Two presses are a 720, worth more, and a spin with a flip is a combination.
+ const one=spin('fun',[8]),two=spin('fun',[8,60]);
+ assert.equal(two.trick.name,'720');assert.ok(two.trick.points>one.trick.points*1.8);
+ const combo=spin('fun',[8],{brake:true});
+ assert.equal(combo.trick.name,'Backflip + 360');
+ assert.ok(combo.trick.points>(one.trick.points+500)*1.3);
+ // Steering left spins the other way.
+ const c=slope(s=>s<300?-.1*s:-30-.7*(s-300),900),left=newRun(c);
+ let low=0;
+ for(let i=0,first=null;i<12000&&!left.done;i++){
+  const air=left.air>0;if(air&&first===null)first=i;
+  simulate(c,left,air?{swap:i-first===8,steer:-1}:{tuck:true});low=Math.min(low,left.stance);left.events.length=0;
+ }
+ assert.ok(Math.abs(low+turn)<.01);
+});
+test('a spin thrown too late: Fun does not start it, Realistic lands across the skis',()=>{
+ const clean=mode=>Math.round(spin(mode,[]).airtime*120);
+ const fun=spin('fun',[clean('fun')-30]);
+ assert.ok(!fun.seen.includes('crash')&&!fun.seen.includes('sketchy'));
+ assert.ok(!fun.trick||fun.trick.name==='Big air');
+ assert.equal(fun.most,0);
+ const real=spin('realistic',[clean('realistic')-40]);
+ assert.ok(real.seen.includes('slam')&&real.seen.includes('crash'),String(real.seen));
+ assert.ok(real.trick.crashed);
+ // Back on their feet the skier faces downhill again.
+ assert.equal(real.stance,0);
+});
+test('on the snow skis do not spin, and a snowboard still turns half a turn at a time',()=>{
+ const c=slope(s=>-.2*s,3000),p=newRun(c);
+ for(let i=0;i<300;i++)simulate(c,p,{swap:i===100});
+ assert.equal(p.stance,0);assert.equal(p.spins,0);
+ const board=spin('fun',[8],{},'board');
+ assert.equal(board.trick.name,'180');
+});

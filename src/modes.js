@@ -32,7 +32,8 @@ export const modes={
   // A close call counts inside this gap in metres, and gives this much speed at most.
   margin:1.6,kick:1.5,
   // Flips: top rate in rad/s, how fast it builds, and how far from upright a landing may be.
-  flip:{rate:7.6,rush:1.3,set:7,assist:true,window:0,clean:.6,sketchy:1.15},
+  // spin is how fast skis turn a 360 about the upright axis, in rad/s.
+  flip:{rate:7.6,rush:1.3,set:7,assist:true,window:0,clean:.6,sketchy:1.15,spin:9.5},
   // The original arcade force: a steady pull, a strong slope term and heavy drag.
   drive(p,fall,off){
    // push is the share of the steady pull a rider without poles gets while slow.
@@ -56,7 +57,7 @@ export const modes={
   draft:[0,.0011],deepSteer:.4,
   // A rotation is set in the first moments after take-off. Later the rider can only
   // stay tucked to keep it fast or open up to slow it (open is the share of the rate kept).
-  flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62},
+  flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62,spin:8},
   friction:.03,deep:.085,drag:.0042,tuckDrag:.0028,
   drive(p,fall,off){
    const flat=1/sqrt(1+fall*fall),v=p.speed;

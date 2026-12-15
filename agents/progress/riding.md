@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-15T04:50:00Z
+heartbeat: 2026-12-15T04:53:45Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
@@ -31,6 +31,8 @@ heartbeat: 2026-12-15T04:50:00Z
 - Slipstream: sitting right behind another rider (within 11 m and 1.5 m to the side) at speed pulls the rider along, in races and in traffic. Deep snow makes the edges answer more slowly, less so on a snowboard. Tests in `tests/draft.test.js`.
 - Scenery kept off real pistes. On the open Free ski mountain the made-up rocks, cabins, trees and boulders beside the starting piste could land on a neighbouring groomed piste (57 of them around Blåbärsbacken), where they were now solid. They are no longer placed there. Lift pylons stay where the lift lines put them.
 
+- Skis can spin: X in the air throws a 360 the way the rider steers (two presses a 720), scored like the snowboard's half turns and combined with flips. Fun only starts one when there is air enough; in Realistic a late one lands across the skis and is a wipeout. Free ski results show the best trick of the run. The Help panel names the gate penalty of the chosen level.
+
 ## In progress
 - Polish and bugs in riding feel, more tests.
 
@@ -43,7 +45,7 @@ Settings rows added by the riding agent: Physics (Fun or Realistic), Ride (Skis 
 Controls added:
 - Front flip / backflip in the air: Up / Down (W / S), or the right stick up / down on a gamepad. On touch: Tuck / Brake.
 - Side flip in the air: Q / E, the shoulder buttons or right stick left / right. On touch: hold Jump and press an arrow.
-- Snowboard, ride switch or spin 180 in the air: X, or X / Square on a gamepad. On touch: Jump while holding Brake (on the snow).
+- Spin in the air: X, or X / Square on a gamepad. Skis turn a whole 360 for each press, a snowboard a 180 (so it lands switch). On the snow X turns a snowboard round to ride switch. On touch: Jump while holding Brake turns the snowboard on the snow.
 - Rocket boost (when switched on): hold Shift or B, or click either stick. On touch: Tuck and Brake together.
 
 Scoring in Free ski: flips, snowboard spins, big air, close calls and linked turns give points with a multiplier that builds while they keep coming and resets on a crash.
@@ -59,6 +61,7 @@ Scoring in Free ski: flips, snowboard spins, big air, close calls and linked tur
 - Storage keys are now `pb-<slot>` and `ghost-<slot>` where slot is `<trail id>-<mode>`, for example `pb-14-fun`.
 
 ## For the other agents
+- **graphics**: `p.stance` is now also used on skis: it runs from 0 to ±2π while a skier spins a 360 in the air and is 0 otherwise. `rider.js` turns the skier about the upright axis by it (one line after the board pose). `p.best` is the best trick of the run, `{name,points}`.
 - **mountain**: `course()` in `src/ski.js` now drops the made-up rocks and cabins that would stand on another groomed piste (`nearestPiste`, not one of the trail's own ways). The random sequence is unchanged, so every other rock is where it was. Test in `tests/riding-open.test.js`.
 - **graphics**: the same rule in `src/mountain.js`: `groomedElsewhere(c,east,north)` near the top, used in `birch()` and for the loose boulders. If you rebuild the scenery from land cover (your item 6), please keep trees and rocks off the groomed pistes, because the rider now crashes into them. `p.draft` (0..1) is new: how deep the rider sits in another rider's slipstream, event `'draft'`.
 - **graphics**: no graphics commit had arrived for several hours, so I added plain looks for my features, in new files with small hooks in `src/rider.js`. Replace or restyle any of it.

@@ -115,8 +115,8 @@ function refreshMap(){
  }
 }
 function helpScreen(){
- panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs 2 seconds. Follow the blue edges to the finish marked MÅL. Air comes only from the real shape of the mountain.</p>'+
- [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Front flip / backflip, in the air','↑ ↓'],['Side flip, in the air','Q E'],['Snowboard: ride switch, or spin 180 in the air','X'],['Rocket boost, when it is switched on in Settings','Shift','B'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
+ panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs '+trialOf(settings.trial).penalty+' second'+(trialOf(settings.trial).penalty>1?'s':'')+'. Follow the blue edges to the finish marked MÅL. Air comes only from the real shape of the mountain.</p>'+
+ [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Front flip / backflip, in the air','↑ ↓'],['Side flip, in the air','Q E'],['Spin in the air: skis a 360, snowboard a 180. On the snow a snowboard turns to ride switch','X'],['Rocket boost, when it is switched on in Settings','Shift','B'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
  '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
 }
 function settingsScreen(){
@@ -159,7 +159,7 @@ function results(){
  // Free ski keeps the best score for the piste the run started on, per physics mode and gear.
  const scoreKey='score-'+key,bestScore=c.free?Math.max(p.score,read(scoreKey,0)):0;
  if(c.free&&p.score>read(scoreKey,0))save(scoreKey,p.score);
- const stats=c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Score',p.score],['Best score',bestScore]]:
+ const stats=c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Best trick',p.best?p.best.name+' · '+p.best.points:'—'],['Score',p.score],['Best score',bestScore]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(c.open?[p.east,p.north]:trailEnd(t),trails)):'';   // from where the rider really stopped
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');

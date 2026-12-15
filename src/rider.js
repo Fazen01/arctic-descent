@@ -179,6 +179,7 @@ export function makeRider(parent,ghost=false){
    m.pole.rotation.set(-.82-.41*tuck-.26*flight+.25*shift,side*(.05+.19*tuck),side*(.21+.21*flight+.8*sprawl),'ZXY');
   }
   if(board)boardLook.pose(p,body,head);
+  else if(p.stance)root.quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,-p.stance));   // skis spinning a 360 (tricks.js)
  }
  return {root,update};
 }

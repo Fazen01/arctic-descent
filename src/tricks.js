@@ -4,16 +4,19 @@
 //  p.roll   radians turned about the line of travel: positive is a side flip to the right
 //  p.trick  the last landing: {name,points,clean,crashed,flips,sides,spins,time}
 // On a snowboard (board.js) half turns of the board in the air count too: a 180, a 360.
-// A trick taken off switch is worth a quarter more.
+// A trick taken off switch is worth a quarter more. On skis a fresh press of input.swap in
+// the air throws a whole spin, a 360, the way the rider is steering; p.stance is the angle.
+//  p.best   the highest-scoring trick of the run, {name,points}, or null
 //  p.tricks landed tricks so far. Points go to p.score with the p.flow multiplier.
 // Inputs, all optional: input.flip (-1 front .. 1 back) and input.side (-1 left .. 1 right)
 // for sticks and dedicated keys. On the keys, a fresh press of tuck in the air is a front
 // flip and of brake a backflip. Holding jump and steering in the air is a side flip.
 const {abs,sign,min,max,round,exp,PI}=Math;
+const skis=p=>p.gear!=='board';
 const clamp=(n,a,b)=>max(a,min(n,b));
 const turn=2*PI;
 export function startTricks(p){
- Object.assign(p,{pitch:0,roll:0,pitchRate:0,rollRate:0,armFront:false,armBack:false,trick:null,tricks:0});
+ Object.assign(p,{pitch:0,roll:0,pitchRate:0,rollRate:0,armFront:false,armBack:false,trick:null,tricks:0,best:null});
 }
 // What the rider is asking for right now. Keys held since before take-off do not count,
 // so tucking over a roller never becomes a flip by accident.
@@ -46,9 +49,19 @@ function thrown(rate,ask,f,dt,early){
  if(ask)return rate+(ask*f.rate-rate)*(1-exp(-dt*f.set*(early?1:f.late)));
  return rate+(rate*f.open-rate)*(1-exp(-dt*5));
 }
+// Skis spin whole turns. Fun only starts one when there is air enough to bring it round.
+function skiSpin(p,input,f,dt,left){
+ const togo=abs(p.stanceGoal-p.stance);
+ if(input.swap&&togo<PI&&(!f.assist||left>=(togo+turn)/f.spin+.05)){
+   p.stanceGoal+=(sign(input.steer||0)||1)*turn;p.spins+=2;
+ }
+ const d=p.stanceGoal-p.stance,step=f.spin*dt;
+ if(d)p.stance=abs(d)<=step?p.stanceGoal:p.stance+sign(d)*step;
+}
 export function airTricks(p,input,dt,m,left=9){
  const fresh=p.flight<=dt*1.5,[flip,side]=wish(p,input,fresh),f=m.flip,early=p.flight<f.window;
- if(fresh){p.fakie=!!p.switch;p.spins=0}
+ if(fresh)p.fakie=!!p.switch;   // p.spins is counted in the air only and cleared on every landing and crash
+ if(skis(p))skiSpin(p,input,f,dt,left);
  p.pitchRate=f.assist?assisted(p.pitch,p.pitchRate,flip,f,dt,left):thrown(p.pitchRate,flip,f,dt,early);
  p.rollRate=f.assist?assisted(p.roll,p.rollRate,side,f,dt,left):thrown(p.rollRate,side,f,dt,early);
  p.pitch+=p.pitchRate*dt;p.roll+=p.rollRate*dt;
@@ -72,6 +85,7 @@ export function landTricks(p,m,slammed=false){
  let name=(p.fakie&&parts.length?'switch ':'')+parts.join(' + ');
  name=name.charAt(0).toUpperCase()+name.slice(1);
  p.spins=0;
+ if(skis(p))p.stance=p.stanceGoal=0;   // skis land pointing down the hill: what is left of a spin is shaken out or becomes the fall
  if(verdict<2){
    const turns=abs(flips)+abs(sides)+spins,kinds=!!flips+!!sides+!!spins;
    let points=0;
@@ -82,6 +96,7 @@ export function landTricks(p,m,slammed=false){
    if(points){
      p.trick={name,points,clean:!verdict,crashed:false,flips,sides,spins,flow:p.flow,time:p.time};
      p.score+=points;p.tricks++;
+     if(!p.best||points>p.best.points)p.best={name:(verdict?'Sketchy ':'')+name,points};
      if(turns&&!verdict){p.flow=min(5,p.flow+.5)}
      p.flowTime=4;
      p.events.push('trick');

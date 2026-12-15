@@ -50,7 +50,7 @@ export function crash(p,kind='hit',o={}){
  p.wreck={kind,what:o.what??null,time:p.time,total,side,power,speed:p.speed,axis,phase:'tumble',over:false,from,rest,spin};
  p.crash=total;p.crashes++;p.streak=0;p.flow=1;p.flowTime=0;
  p.speed=max(m.speed[0],p.speed*(f.keep[kind]??f.keep.hit));
- p.pitchRate=p.rollRate=0;p.lock=0;
+ p.pitchRate=p.rollRate=0;p.lock=0;p.spins=0;
  p.events.push('crash');
  return true;
 }
