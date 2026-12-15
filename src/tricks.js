@@ -2,7 +2,9 @@
 // judged by how close to upright the rider is when the skis meet the snow.
 //  p.pitch  radians turned about the hips: positive is a backflip, negative a front flip
 //  p.roll   radians turned about the line of travel: positive is a side flip to the right
-//  p.trick  the last landing: {name,points,clean,crashed,flips,sides,time}
+//  p.trick  the last landing: {name,points,clean,crashed,flips,sides,spins,time}
+// On a snowboard (board.js) half turns of the board in the air count too: a 180, a 360.
+// A trick taken off switch is worth a quarter more.
 //  p.tricks landed tricks so far. Points go to p.score with the p.flow multiplier.
 // Inputs, all optional: input.flip (-1 front .. 1 back) and input.side (-1 left .. 1 right)
 // for sticks and dedicated keys. On the keys, a fresh press of tuck in the air is a front
@@ -46,6 +48,7 @@ function thrown(rate,ask,f,dt,early){
 }
 export function airTricks(p,input,dt,m,left=9){
  const fresh=p.flight<=dt*1.5,[flip,side]=wish(p,input,fresh),f=m.flip,early=p.flight<f.window;
+ if(fresh){p.fakie=!!p.switch;p.spins=0}
  p.pitchRate=f.assist?assisted(p.pitch,p.pitchRate,flip,f,dt,left):thrown(p.pitchRate,flip,f,dt,early);
  p.rollRate=f.assist?assisted(p.roll,p.rollRate,side,f,dt,left):thrown(p.rollRate,side,f,dt,early);
  p.pitch+=p.pitchRate*dt;p.roll+=p.rollRate*dt;
@@ -58,21 +61,26 @@ const names=['','','Double ','Triple ','Quad '];
 export function landTricks(p,m,slammed=false){
  const off=max(lean(p.pitch),lean(p.roll)),f=m.flip;
  const flips=round(p.pitch/turn),sides=round(p.roll/turn);
- const verdict=slammed?2:off<f.clean?0:off<f.sketchy?1:2;
+ // A board that has not come all the way round lands across the line of travel.
+ const spins=p.spins||0,askew=abs((p.stanceGoal||0)-(p.stance||0));
+ let verdict=slammed?2:off<f.clean?0:off<f.sketchy?1:2;
+ if(verdict<2&&askew>.35)verdict=askew>1.1&&!f.assist?2:1;
  const parts=[];
  if(flips)parts.push((names[abs(flips)]??abs(flips)+'x ')+(flips>0?'backflip':'front flip'));
  if(sides)parts.push((names[abs(sides)]??abs(sides)+'x ')+'side flip '+(sides>0?'right':'left'));
- let name=parts.join(' + ');
+ if(spins)parts.push(String(spins*180));
+ let name=(p.fakie&&parts.length?'switch ':'')+parts.join(' + ');
  name=name.charAt(0).toUpperCase()+name.slice(1);
+ p.spins=0;
  if(verdict<2){
-   const turns=abs(flips)+abs(sides);
+   const turns=abs(flips)+abs(sides)+spins,kinds=!!flips+!!sides+!!spins;
    let points=0;
-   if(turns)points=(500*abs(flips)**1.4+600*abs(sides)**1.4)*(flips&&sides?1.5:1)+60*p.flight;
+   if(turns)points=((500*abs(flips)**1.4+600*abs(sides)**1.4+150*spins**1.3)*(kinds>1?1.5:1)+60*p.flight)*(p.fakie?1.25:1);
    else if(p.flight>1.5){points=80*p.flight;name='Big air'}
    if(turns&&name===p.trick?.name&&!p.trick.crashed)points*=.6;   // the same trick twice running is worth less
    points=round(points*(verdict?.5:1)*p.flow/10)*10;
    if(points){
-     p.trick={name,points,clean:!verdict,crashed:false,flips,sides,flow:p.flow,time:p.time};
+     p.trick={name,points,clean:!verdict,crashed:false,flips,sides,spins,flow:p.flow,time:p.time};
      p.score+=points;p.tricks++;
      if(turns&&!verdict){p.flow=min(5,p.flow+.5)}
      p.flowTime=4;
@@ -81,7 +89,7 @@ export function landTricks(p,m,slammed=false){
    // What is left of the lean is shaken out on the snow.
    p.pitch-=flips*turn;p.roll-=sides*turn;
  }else{
-   p.trick={name:name||(off>.2?'Flip':'Landing'),points:0,clean:false,crashed:true,flips,sides,flow:p.flow,time:p.time};
+   p.trick={name:name||(off>.2?'Flip':'Landing'),points:0,clean:false,crashed:true,flips,sides,spins,flow:p.flow,time:p.time};
    p.flow=1;p.flowTime=0;
  }
  if(verdict<2)p.pitchRate=p.rollRate=0;   // a crash carries the rotation on (crash.js)

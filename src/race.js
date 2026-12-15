@@ -41,13 +41,23 @@ export function referenceRun(lane,mode){
  const L=lane.trail.length,limit=bendLimits(lane,mode);
  // Where the real terrain drops away, full speed can end in a wipeout (Realistic landings).
  // A racer knows the piste: find those take-offs and slow down for them until the run is clean.
+ const drops=new Set();
+ const ease=(from,to)=>{
+   for(let i=max(0,from-14);i<=min(L+1,from+4);i++)limit[i]=min(limit[i],to(i));
+   for(let i=L;i>=0;i--)limit[i]=min(limit[i],sqrt(limit[i+1]**2+2*3));
+ };
  for(let pass=0;pass<12;pass++){
    const run=tuckedRun(lane,mode,limit);
-   if(!run.wipeout)return run;
+   if(!run.wipeout){
+     if(!drops.size)return run;
+     break;
+   }
    const [from,speed]=run.wipeout;
-   for(let i=max(0,from-14);i<=min(L+1,from+4);i++)limit[i]=min(limit[i],speed*.9);
-   for(let i=L;i>=0;i--)limit[i]=min(limit[i],sqrt(limit[i+1]**2+2*3));
+   drops.add(from);ease(from,()=>speed*.9);
  }
+ // The rivals ride either side of this line and a little above or below its pace, so
+ // leave them room to spare at every drop that needed slowing for.
+ for(const from of drops)ease(from,i=>limit[i]*.85);
  return tuckedRun(lane,mode,limit);
 }
 function tuckedRun(lane,mode,limit){

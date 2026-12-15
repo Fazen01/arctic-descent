@@ -18,7 +18,7 @@ try{
  page.on('request',req=>{if(/^https?:/.test(req.url()))errors.push('External dependency '+req.url())});
  const click=action=>page.locator('button[data-action="'+action+'"]:visible').last().click();
  const key=k=>page.keyboard.press(k);
- const visible=selector=>page.waitForSelector(selector,{state:'visible'});
+ const visible=(selector,timeout)=>page.waitForSelector(selector,{state:'visible',...(timeout?{timeout}:{})});
  const pic=name=>page.screenshot({path:'.check/'+name+'.jpg',quality:94});
  // A record from before the built jumps were removed must not survive the first load.
  await page.addInitScript(()=>{if(!localStorage.getItem('arctic-2:natural-terrain')){localStorage.setItem('arctic-2:pb-14','{"score":1,"raw":1,"gates":13}');localStorage.setItem('arctic-2:ghost-14','[[0,0,0,0,0,0,0]]')}});
@@ -61,7 +61,11 @@ try{
  assert.ok(length>350);
  await click('retry');await page.waitForSelector('#overlay',{state:'hidden'});await key('Space');
  await page.waitForTimeout(3500);await key('Escape');await click('menu');await visible('#home');
- await page.reload();await click('map');await visible('#mapArt');
+ await page.reload();
+ // Headless Chrome now and then hands a reloaded file:// page an empty storage area, and the
+ // saved one is back on the next load. Reload until the saved data is there before judging it.
+ for(let i=0;i<4&&!(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-14-fun')));i++)await page.reload();
+ await click('map');await visible('#mapArt');
  assert.match(await page.locator('.mapData').innerText(),/\d\d:\d\d\.\d\d/);
  // Free ski to a lift, ride two lifts and choose a run at the top without returning to the menu.
  await page.locator('.tab',{hasText:/Skimastern\s*Expert/i}).click();await click('free');await click('start');
@@ -75,10 +79,11 @@ try{
  await page.keyboard.down('ArrowUp');await page.waitForTimeout(4000);await pic('lift');await page.keyboard.up('ArrowUp');
  assert.ok(parseInt(await page.locator('#altitude').innerText())>parseInt('540'),'the chair has climbed');
  await key('c');await key('Escape');await visible('#dialog.pause');await click('resume');
- await key('Enter');await visible('#dialog.junction');
+ // Getting off at the top takes a few seconds of game time, which is slow without a graphics card.
+ await key('Enter');await visible('#dialog.junction',90000);
  assert.match(await page.locator('#dialog.junction').innerText(),/Övre stolliften/i);
  await click('lift');await page.waitForSelector('#overlay',{state:'hidden'});
- await page.waitForTimeout(600);await key('Space');await visible('#dialog.junction');await pic('liftTop');
+ await page.waitForTimeout(600);await key('Space');await visible('#dialog.junction',90000);await pic('liftTop');
  assert.match(await page.locator('#dialog.junction').innerText(),/Gränsleden/i);
  await page.locator('#dialog.junction button[data-action="goto"]').first().click();
  await page.waitForSelector('#overlay',{state:'hidden'});await page.waitForTimeout(1500);

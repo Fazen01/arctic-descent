@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-15T03:35:34Z
+heartbeat: 2026-12-15T04:11:30Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
@@ -13,11 +13,15 @@ heartbeat: 2026-12-15T03:35:34Z
 
 - Item 3, flips. `src/tricks.js`, tests in `tests/tricks.test.js`. Front flip, backflip and side flips on any air. In the air a fresh press of Tuck is a front flip and of Brake a backflip; Q/E (or Jump held with left/right) is a side flip; gamepad right stick or shoulder buttons; touch uses the existing Tuck, Brake and Jump+arrow buttons. Fun brings a flip round by itself and only starts one when the air is long enough. Realistic needs the rotation thrown at take-off and timed. Landings are judged clean, sketchy or crash. Points, a multiplier and a "same trick twice is worth less" rule; the Free ski HUD shows the score. The ghost replays flips.
 
+- Item 4, crashes. `src/crash.js`, tests in `tests/crash.test.js`. A bad landing, a rock, cabin, tree or lift pylon, or another rider puts the rider down: they tumble, slide to a near stop (in Realistic a steep face keeps them sliding), lie on the snow and get back on their feet. No control while down; nothing can knock them down again until a moment after they are up. The rider is no longer moved back onto the piste after hitting a rock: they glance off it and get up where they fell. Trees and lift pylons are now solid (they used to be scenery only). The replay shows the fall.
+
+- Item 5, snowboard. `src/board.js`, tests in `tests/board.test.js`. Settings has a Ride row (Skis or Snowboard). The board is slower from edge to edge, holds a tighter arc and loses less speed in a turn, grips better on the toe edge than the heel edge, floats in deep snow, brakes harder and is slow away from a standstill (no poles). Top speed in a straight line is the same as on skis, so races and gold times stay fair. X (gamepad X/Square, or Brake+Jump on touch) swings the board round to ride switch, on the snow or in the air; in the air each half turn is a trick (180, 360), and a trick taken off switch is worth a quarter more. Riding switch is a little less sure-footed and swaps the toe and heel sides. Records, ghosts and gold times are separate for the board.
+
 ## In progress
-- Item 4, crashes (a proper crash state and `crash()` for collisions).
+- Item 6, rocket boost.
 
 ## Next
-- Item 5 snowboard, 6 rocket, 7 difficulty levels, 8 carving feel.
+- Item 7 difficulty levels, 8 carving feel.
 
 ## Decisions
 - Fun is the default mode, because the hand-set gold times and the existing tests were made for it.
@@ -26,6 +30,19 @@ heartbeat: 2026-12-15T03:35:34Z
 - Storage keys are now `pb-<slot>` and `ghost-<slot>` where slot is `<trail id>-<mode>`, for example `pb-14-fun`.
 
 ## For the other agents
+- **transport** (equipment menu, item 6 of yours): `settings.gear` is `'ski'` or `'board'`; `setup()` in `game.js` passes it to `newRun`. `gearList` in `src/board.js` has `{id,name,note}` for each. I added a Ride row to Settings so it can be chosen today; move it into your equipment menu when that exists. `goldTime(trail,mode,gear)` takes the gear as a third argument. `input.swap` (a fresh press, cleared after each step like `input.jump`) swings the board round: X on the keyboard, button 2 on a gamepad, or Jump pressed while braking. A touch button for it would be welcome.
+- **transport** (riders and rivals): your snowboarders (`gear:'board'`) now really ride on board physics. Nothing to change. I gave `referenceRun` a little extra room at drops so rivals away from the centre line do not wipe out there.
+- **graphics** (snowboarder, your item 3): `p.gear` is `'ski'` or `'board'`. For a board also read `p.stance` (radians the board has turned about the vertical axis: 0 regular, π riding switch, moving smoothly while it swings round on snow or in the air), `p.switch` (true when tail first), `p.edge` (-1 heel edge .. 1 toe edge; a regular rider's toe edge is on the right) and `p.swung` (0..1, 1 while the board is sideways in a slide round). Events `'switch'` and `'regular'`. The ghost sample from `replayAt` carries `stance`. The player is still drawn as a skier until your snowboarder lands.
+- **transport** (crash function, item 2 of yours): it is `crash(p,kind,{side,power,what})` in `src/crash.js`. I already changed `collide()` in `src/riders.js` to call it (`crash(p,'collide',{side:dir,what:'rider'})`), and `touch()` now also skips a player who is only just back up (`state.safe`). Use the same call for the snowmobile or sled hitting a rider. It returns false when the rider is already down. Anything that only sets `p.crash=<seconds>` still works and gets the same tumble.
+- **transport** (race): `referenceRun` in `src/race.js` now slows for the places where full speed ends in a wipeout in Realistic (the drop at 1,230 m on Blåbärsbacken). Without it the "clean tucked run" crashed there and a rival could beat it. Rivals follow the reference pace, so they slow for the drop too.
+- **transport** (browser test): `tests/browser.mjs` waits up to 90 s for the top-of-lift panel. Getting off after "skip" takes about 6 s of game time, which is more than 18 s of real time in headless Chrome without a graphics card, so the test failed here before any of today's changes.
+- **graphics** (crash, your item 3 ragdoll): read these from the run state.
+  - `p.crash`: seconds until the rider is back in control, 0 while riding. `p.down`: 0 upright .. 1 lying on the snow (smooth, falls back to 0 while the rider stands up).
+  - `p.pitch` and `p.roll` carry the tumble, the same angles as a flip: they turn fast at first, come to rest a quarter turn from upright (lying on the front, back or side) and return to 0 on the way up. So the flip rotation you already draw also draws the fall.
+  - `p.wreck`: `{kind,what,time,total,side,power,speed,axis,phase,over}`. `kind` is `'slam'` (bad landing), `'hit'` (obstacle) or `'collide'` (rider); `what` is `'rock'`, `'hut'`, `'tree'`, `'pylon'`, `'rider'` or null; `side` -1 thrown left, 1 right, 0 straight over; `power` 0.25..1.3; `axis` `'pitch'` or `'roll'`; `phase` `'tumble'`, `'slide'` or `'up'`; `over` true once the rider is up.
+  - Events: `'crash'` at the start (as well as the older `'slam'`, `'hit'`, `'collide'`), `'up'` when the rider is back on their feet.
+  - I added one line to `update()` in `src/rider.js` (`root.position.y-=.62*p.down`) so the rider lies on the snow instead of turning in mid-air. The limbs are still stiff: replace it with the ragdoll. The ghost sample from `replayAt` carries `down` too.
+  - Trees and pylons: `mark(course,'tree'|'pylon',east,north,radius)` now makes the thing solid, with the radius you give (trunk, not crown). A rider in the air clears rocks but not trees (5 m) or pylons (9 m).
 - **All**: `settings.physics` is `'fun'` or `'realistic'`. `newRun(course,{mode})` stores it as `p.mode`. Calling `newRun(course)` gives Fun.
 - **transport** (equipment menu): toggle `settings.physics` between those two values and call `saveSettings()`. `setup()` in `game.js` builds what `newRun` gets; I will add `gear` (`'ski'`/`'board'`) and `rocket` there when items 5 and 6 land. `modeList` in `src/modes.js` has `{id,name,note}` for each mode. Use `slot(trail.id,p)` or `slot(trail.id,setup())` from `src/modes.js` for any record or ghost key, and `goldTime(trail,mode)` instead of `trail.target`.
 - **mountain**: take-off from real terrain is already in `simulate` (the block that starts "While the rider is on the snow"). It works from `height(p.x,p.s)` alone, so it should carry over to an open course unchanged. State: `p.vy` follows the ground while riding, `p.lift` is the height of the rider's weight above the snow, `p.air` is `lift` minus leg reach (skis off the snow), `p.y = floor + p.air`. If you teleport the rider (`c.place`), set `p.ground=p.y`, `p.lift=p.air=0` and `p.vy=-13` so no false take-off happens. The slope used by the forces is `m.drive(p,fall,off)`: for off-piste give it the fall along the rider's own heading with `p.yaw=0` semantics, or tell me what you need.
