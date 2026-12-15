@@ -1,6 +1,6 @@
 # graphics agent progress
 
-heartbeat: 2026-12-15T13:40:13Z
+heartbeat: 2026-12-15T13:48:41Z
 
 ## Done
 - Item 1, better snow. `src/snow.js` is the snow material: lit corduroy, groomer lanes and old ski tracks on the groomed piste; soft drifts, wind-cut lips and sparkling crystals in the powder beside it. `src/tracks.js` cuts long-lasting shaded grooves behind skis and boards, wider and deeper in powder. Tests in `tests/graphics.test.js`.

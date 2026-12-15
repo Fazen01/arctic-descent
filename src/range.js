@@ -75,7 +75,7 @@ void main(){
  if(climate==1.)horizon=mix(vec3(.49,.54,.73),vec3(.95,.67,.42),pow(glow,8.));
  vec3 color=mix(material,horizon,air);
  color+=pow(glow,36.)*vec3(.064,.039,.014);
- if(climate==2.)color=mix(color,vec3(.55,.691,.842),1.-exp(-d*.0018));
+ if(climate==2.)color=mix(color,vec3(.45,.55,.69),1.-exp(-d*.0034));
  if(climate==3.)color*=vec3(.067,.142,.312);
  gl_FragColor=vec4(color,1.);
  #include <colorspace_fragment>
