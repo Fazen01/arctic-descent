@@ -77,7 +77,7 @@ try{
  await page.locator('.tab',{hasText:/Skimastern\s*Expert/i}).click();await click('trial');
  assert.match(await page.locator('#modeHelp').innerText(),/\+4 s per miss.*Snowboard.*Rocket.*Hard/i);
  await click('start');await page.waitForSelector('#overlay',{state:'hidden'});
- assert.match(await page.locator('#hint').innerText(),/switch.*rocket/i);
+ assert.match(await page.locator('#hint').innerText(),/switch[\s\S]*rocket/i);
  await page.keyboard.down('w');await page.keyboard.down('Shift');await page.waitForTimeout(2500);
  assert.ok(await page.evaluate(()=>{const bar=document.querySelector('#fuel');return !!bar&&!bar.hidden&&parseFloat(bar.firstChild.style.width)<100}),'the fuel bar shows and has gone down');
  await pic('rocket');await page.keyboard.up('Shift');await key('x');

@@ -19,7 +19,9 @@ export function startCarve(p){
 }
 // How fast the edge goes in, as a share of the mode's steering rate: quicker through the
 // flat of the ski than at full lean, and quicker still in the light moment of a linked turn.
-export const bite=(p,m)=>1+m.carve.bite*(1-min(1,abs(p.turn)))+m.carve.float*p.pop;
+// In deep snow (off is 1 there) everything answers more slowly, a board less so than skis
+// because it floats (m.sink).
+export const bite=(p,m,off=0)=>(1+m.carve.bite*(1-min(1,abs(p.turn)))+m.carve.float*p.pop)*(1-m.deepSteer*m.sink*off);
 // How far the rider leans for the edge they have set: little at walking pace, all the way at speed.
 export const bank=(p,m)=>m.carve.upright+(1-m.carve.upright)*fade(4,22,p.speed);
 // Returns the speed in m/s the rider gains on this step from a linked turn (usually 0).

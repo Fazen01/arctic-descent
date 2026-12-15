@@ -26,6 +26,9 @@ export const modes={
   // turn gives back, how much quicker the edge goes in through the flat of the ski and in
   // the light moment after a linked turn, and the share of full lean shown at walking pace.
   carve:{edge:.35,hold:.35,quick:.32,kick:.8,bite:.3,float:.5,upright:.55},
+  // Slipstream behind another rider (feel.js): a steady pull in m/s² and the air drag taken away.
+  // deepSteer is how much slower the edges answer in deep snow.
+  draft:[1.2,0],deepSteer:.3,
   // A close call counts inside this gap in metres, and gives this much speed at most.
   margin:1.6,kick:1.5,
   // Flips: top rate in rad/s, how fast it builds, and how far from upright a landing may be.
@@ -50,6 +53,7 @@ export const modes={
   fall:{time:[1.8,2.8],up:.7,keep:{slam:.5,hit:.45,collide:.45},slide:[2.5,.6],pull:1,safe:.6},
   rocket:{thrust:9,burn:2,refill:13,rest:1.2,spark:.2,lift:.15,top:1.2,gold:.85},
   carve:{edge:.35,hold:.45,quick:.6,kick:.3,bite:.15,float:.8,upright:.4},
+  draft:[0,.0011],deepSteer:.4,
   // A rotation is set in the first moments after take-off. Later the rider can only
   // stay tucked to keep it fast or open up to slow it (open is the share of the rate kept).
   flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62},

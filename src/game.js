@@ -451,6 +451,7 @@ function onEvent(e){
  if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
  if(e==='slam'){audio.play('hit');notice('Wipeout',1.2,'#ffb094')}
  if(e==='switch')notice('Riding switch',.8);
+ if(e==='draft'&&flash<=0)notice('Slipstream',.7,'#acffdf');
  if(e==='link'&&p.links>=4&&p.links%4===0&&flash<=0)notice('Linked turns  ×'+p.links,.6,'#acffdf');
  if(e==='boost')audio.play('jump');
  if(e==='empty')notice('Rocket empty',.9,'#ffb094');

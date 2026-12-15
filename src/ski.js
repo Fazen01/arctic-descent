@@ -1,6 +1,6 @@
 import {survey,route,elevation,angleDiff} from './earth.js';
 import {modeOf,pace,trialOf} from './modes.js';
-import {feel,startFeel} from './feel.js';
+import {feel,startFeel,slipstream} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
 import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
@@ -171,7 +171,7 @@ export function simulate(c,p,input,dt=stepSize){
  if(out||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=open?0:ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
- p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m)));   // carve.js: how the edge bites
+ p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m,off)));   // carve.js: how the edge bites
  p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
  p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
  p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
@@ -184,7 +184,7 @@ export function simulate(c,p,input,dt=stepSize){
  const fall=open?clamp(c.slope(x,s,p.yaw),-1.1,m.slope[1]):clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
  if(open)p.yaw=0;   // the slope is already measured along the skis
  const thrust=p.rocket?rocket(p,m.rocket,boost,dt):0,rebound=carving(p,m,dt,grounded,off);   // linked turns give a little back
- p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust)*dt+rebound,m.speed[0],topSpeed(p,m,thrust));
+ p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust+slipstream(p,m))*dt+rebound,m.speed[0],topSpeed(p,m,thrust));
  if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
  if(open)p.yaw=line+yaw;
  const homestretch=open?0:ease(t.length-65,t.length-10,s);

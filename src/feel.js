@@ -7,7 +7,9 @@
 //  p.thrill  0..1    jumps up on a close call and fades in about a second
 //  p.close   the last close call: {kind,gap,side,power,points,flow,time}; side is -1 left, 1 right
 //  p.flow    1..5    multiplier built by close calls in a row; p.score is the points so far
-// Every close call also pushes the event 'close'.
+//  p.draft   0..1    how deep the rider sits in the slipstream of a rider just ahead
+// Every close call also pushes the event 'close'. Tucking in behind another rider pushes
+// 'draft' once, and slipstream() gives the pull the rider gets from it.
 import {angleDiff} from './earth.js';
 import {modeOf} from './modes.js';
 import {crash} from './crash.js';
@@ -31,6 +33,7 @@ function seed(c){
  for(const o of c.huts??[])mark(c,'hut',...c.xy(o.x,o.s),o.r).own=true;
 }
 const body=.3;   // half the width of a rider
+const draftReach=11,draftWidth=1.5;   // how far behind and to the side a slipstream is felt, in metres
 // Trees, pylons and loose rocks are solid. Running into one is a crash (crash.js). A
 // rider in the air clears a rock but not a tree or a pylon.
 const tall={tree:5,pylon:9};
@@ -49,6 +52,9 @@ function pass(c,p,m,item,east,north,ve,vn){
  if(ahead>0){
    item.ahead=p;
    if(gap<3)p.near=max(p.near,(1-max(0,gap)/3)*(1-ahead/20));
+   // Right behind another rider, in the hole they punch in the air.
+   if(item.kind==='rider'&&ahead>1.2&&ahead<draftReach&&abs(side)<draftWidth)
+     p.wake=max(p.wake,(1-(ahead-1.2)/(draftReach-1.2))*(1-abs(side)/draftWidth));
    return;
  }
  if(item.ahead!==p)return;
@@ -65,13 +71,13 @@ function pass(c,p,m,item,east,north,ve,vn){
  p.events.push('close');
 }
 export function startFeel(p){
- Object.assign(p,{rush:0,gees:0,rumble:0,near:0,thrill:0,close:null,closeCalls:0,flow:1,flowTime:0,score:0,head:null});
+ Object.assign(p,{rush:0,gees:0,rumble:0,near:0,thrill:0,close:null,closeCalls:0,flow:1,flowTime:0,score:0,head:null,draft:0,wake:0});
 }
 export function feel(c,p,dt){
  const m=modeOf(p.mode),grounded=p.air<=.001;
  if(!c.seeded)seed(c);
  const [east,north]=c.xy(p.x,p.s),head=c.bearing(p.s)+p.yaw,ve=sin(head),vn=cos(head);
- p.near=0;
+ p.near=0;p.wake=0;
  const a=floor(east/cell),b=floor(north/cell);
  for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
    const list=c.hazards.get(i+4096*j);
@@ -79,6 +85,10 @@ export function feel(c,p,dt){
  }
  if(c.movers)for(const item of c.movers)pass(c,p,m,item,east,north,ve,vn);
  const k=r=>1-exp(-dt*r);
+ // The slipstream builds and fades over about half a second, and only counts at speed on the snow.
+ const wake=grounded&&!p.crash&&p.speed>9?p.wake:0,was=p.draft;
+ p.draft+=(wake-p.draft)*k(wake>p.draft?4:2.5);
+ if(was<.45&&p.draft>=.45)p.events.push('draft');
  p.thrill*=exp(-dt*1.7);
  if(p.flowTime>0&&(p.flowTime-=dt)<=0)p.flow=1;
  const turning=p.head===null||!grounded?0:angleDiff(head,p.head)/dt*p.speed/9.81;
@@ -88,3 +98,6 @@ export function feel(c,p,dt){
  p.rush+=(pace**.85*(.86+.14*p.tuck)+.22*p.thrill+.25*(p.rocket?.burn??0)-p.rush)*k(3.2);
  p.rumble+=(clamp(pace*(.5*p.off+.7*p.skid)+.7*p.spring,0,1)-p.rumble)*k(10);
 }
+// The pull a rider gets from another rider's slipstream, in m/s². m.draft is [a steady
+// pull, a share of the air drag removed] at the heart of the slipstream.
+export const slipstream=(p,m)=>p.draft?p.draft*(m.draft[0]+m.draft[1]*p.speed*p.speed):0;
