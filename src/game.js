@@ -8,7 +8,8 @@ import {createOverview} from './overview.js';
 import {audioEngine} from './sound.js';
 import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailsFrom,pistesBeside,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
 import {createLiftView} from './liftview.js';
-import {createTraffic,createBystanders} from './riders.js';
+import {createTraffic,createBystanders,withNeighbours} from './riders.js';
+import {surface} from './offpiste.js';
 import {createRidersView} from './ridersview.js';
 import {createRace,raceLevels,levelOf,fieldSizes,ordinal} from './race.js';
 import {drive,rigValues} from './vehicles.js';
@@ -349,6 +350,8 @@ function start(hop=false,opts={}){
     // Other skiers and snowboarders share the piste in every mode. A time trial has only a couple, near the edges.
     traffic=c.traffic=createTraffic(c,{mode:settings.physics,trial:!roam,count:settings.performance?(roam?3:1):undefined});
    }
+   // On the open mountain the pistes beside the one the run starts on have riders too.
+   if(c.open)traffic=c.traffic=withNeighbours(traffic,pistesBeside(t,trails,settings.performance?1:2),{mode:settings.physics,ground:surface,count:settings.performance?2:3});
    c.movers=traffic.movers;
    p=rig?(rig.kind==='sled'?newSled(c,setup(),opts.at):newSnowmobile(c,setup())):newRun(c,setup());
    if(opts.at&&c.open&&!rig)c.place(p,opts.at.east,opts.at.north,opts.at.heading,2);
@@ -389,7 +392,7 @@ function raceScreen(){
   row('Piste','<span class="pickRow">'+arrow(-1,'left','Previous piste')+'<b>'+badge(t)+t.name+'</b>'+arrow(1,'right','Next piste')+'</span>')+
   row('Rivals',toggle('rivals',settings.rivals))+row('Level',toggle('raceLevel',levelOf(settings.raceLevel).name))+
   row('Best result','<b class="value">'+(best?ordinal(best.place)+' · '+format(best.time):'—')+'</b>')+
-  '<p class="note">'+length(t.length)+' · '+distance(t.drop)+' drop · '+modeOf(settings.physics).name+' physics</p>'+
+  '<p class="note">'+length(t.length)+' · '+distance(t.drop)+' drop · '+modeOf(settings.physics).name+' physics'+(vehicleOf(settings.gear)?' · ridden on skis':settings.gear==='board'?' · on your snowboard':'')+'</p>'+
   '<div class="stack after">'+button('startRace','Start race','flag',true)+'</div>');
 }
 function raceResults(){
@@ -434,7 +437,7 @@ function boardLift(lift){
   try{
    if(!view)view=createView(world);
    liftView??=createLiftView(view.scene);view.onCamera=aimCamera;
-   c=liftCourse(lift,c?.trail.climate??0);p=newLiftRide(c,elapsed);record=savedBest=null;
+   c=liftCourse(lift,c?.trail.climate??0);p=newLiftRide(c,elapsed,{gear:afoot||!vehicleOf(settings.gear)?setup().gear:undefined});record=savedBest=null;
    traffic=null;vehicleView?.hide();
    ridersView??=createRidersView(view.scene);
    watchers=createBystanders(pistesBeside(lift,trails),{ground:elevation,count:settings.performance?2:4});
@@ -532,10 +535,13 @@ function drawHud(){
    notice({keys:'Hold ↑ to push off · ← → turn it round',pad:'Hold RT to push off · stick turns it round',touch:'Hold Push to get going · arrows turn it round'}[device()],2.4);
  }
  if(c.race){
-   const place=race.placeOf(p);
-   if(p.time>=.6&&$('gates').dataset.value!=='race'+place){
-     $('gates').innerHTML=icon('cup')+ordinal(place)+' of '+(race.riders.length+1);
-     $('gates').dataset.value='race'+place;
+   // Position, and the rider to beat: the one just ahead, or the one chasing when in the lead.
+   const rows=race.standings(p),at=rows.findIndex(r=>r.you),place=at+1,other=rows[at?at-1:1];
+   const gap=other&&!p.done&&!other.done?Math.round(Math.abs(other.s-rows[at].s)/2)*2:-1;
+   const tag='race'+place+(gap<0?'':other.name+gap);
+   if(p.time>=.6&&$('gates').dataset.value!==tag){
+     $('gates').innerHTML=icon('cup')+ordinal(place)+' of '+(race.riders.length+1)+(gap<0?'':'<small>'+(at?other.name+' +'+distance(gap):'lead '+distance(gap))+'</small>');
+     $('gates').dataset.value=tag;
    }
    // On the start line everyone is level.
    if(p.time<.6&&$('gates').dataset.value!=='grid'){$('gates').innerHTML=icon('cup')+(race.riders.length+1)+' riders';$('gates').dataset.value='grid'}
