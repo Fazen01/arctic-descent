@@ -172,6 +172,28 @@ export function trailsFrom(point,trails,radius=170){
  return trails.map((trail,index)=>({trail,index,distance:gap(point,ends(trail).start),height:ends(trail).top}))
    .filter(o=>o.distance<=radius&&o.height<=h+8).sort((a,b)=>a.distance-b.distance||a.index-b.index);
 }
+// The pistes that run beside a lift, the ones a rider on it looks down on: at least a fifth
+// of the piste lies within 120 m of the lift line. Longest stretch alongside first.
+const beside=new Map();
+export function pistesBeside(lift,trails,limit=2){
+ if(!beside.has(lift.id)){
+   const line=[];
+   for(let u=0;u<=lift.length;u+=10)line.push(lift.line.at(u));
+   const rows=[];
+   for(const trail of trails){
+     if(trail.legs)continue;
+     const r=route(trail.ways);
+     let near=0,n=0;
+     for(let d=0;d<=r.length;d+=20,n++){
+       const at=r.at(d);
+       if(line.some(pt=>gap(pt,at)<120))near++;
+     }
+     if(near/n>=.2)rows.push({trail,alongside:near*20});
+   }
+   beside.set(lift.id,rows.sort((a,b)=>b.alongside-a.alongside).map(o=>o.trail));
+ }
+ return beside.get(lift.id).slice(0,limit);
+}
 // Everything a rider can do from the end of a run or the top of a lift.
 export function junction(point,trails,from=null){
  let runs=trailsFrom(point,trails),up=liftsFrom(point).filter(o=>o.lift!==from);

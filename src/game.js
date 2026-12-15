@@ -6,12 +6,12 @@ import nativeGrid from '../assets/terrain.bin';
 import {createView} from './view.js';
 import {createOverview} from './overview.js';
 import {audioEngine} from './sound.js';
-import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailsFrom,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
+import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailsFrom,pistesBeside,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
 import {createLiftView} from './liftview.js';
-import {createTraffic} from './riders.js';
+import {createTraffic,createBystanders} from './riders.js';
 import {createRidersView} from './ridersview.js';
 import {createRace,raceLevels,levelOf,fieldSizes,ordinal} from './race.js';
-import {drive} from './vehicles.js';
+import {drive,rigValues} from './vehicles.js';
 import {snowmobile,newSnowmobile,trailRadar,trailName,highest,lowestGround} from './snowmobile.js';
 import {sled,newSled,tipping} from './sled.js';
 import {createVehicleView} from './vehicleview.js';
@@ -63,8 +63,9 @@ let liftView,rate=1,resumeTo='';
 // The machine the player rides (vehicleview.js). `afoot` is true while a rider who chose a vehicle
 // is on skis or a board, after getting off it. `lastStart` is how the present run was started.
 let vehicleView,afoot=false,lastStart={};
-// Other riders on the piste (riders.js) and their models.
-let traffic=null,ridersView;
+// Other riders on the piste (riders.js) and their models. `watchers` are the riders on the
+// pistes beside a lift, seen from the ride up.
+let traffic=null,ridersView,watchers=null,cued=null,cuedPush=false;
 // Racing against computer riders (race.js). `racing` is the mode of the next start.
 let racing=false,race=null,lastPlace=0;
 const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
@@ -325,6 +326,7 @@ function start(hop=false,opts={}){
   try{
    if(!view)view=createView(world);
    ridersView??=createRidersView(view.scene);
+   watchers=null;cued=null;cuedPush=false;
    if(racing){
     // A mass-start race: the rivals line up beside the player on the same piste, without gates.
     race=createRace(t,{mode:settings.physics,level:settings.raceLevel,opponents:settings.rivals,course:c?.race&&c.trail===t?c:undefined});
@@ -418,7 +420,9 @@ function boardLift(lift){
    if(!view)view=createView(world);
    liftView??=createLiftView(view.scene);view.onCamera=aimCamera;
    c=liftCourse(lift,c?.trail.climate??0);p=newLiftRide(c,elapsed);record=savedBest=null;
-   traffic=null;ridersView?.hide();vehicleView?.hide();
+   traffic=null;vehicleView?.hide();
+   ridersView??=createRidersView(view.scene);
+   watchers=createBystanders(pistesBeside(lift,trails),{ground:elevation,count:settings.performance?2:4});
    goTime=acc=flash=0;rate=1;
    view.load(c,settings.performance,settings.climate);
    radarPath=makeRadarPath();
@@ -507,6 +511,11 @@ function drawHud(){
  $('time').textContent=mobile?'Snowmobile':sledding?format(p.time):c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
  // A sled turning too hard lifts its inside runner: say so while there is time to ease off.
  if(sledding&&Math.abs(tipping(p))>.45&&flash<=.1)notice('Tipping · ease off the wheel or brake',.45,'#ffe08a');
+ // A sled that has come to rest: say once how to get it going again, on the device in use.
+ if(sledding&&!cuedPush&&p.time>3&&p.speed<.2&&!p.crash&&!p.done&&flash<=0){
+   cuedPush=true;
+   notice({keys:'Hold ↑ to push off · ← → turn it round',pad:'Hold RT to push off · stick turns it round',touch:'Hold Push to get going · arrows turn it round'}[device()],2.4);
+ }
  if(c.race){
    const place=race.placeOf(p);
    if(p.time>=.6&&$('gates').dataset.value!=='race'+place){
@@ -522,6 +531,8 @@ function drawHud(){
    // On a marked trail the HUD names it, as the signs do.
    const where=V.reverse?'Reverse':V.trail?trailName(V.trail):'Off trail';
    if($('gates').dataset.value!=='on'+where){$('gates').innerHTML=icon(V.trail&&!V.reverse?'flag':'up')+where;$('gates').dataset.value='on'+where}
+ }else if(sledding&&V.walking){
+   if($('gates').dataset.value!=='walking'){$('gates').innerHTML=icon('up')+'Pushing the sled';$('gates').dataset.value='walking'}
  }else if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
    $('gates').dataset.value=String(c.free?'free':p.passed);
@@ -713,9 +724,10 @@ function frame(now){
    while(acc>=stepSize&&!p.done){
     if(p.vehicle)drive(c,p,input);else simulate(c,p,input);
     acc-=stepSize;input.jump=input.swap=false;
-    if(traffic){const [east,north]=c.xy(p.x,p.s);traffic.step({east,north,y:p.y,speed:p.speed,state:p})}
+    if(traffic){const [east,north]=c.xy(p.x,p.s);traffic.step({east,north,y:p.y,speed:p.speed,state:p,r:p.vehicle?rigValues(p).body:undefined})}
    }
    for(const e of p.events)onEvent(e);p.events.length=0;
+   liftCue();
    if(!p.done)audio.update(p);
    if(p.time>1&&frames<60){
     frameSum+=dt;frames++;
@@ -727,8 +739,21 @@ function frame(now){
 }
 function drawRiders(){
  if(!ridersView)return;
- if(!traffic||p.onLift){ridersView.hide();return}
+ if(p.onLift){
+   if(watchers)ridersView.update(watchers,...c.xy(p.x,p.s),settings.performance?220:340);else ridersView.hide();
+   return;
+ }
+ if(!traffic){ridersView.hide();return}
  ridersView.update(traffic,...c.xy(p.x,p.s),settings.performance?130:190);
+}
+// On the open mountain, coming near the bottom station of a lift: say once that stopping
+// there (or parking the snowmobile) is how to ride it.
+function liftCue(){
+ if(!c.open||p.done||p.dist<150||p.east===undefined)return;
+ const near=lifts.find(lift=>Math.hypot(p.east-lift.bottom[0],p.north-lift.bottom[1])<95)??null;
+ if(near===cued)return;
+ cued=near;
+ if(near)notice(near.name+' · '+(p.vehicle?.kind==='snowmobile'?'park here to ride it':'stop here to ride it'),1.9);
 }
 // A lift ride. Holding tuck runs the whole scene as a time-lapse, so the other chairs keep pace.
 function liftFrame(dt){
@@ -737,11 +762,15 @@ function liftFrame(dt){
  if(!input.tuck&&rate<1.04)rate=1;
  const step=dt*rate;
  elapsed+=step;acc+=step;input.assist=rate>1.5;
- while(acc>=stepSize&&!p.done){stepLift(c,p,input);acc-=stepSize}
+ let n=0;
+ while(acc>=stepSize&&!p.done){
+   stepLift(c,p,input);acc-=stepSize;
+   if(watchers&&(rate<1.5||n++%4===0))watchers.step();   // in a time-lapse the skiers below only hurry a little
+ }
  const events=p.events.splice(0);
  audio.update(p);
  flash-=dt;if(flash<=0)$('notice').style.opacity=0;
- liftView.update(p,c);view.draw(p,dt,settings,null,elapsed);drawHud();
+ liftView.update(p,c);drawRiders();view.draw(p,dt,settings,null,elapsed);drawHud();
  for(const e of events)liftEvent(e);
 }
 document.addEventListener('click',event=>{

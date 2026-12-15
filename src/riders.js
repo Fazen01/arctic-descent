@@ -65,9 +65,10 @@ export function createTraffic(source,setup={}){
  function playerOnLane(player){
    if(!player)return null;
    const q=lane.nearest(player.east,player.north);
-   return q&&{x:q[0],s:q[1],speed:player.speed,east:player.east,north:player.north,y:player.y};
+   return q&&{x:q[0],s:q[1],speed:player.speed,east:player.east,north:player.north,y:player.y,r:player.r};
  }
- // player: {east,north,y,speed,state} where state is the player's run state (to crash it), or null.
+ // player: {east,north,y,speed,state,r} where state is the player's run state (to crash it), or null.
+ // r is the player's radius in metres when it is not a rider's: a snowmobile or a sled is wider.
  // Returns the rider the player collided with on this step, if any.
  function step(player,dt=stepSize){
    const me=playerOnLane(player),field=[];
@@ -97,6 +98,20 @@ export function createTraffic(source,setup={}){
  }
  return {lane,riders,movers,step,target,mode};
 }
+// Riders to watch from a lift: skiers and snowboarders coming down the pistes beside it.
+// trailList is those pistes and setup.ground(east,north) the height of the snow that is
+// drawn there (on a lift ride that is the source elevation). The player is not among
+// them, so nobody collides. They ride in Fun physics, which shrugs off rough ground.
+// step() moves them all; each rider carries its own piste as r.lane for the view.
+export function createBystanders(trailList,setup={}){
+ const groups=trailList.map((trail,i)=>{
+   const lane=laneFor(trail);
+   if(setup.ground)lane.height=(x,s)=>setup.ground(...lane.xy(x,s));
+   return createTraffic(trail,{lane,mode:'fun',count:setup.count??4,seed:(trail.seed??1)+i*17});
+ });
+ const riders=groups.flatMap(g=>g.riders.map(r=>Object.assign(r,{lane:g.lane})));
+ return {groups,riders,movers:[],step(dt){for(const g of groups)g.step(null,dt)}};
+}
 // Give way to whoever is ahead and close: move the rider's line over (r.dodge),
 // and say whether it is tight enough to brake. others are {s,x,speed} on the same piste.
 export function giveWay(r,others){
@@ -122,9 +137,10 @@ export function aim(q,input,x,slope=0){
 }
 // The player (me, in world metres, with player.state as the run state) and rider r have met.
 // Returns true on the step they collide. Riders already down, or far apart in height, do not count.
+// me.r is the player's radius when they are on something wider than a rider (a vehicle).
 export function touch(r,me,player){
  const q=r.q;
- if(!me||r.cool||q.done||hypot(r.east-me.east,r.north-me.north)>=body*2+.08||abs(q.y-me.y)>=1.3)return false;
+ if(!me||r.cool||q.done||hypot(r.east-me.east,r.north-me.north)>=body+(me.r??body)+.08||abs(q.y-me.y)>=1.3)return false;
  const state=player.state;
  if(state&&(state.crash||state.safe))return false;   // down, or only just back up
  collide(q,state,sign(q.x-me.x)||1);

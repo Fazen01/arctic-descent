@@ -63,6 +63,9 @@ export function mount(c,p,rig,at){
 export function drive(c,p,input={},dt=1/120){
  if(p.done)return;
  const V=p.vehicle,rig=V.rig,m=modeOf(p.mode),k=rig[m.id];
+ // Speed taken off from outside since the last step (a collision with another rider,
+ // riders.js) comes off the machine too.
+ if(p.speed<abs(V.v)-1e-6)V.v=sign(V.v)*p.speed;
  p.time+=dt;p.lock=max(0,p.lock-dt);p.crash=max(0,p.crash-dt);
  const out=p.crash>stunned;
  if(out)input=idle;
