@@ -23,6 +23,8 @@ for(const mode of ['fun','realistic']){
          // On the groomed piste, between its edges, and on its surface.
          assert.ok(Math.abs(q.x)<traffic.lane.span(q.s)+3,t.name+' rider off the piste at '+q.s.toFixed(0)+' m');
          assert.ok(Math.abs(q.y-q.air-traffic.lane.height(q.x,q.s))<.01);
+         // Nobody is thrown into the sky: at a skier's pace the real pistes give very little air.
+         assert.ok(q.air<2.5,t.name+': a rider is '+q.air.toFixed(1)+' m up at '+q.s.toFixed(0)+' m, '+(i/120).toFixed(1)+' s in');
          const [east,north]=traffic.lane.xy(q.x,q.s);
          assert.ok(Math.abs(r.mover.east-east)<1e-9&&Math.abs(r.mover.north-north)<1e-9);
        }
@@ -135,6 +137,7 @@ test('riders to watch from a lift come down the pistes beside it, on the ground 
        assert.ok(Number.isFinite(q.s)&&Number.isFinite(q.x)&&Number.isFinite(q.y),lift.name);
        // On the source elevation, which is what a lift ride draws, and inside the piste.
        assert.ok(Math.abs(q.y-q.air-elevation(...r.lane.xy(q.x,q.s)))<1e-6,lift.name+': a rider is off the ground');
+       assert.ok(q.air<2.5,lift.name+': a rider is '+q.air.toFixed(1)+' m up');
        assert.ok(Math.abs(q.x)<=r.lane.span(q.s)+12);
        assert.deepEqual([r.east,r.north],r.lane.xy(q.x,q.s));
      }

@@ -44,9 +44,11 @@ export function createTraffic(source,setup={}){
      mover:{kind:'rider',east:0,north:0,r:body},input:{steer:0,tuck:false,brake:false,jump:false},
      parked:false,cool:0,dodge:0,east:0,north:0,y:0};
    riders.push(r);movers.push(r.mover);
-   // Spread down the run, the first one a little way below the start.
-   drop(r,min(L-90,70+(L-190)*(i+rnd()*.6)/count),0,r.pace*.8);
-   r.q.x=clamp(target(r,r.q.s)[0],-edge(r.q.s),edge(r.q.s));locate(r);
+   // Spread down the run, the first one a little way below the start, each on its own line.
+   // (The rider is put down where it will stand: moving it sideways afterwards would leave
+   // the ground it remembers at another height, and throw it into the air on the first step.)
+   const s=min(L-90,70+(L-190)*(i+rnd()*.6)/count);
+   drop(r,s,target(r,s)[0],r.pace*.8);
  }
  // The line a rider wants: a home line with rounded turns either side of it.
  function target(r,s){
