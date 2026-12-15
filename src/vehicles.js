@@ -19,6 +19,8 @@
 //  reverse   true while backing up
 //  wall      true while the edge of the elevation data stops it
 //  trail     the marked snowmobile trail it is on, or null (snowmobile only)
+//  tipping   seconds a sled has been turning harder than it can stand (sled only)
+//  walking   true while the rider pushes a sled along with the feet (sled only)
 // Events: 'land', 'heavy', 'slam' (landings), 'hit' (a solid thing at speed), 'bump' (the
 // same, slowly), 'roll' (rolled over on a steep side slope), 'tip' (a sled turned too hard),
 // 'wall' (stopped by the edge of the data), 'finish' (when the rig says the ride is over).
@@ -26,6 +28,7 @@ import {angleDiff,edgeDistance} from './earth.js';
 import {modeOf} from './modes.js';
 import {crash,fallen,strike,stunned} from './crash.js';
 import {feel} from './feel.js';
+import {rocket,boosting} from './rocket.js';
 
 const {abs,sin,cos,tan,atan,atan2,hypot,sqrt,min,max,sign,exp,PI}=Math;
 const clamp=(v,a,b)=>max(a,min(v,b)),mix=(a,b,t)=>a+(b-a)*t;
@@ -37,7 +40,8 @@ export const vehicleRules={
  parked:.05  // slower than this with nothing pushing it, a machine stands still
 };
 // A rig describes one kind of vehicle. rig.fun and rig.realistic hold its numbers for the
-// two physics modes (the fields are explained in snowmobile.js) and rig.force(V,p,k,sine,off)
+// two physics modes (the fields are explained in snowmobile.js), rig.rocket says whether it
+// can carry a rocket pack, and rig.force(V,p,k,sine,off)
 // returns {pull,resist}: the acceleration along the heading from engine and gravity, and
 // the size of everything that only ever opposes the motion (snow, air, brakes).
 export const rigValues=p=>p.vehicle.rig[modeOf(p.mode).id];
@@ -47,7 +51,7 @@ export const rigValues=p=>p.vehicle.rig[modeOf(p.mode).id];
 export function mount(c,p,rig,at){
  if(!c.open)throw new Error('Vehicles are ridden on the open mountain');
  p.vehicle={kind:rig.kind,rig,v:0,steer:0,throttle:0,brake:0,slip:0,load:0,skid:0,pitch:0,bank:0,travel:0,
-   reverse:false,held:0,wall:false,trail:null,tipping:0,rest:0};
+   reverse:false,held:0,wall:false,trail:null,tipping:0,rest:0,push:0,walking:false};
  if(at)c.place(p,at.east,at.north,at.heading,0);
  p.speed=0;p.record=[];p.tuck=0;
  const k=rigValues(p);
@@ -62,6 +66,11 @@ export function drive(c,p,input={},dt=1/120){
  p.time+=dt;p.lock=max(0,p.lock-dt);p.crash=max(0,p.crash-dt);
  const out=p.crash>stunned;
  if(out)input=idle;
+ // A rocket pack (rocket.js) pushes a vehicle whose rig takes one. Tuck and brake together
+ // also fire it, for touch screens, and then neither leans nor brakes.
+ const boost=!!rig.rocket&&boosting(p,input);
+ if(boost&&input.tuck&&input.brake)input={...input,tuck:false,brake:false};
+ const thrust=p.rocket&&rig.rocket?rocket(p,m.rocket,boost,dt):0;
  p.spring*=exp(-dt*8);
  const blend=rate=>1-exp(-dt*rate);
  const grounded=p.air<=.001,x=p.x,s=p.s;
@@ -80,16 +89,23 @@ export function drive(c,p,input={},dt=1/120){
  // The real slope under the machine: along the heading and across it, in drop per metre.
  const fall=clamp(c.slope(x,s,p.yaw,k.span,k.span),-1.6,1.6),flat=1/sqrt(1+fall*fall);
  const cross=clamp(c.slope(x,s,p.yaw+PI/2,k.half,k.half),-1.6,1.6);
+ const was=V.v;
  if(out){
    // Thrown off: the machine comes to rest by itself.
    V.v-=sign(V.v)*min(abs(V.v),(k.wreck??7)*dt);
  }else if(grounded){
    const f=rig.force(V,p,k,fall*flat,off,flat);
-   V.v+=f.pull*dt;
+   V.v+=(f.pull+thrust)*dt;
    // Snow, air and brakes can stop the machine but never push it backward.
    V.v-=sign(V.v)*min(abs(V.v),f.resist*dt);
- }else V.v-=k.drag*V.v*abs(V.v)*dt;
- V.v=clamp(V.v,-(k.reverse||0),k.max);
+ }else{
+   V.v+=(thrust-k.drag*V.v*abs(V.v))*dt;
+   if(thrust)p.vy+=thrust*m.rocket.lift*dt;   // in the air the rocket carries it further
+ }
+ // While it fires the rocket lifts the top speed. Afterwards the extra speed is kept until
+ // drag takes it away, but cannot be added to (as on skis, rocket.js).
+ const lifted=p.rocket?k.max*m.rocket.top:k.max;
+ V.v=clamp(V.v,-(k.reverse||0),thrust>0?lifted:max(k.max,min(was,lifted)));
  // Steering: the front skis set the arc, and the snow holds only so much sideways force.
  let rate=0;
  if(grounded&&!out){
@@ -98,12 +114,15 @@ export function drive(c,p,input={},dt=1/120){
    const most=abs(V.steer)*grip/speed;
    V.skid=mix(V.skid,abs(rate)>most&&speed>6?min(1,abs(V.steer)*(.35+V.brake)):0,blend(8));
    rate=clamp(rate,-most,most);
+   // Slower than a walk, the rider of a sled turns it round on the spot with the feet.
+   if(k.pivot&&speed<k.walk)rate+=V.steer*k.pivot*(1-speed/k.walk);
  }else if(!out){rate=V.steer*(k.airTurn??0);V.skid*=exp(-dt*6)}
  p.yaw=angleDiff(p.yaw+rate*dt,0);p.line=p.yaw;
  V.load=rate*V.v;
  p.lean=mix(p.lean,clamp(V.load/G,-1,1)*(k.lean??.5),blend(8));
- // A sled that turns harder than it can stand tips its rider out.
- if(k.tip&&grounded&&!p.crash&&!p.safe&&abs(V.load)>k.tip){
+ // A sled that turns harder than it can stand lifts its inside runner and, if the rider
+ // keeps the wheel over, tips them out. With the brakes dug in it stays down.
+ if(k.tip&&grounded&&!p.crash&&!p.safe&&abs(V.load)>k.tip&&V.brake<.5){
    V.tipping+=dt;
    if(V.tipping>k.tipTime&&crash(p,'slam',{side:sign(V.load),power:.5})){V.tipping=0;p.events.push('tip')}
  }else V.tipping=max(0,V.tipping-dt*2);

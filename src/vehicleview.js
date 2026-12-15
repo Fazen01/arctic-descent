@@ -4,6 +4,7 @@
 // the graphics agent may restyle or replace them. Keep update(p,c,dt), aim() and hide().
 import * as T from 'three';
 import {trailPosts} from './snowmobile.js';
+import {tipping} from './sled.js';
 import {machineFrame} from './seatlook.js';
 
 const up=new T.Vector3(0,1,0);
@@ -68,7 +69,52 @@ export function createVehicleView(view){
    // Lugs on the track that run backward as it turns.
    for(let i=0;i<9;i++)lugs.push(box(g,0x2c3744,0,.035,0,.4,.03,.045));
  }
- // The tracks in the snow: one per ski and one for the belt.
+ // The steering sled: two runners, a front ski that turns with the steering wheel, a seat on
+ // a tube frame, foot rests and brake claws. Local -z is forward, the origin is on the snow
+ // under the seat. `tilt` leans it outward when a turn lifts the inside runner.
+ const sledRoot=new T.Group(),tilt=new T.Group();root.add(sledRoot);sledRoot.add(tilt);
+ const fork=new T.Group(),wheel=new T.Group(),claws=[];
+ {
+   const g=tilt,frame=0xd8321f;
+   for(const side of [-1,1]){
+     // Runners with turned-up tips.
+     box(g,black,side*.25,.025,.2,.075,.03,.78);
+     box(g,black,side*.25,.062,-.24,.075,.03,.16).rotation.x=.55;
+     box(g,frame,side*.25,.05,.2,.04,.02,.6);
+     // Legs from the runners up to the seat.
+     rod(g,frame,[side*.25,.05,.0],[side*.17,.26,.08],.017);
+     rod(g,frame,[side*.25,.05,.48],[side*.17,.26,.4],.017);
+     // Side rails of the frame, running forward to the steering head.
+     rod(g,frame,[side*.17,.26,.42],[side*.17,.26,.02],.017);
+     rod(g,frame,[side*.17,.26,.02],[side*.05,.2,-.52],.017);
+     // Foot rests.
+     rod(g,steel,[side*.06,.19,-.4],[side*.3,.15,-.4],.016);
+     box(g,rubber,side*.26,.16,-.4,.1,.025,.07);
+     // Brake claws beside the seat: they swing down into the snow.
+     const claw=new T.Group();claw.position.set(side*.31,.2,.1);g.add(claw);
+     rod(claw,steel,[0,0,0],[0,.16,-.03],.013);
+     rod(claw,rubber,[0,.16,-.03],[0,.24,-.03],.02);
+     box(claw,steel,0,-.08,.05,.03,.17,.05);
+     claws.push(claw);
+   }
+   box(g,black,0,.285,.22,.4,.05,.46);                       // seat
+   box(g,0x26313f,0,.315,.22,.34,.02,.4);
+   box(g,black,0,.36,.47,.36,.14,.04).rotation.x=-.2;        // low back of the seat
+   rod(g,frame,[-.17,.26,.42],[.17,.26,.42],.017);
+   // Steering: the front ski, its fork and the column turn together; the wheel also spins.
+   fork.position.set(0,0,-.56);g.add(fork);
+   box(fork,black,0,.025,.02,.085,.03,.5);
+   box(fork,black,0,.062,-.3,.085,.03,.16).rotation.x=.55;
+   box(fork,frame,0,.05,.04,.045,.02,.36);
+   rod(fork,steel,[0,.05,.02],[0,.2,.04],.02);
+   rod(g,steel,[0,.2,-.52],[0,.5,-.3],.019);                  // steering column
+   wheel.position.set(0,.5,-.3);wheel.rotation.x=-.63;g.add(wheel);
+   const rim=new T.Mesh(new T.TorusGeometry(.125,.019,6,16),mat(black));rim.rotation.x=Math.PI/2;rim.castShadow=true;wheel.add(rim);
+   rod(wheel,steel,[-.12,0,0],[.12,0,0],.012);
+   rod(wheel,steel,[0,0,0],[0,0,.12],.012);
+   box(wheel,frame,0,.012,0,.05,.02,.05);
+ }
+ // The tracks in the snow: one per ski or runner, and one for the belt or the front ski.
  const marks=[view.tracks.emitter(),view.tracks.emitter(),view.tracks.emitter(.3)];
 
  // Marker posts of the real snowmobile trails: a red cross on a pole, as on the mountain.
@@ -97,6 +143,7 @@ export function createVehicleView(view){
    if(!V){hide();return}
    root.visible=true;
    mobile.visible=V.kind==='snowmobile';
+   sledRoot.visible=V.kind==='sled';
    posts.visible=mobile.visible;
    if(posts.visible&&!planted)plant();
    machineFrame(p,c,position,quaternion);
@@ -119,6 +166,18 @@ export function createVehicleView(view){
        marks[0].mark(spot(-.57,.55),spot(-.43,.55),deep);
        marks[1].mark(spot(.43,.55),spot(.57,.55),deep);
        marks[2].mark(spot(-.2,-1.2),spot(.2,-1.2),deep);
+     }else marks.forEach(e=>e.lift());
+   }
+   if(sledRoot.visible){
+     fork.rotation.y=-V.steer*.5;
+     wheel.rotation.y=-V.steer*1.5;
+     claws.forEach(claw=>claw.rotation.x=-V.brake*.85);
+     // A turn too hard for the sled lifts its inside runner before it goes over.
+     tilt.rotation.z=-tipping(p)*.3;
+     if(grounded&&moving){
+       marks[0].mark(spot(-.3,-.2),spot(-.2,-.2),deep);
+       marks[1].mark(spot(.2,-.2),spot(.3,-.2),deep);
+       marks[2].mark(spot(-.06,.3),spot(.06,.3),deep);
      }else marks.forEach(e=>e.lift());
    }
  }
