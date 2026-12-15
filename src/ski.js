@@ -2,6 +2,7 @@ import {survey,route,elevation,angleDiff} from './earth.js';
 import {modeOf,pace} from './modes.js';
 import {feel,startFeel} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
+import {openMountain} from './offpiste.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
 export const trails = [
@@ -104,6 +105,9 @@ export function course(trail,free=false){
  }
  return {...data,trail,free,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts]};
 }
+// Free ski: the whole mountain as an open course, entered at the top of the chosen piste.
+// The rider may leave the piste and go wherever the elevation data reaches (see offpiste.js).
+export const openCourse=trail=>openMountain(course(trail,true));
 export const stepSize=1/120;
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
 export function newRun(course,setup={}){
@@ -112,6 +116,7 @@ export function newRun(course,setup={}){
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
   jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
  state.ground=state.y;startFeel(state);startTricks(state);
+ course.begin?.(state);   // an open course sets the rider's line and world position
  for(const gate of course.gates)gate.passed=0;
  sample(state);
  return state;
@@ -127,49 +132,64 @@ export function replayAt(record,t){
 }
 export function simulate(c,p,input,dt=stepSize){
  if(p.done)return;
- const {trail:t,center,height,span}=c,m=modeOf(p.mode);
+ const {trail:t,center,height,span}=c,m=modeOf(p.mode),open=!!c.open;
  p.time+=dt;
  p.lock=max(0,p.lock-dt);
  p.crash=max(0,p.crash-dt);
  p.spring*=Math.exp(-dt*8);
  const grounded=p.air<=.001;
  const x=p.x,s=p.s,dx=x-center(s),w=span(s);
- const off=ease(w-1,w+7,abs(dx));
+ // On an open course (offpiste.js) the deep snow is wherever there is no groomed piste.
+ const off=open?c.powder(x,s):ease(w-1,w+7,abs(dx));
  if(off>.65&&!p.off)p.events.push('powder');
  p.off=off>.65;
  const control=grounded?1:m.airControl;
  let steering=input.steer||0;
  if(p.crash>.42||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
- const returnForce=ease(w+1,w+9,abs(dx));
+ const returnForce=open?0:ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
  p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)));
  p.lean=mix(p.lean,p.turn,1-Math.exp(-dt*10));
  p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
  p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
- const fall=clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
+ // Open course: the rider holds a line of their own instead of the piste's. `line` is that
+ // line and `yaw` the skis' angle from it, so the steering below works the same way for both.
+ // p.yaw itself is then the whole heading from the course's fixed frame, and the slope that
+ // drives the rider is the real one under the skis, uphill included.
+ const line=open?c.follow(p,dt,grounded):0,yaw=open?angleDiff(p.yaw,line):p.yaw;
+ const fall=open?clamp(c.slope(x,s,p.yaw),-1.1,m.slope[1]):clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
+ if(open)p.yaw=0;   // the slope is already measured along the skis
  p.speed=clamp(p.speed+(grounded?m.drive(p,fall,off):m.glide(p,fall))*dt,...m.speed);
- const homestretch=ease(t.length-65,t.length-10,s);
+ if(open)p.yaw=line+yaw;
+ const homestretch=open?0:ease(t.length-65,t.length-10,s);
  const finishSteer=-Math.sign(dx)*ease(8,12,abs(dx))*homestretch;
  const heading=mix(p.turn*(.84+.22*p.brake-.10*p.tuck),finishSteer,Math.abs(finishSteer));
- let swing=(clamp(heading,-1.15,1.15)-p.yaw)*(1-Math.exp(-dt*(grounded?10:m.airYaw)));
+ let swing=(clamp(heading,-1.15,1.15)-yaw)*(1-Math.exp(-dt*(grounded?10:m.airYaw)));
  if(m.grip){
    // Edges hold only so much sideways force. Asking for more makes the skis skid and scrub speed.
    // skid is how far the skis point away from the line of travel, from 0 (carving) to 1 (sideways).
    const limit=(grounded?mix(m.grip,m.gripDeep,off):1.5)/max(p.speed,4)*dt;
-   const slip=abs(clamp(heading,-1.15,1.15)-p.yaw);
+   const slip=abs(clamp(heading,-1.15,1.15)-yaw);
    p.skid=mix(p.skid,grounded&&abs(swing)>limit?ease(.2,.9,slip):0,1-Math.exp(-dt*9));
    swing=clamp(swing,-limit,limit);
  }
  p.yaw+=swing;
- p.s+=p.speed*cos(p.yaw)*dt/sqrt(1+fall*fall);
- p.yaw-=angleDiff(c.bearing(p.s),c.bearing(s))*(c.free?1:.76);
- p.x+=p.speed*sin(p.yaw)*dt;
- p.x=clamp(p.x,center(p.s)-span(p.s)-11,center(p.s)+span(p.s)+11);
+ if(open){
+   // The frame is straight, so the rider simply moves along their heading, wherever it points.
+   const run=p.speed*dt/sqrt(1+fall*fall);
+   p.s+=run*cos(p.yaw);p.x+=run*sin(p.yaw);p.dist+=run;
+   p.yaw=angleDiff(p.yaw,0);
+ }else{
+   p.s+=p.speed*cos(p.yaw)*dt/sqrt(1+fall*fall);
+   p.yaw-=angleDiff(c.bearing(p.s),c.bearing(s))*(c.free?1:.76);
+   p.x+=p.speed*sin(p.yaw)*dt;
+   p.x=clamp(p.x,center(p.s)-span(p.s)-11,center(p.s)+span(p.s)+11);
+ }
  // While the rider is on the snow, vy follows the vertical speed of the ground under them.
  const floor=height(p.x,p.s),drop=(floor-p.ground)/dt,flying=p.air>0;
  p.ground=floor;
  if(grounded&&!p.lock&&!p.crash&&input.jump){
-   p.vy=m.hop-fall*p.speed*cos(p.yaw);
+   p.vy=m.hop-fall*p.speed*(open?1:cos(p.yaw));
    p.lift=max(p.lift,m.reach+.055);p.lock=.62;p.jumps++;p.launch=1;p.events.push('jump');
  }
  if(p.lift>0||p.vy-m.gravity*dt>drop){
@@ -204,14 +224,19 @@ export function simulate(c,p,input,dt=stepSize){
  }else p.vy=drop;
  p.y=floor+p.air;
  if(!p.air)settleTricks(p,dt);
- if(!p.crash&&off>.01&&p.air<1.6){
+ // A rock or a cabin. On a piste the rider is put back on it. On an open course there is no piste
+ // to go back to, so the rider glances off and stays beside the rock, which is solid at all times.
+ if((open||!p.crash)&&off>.01&&p.air<1.6){
    for(const obj of c.obstacles){
      if(abs(obj.s-p.s)>obj.r+1)continue;
      if((obj.s-p.s)**2+(obj.x-p.x)**2<(obj.r+.22)**2){
-       p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*m.hitKeep);p.streak=0;
-       p.turn=-Math.sign(dx)*.93;p.yaw=p.turn*.88;
-       p.x=center(p.s)+Math.sign(dx)*min(abs(dx),w-1.6);
-       p.y=p.ground=height(p.x,p.s);p.air=p.lift=0;p.vy=-13;p.events.push('hit');break;
+       if(!p.crash){p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*m.hitKeep);p.streak=0;p.events.push('hit')}
+       if(open)c.deflect(p,obj);
+       else{
+         p.turn=-Math.sign(dx)*.93;p.yaw=p.turn*.88;
+         p.x=center(p.s)+Math.sign(dx)*min(abs(dx),w-1.6);
+       }
+       p.y=p.ground=height(p.x,p.s);p.air=p.lift=0;p.vy=-13;break;
      }
    }
  }
@@ -228,5 +253,5 @@ export function simulate(c,p,input,dt=stepSize){
    }
  }
  if(!c.free&&p.time*10>=p.record.length&&p.record.length<7200)sample(p);
- if(p.s>=t.length){p.done=true;p.events.push('finish')}
+ if(open?c.arrive(p):p.s>=t.length){p.done=true;p.events.push('finish')}
 }

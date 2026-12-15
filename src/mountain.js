@@ -367,6 +367,10 @@ function sign(group,text,x,y,s,w,color,banner=false){
 
 export function buildMountain(c,parent){
  riding=c;
+ // An open course (off-piste Free ski, offpiste.js) has no piste of its own. Its ground is
+ // drawn wherever the rider goes, and the scenery is built along its guide: the course of
+ // the piste the run starts on.
+ const whole=c;c=c.guide??c;
  const L=c.trail.length,mat=new T.MeshLambertMaterial({vertexColors:true}),snow=snowMaterial();
  const rand=seeded(223+c.trail.seed),side=c.trail.side,sections=[];
  mat.onBeforeCompile=shader=>{
@@ -377,7 +381,7 @@ export function buildMountain(c,parent){
    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.49*drop);
   `);
  };
- const ground=createTerrain(c,snow,parent,landClass),traffic=skiTraffic(c,parent,mat);
+ const ground=createTerrain(whole,snow,parent,landClass),traffic=skiTraffic(c,parent,mat);
  valley(c,parent,mat);
  for(let start=-36;start<L+100;start+=108){
    const end=start+108,section=new T.Group();parent.add(section);sections.push({section,start,end});
@@ -438,9 +442,10 @@ export function buildMountain(c,parent){
  const lift=liftCars(c,mat,parent);
  // s and across place the rider on the course. The ground is drawn around that point.
  return (s,time,eco,across=0)=>{
-   const [x,y]=c.xy(across,s),limit=eco?255:445;
+   const [x,y]=whole.xy(across,s),limit=eco?255:445;
    lift(x,y,time,limit);ground.update(x,y,limit);traffic(time,s);
-   for(const {section,start,end} of sections)section.visible=end>s-15&&start<s+(eco?240:440);
+   // On an open course s is not a distance along the piste, so its sections stay switched on.
+   for(const {section,start,end} of sections)section.visible=whole!==c||(end>s-15&&start<s+(eco?240:440));
  };
 }
 

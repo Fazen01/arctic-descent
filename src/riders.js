@@ -12,7 +12,8 @@ export const body=.34;   // radius of a rider seen from above, in metres
 // A private copy of the piste for the riders: same line and surface, but no gates,
 // and its own close-call bookkeeping so it never disturbs the player's.
 export function laneFor(source){
- const base=source.open||source.lift||!source.trail?null:source;
+ // An open course (offpiste.js) brings the course of its piste along as `guide`.
+ const base=source.open?source.guide:source.lift||!source.trail?null:source;
  const c=base??buildCourse(source.trail??source,false);
  return {...c,free:true,gates:[],hazards:new Map(),seeded:true,movers:null,traffic:null};
 }
@@ -134,7 +135,8 @@ export function collide(a,b,side=1){
    if(!p)continue;
    const m=modeOf(p.mode);
    p.crash=m.hitTime;p.speed=max(m.speed[0]+2.1,p.speed*max(m.hitKeep,.25));p.streak=0;
-   p.turn=dir*.7;p.yaw=clamp(p.yaw+dir*.45,-1.1,1.1);
+   // On an open course (p.line is set) yaw is the whole heading, so it must not be clamped.
+   p.turn=dir*.7;p.yaw=p.line===undefined?clamp(p.yaw+dir*.45,-1.1,1.1):p.yaw+dir*.45;
    p.events.push('collide');
  }
 }
