@@ -284,6 +284,11 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
 @media(max-aspect-ratio:7/5){#menu .bar{--bh:5.1vw}}
 @media(max-aspect-ratio:1/1){#menu .bar{--bh:clamp(44px,6vh,68px)}#menu{top:auto}}
 @media(max-height:610px) and (orientation:landscape){#menu .bar{--bh:7.1vh}#menu{top:49%}}
+/* Race and Off-piste share one row of the main menu, so it is still four rows high */
+#menu .pair{display:flex;gap:clamp(6px,.7vw,12px)}
+#menu .pair .bar{flex:1 1 0;min-width:0;padding:0 .62em;gap:.45em;font-size:calc(var(--bh)*.4)}
+#menu .pair .bar:first-child{flex-grow:.72}
+@media(max-aspect-ratio:1/1){#menu .pair .bar{font-size:calc(var(--bh)*.345);padding:0 .5em;gap:.38em}}
 /* Race setup and results */
 .pickRow{display:flex;align-items:center;gap:6px}
 .pickRow b{display:flex;align-items:center;gap:.5em;font:18px/1 Race;text-transform:uppercase;font-weight:normal;min-width:9.5em;justify-content:center}
@@ -340,3 +345,5 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
 .help .row.keys>span:first-child{font-size:14px;line-height:1.3}
 .help .row.keys>span:last-child{flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:58%}
 #dialog.help{width:min(520px,100%)}
+/* Race: the rider to beat, beside the position */
+#gates small{font:.86em/1 Cond;color:var(--frost);letter-spacing:.04em;margin-left:.25em;white-space:nowrap}

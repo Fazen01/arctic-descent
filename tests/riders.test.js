@@ -151,3 +151,37 @@ test('riders to watch from a lift come down the pistes beside it, on the ground 
  assert.ok(names('Nedre stolliften').includes('Skimastern'));
  assert.ok(!names('Vinkelliften').includes('Smygarn'));
 });
+test('on the open mountain the pistes beside the starting piste have riders too, and the player can run into them',async()=>{
+ const {pistesBeside}=await import('../src/lifts.js');
+ const {withNeighbours}=await import('../src/riders.js');
+ const {openCourse}=await import('../src/ski.js');
+ const {surface}=await import('../src/offpiste.js');
+ for(const mode of ['fun','realistic'])for(const name of ['Blåbärsbacken','Ripan','Katterjåkk']){
+   const t=trails.find(t=>t.name===name),c=openCourse(t),beside=pistesBeside(t,trails);
+   assert.ok(beside.length>=1&&!beside.includes(t),name+' has neighbours');
+   // A full descent is not beside the pistes it is made of.
+   if(t.legs)for(const i of t.legs)assert.ok(!beside.includes(trails[i]),name);
+   const main=createTraffic(c,{mode}),traffic=withNeighbours(main,beside,{mode,ground:surface,count:3});
+   assert.equal(traffic.riders.length,7+beside.length*3);
+   assert.equal(traffic.movers.length,traffic.riders.length);
+   assert.equal(traffic.lane,main.lane);
+   const extra=traffic.riders.filter(r=>r.lane);
+   assert.equal(extra.length,beside.length*3);
+   for(let i=0;i<seconds(20);i++){
+     traffic.step(null);
+     if(i%8)continue;
+     for(const r of extra){
+       const q=r.q,[east,north]=r.lane.xy(q.x,q.s);
+       assert.ok(Math.abs(q.y-q.air-surface(east,north))<1e-6,name+': a neighbour is off the open mountain surface');
+       assert.ok(q.air<2.5&&Math.abs(q.x)<r.lane.span(q.s)+3);
+       assert.ok(r.mover.east===east&&r.mover.north===north);
+     }
+   }
+   // The player, standing where a rider on the next piste is, collides with it.
+   const r=extra[0],p=newRun(c,{mode});
+   c.place(p,r.east,r.north,0,8);
+   const hit=traffic.step({east:r.east,north:r.north,y:r.q.y,speed:8,state:p});
+   assert.equal(hit,r,name+' '+mode);
+   assert.ok(p.crash>0&&r.q.crash>0);
+ }
+});
