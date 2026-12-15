@@ -8,7 +8,7 @@ import {trails,measureTrails,openCourse,newRun,simulate} from '../src/ski.js';
 import {descents} from '../src/descents.js';
 import {surface} from '../src/offpiste.js';
 import {newSled,stepSled} from '../src/sled.js';
-import {slideRules as R,avalancheAreas,areaAt,escapes,escapeOf,slidePath,steepness,newSlide,stepSlide,slidePlace,startEscape,stepEscape,slideStatus} from '../src/avalanche.js';
+import {slideRules as R,avalancheAreas,areaAt,escapes,escapeOf,slidePath,steepness,newSlide,stepSlide,slidePlace,wayOut,startEscape,stepEscape,slideStatus} from '../src/avalanche.js';
 
 loadTerrain(read(new URL('../assets/terrain.bin',import.meta.url)));
 measureTrails();
@@ -302,4 +302,59 @@ test('a sled can be caught too, and a snowboarder can get away',()=>{
    return q;
  });
  assert.ok(board.some(q=>q.where?.kind==='escaped'),board.map(q=>q.where?.kind).join(', '));
+});
+
+test('whatever the rider does, an escape ends with a verdict and every number stays sound',{timeout:120000},()=>{
+ let seed=20261215;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ const tally={caught:0,escaped:0};
+ for(const d of descents().filter(d=>d.kind==='avalanche'))for(const mode of ['fun','realistic'])for(const gear of ['ski','board']){
+   const c=openCourse(trails[d.guide],d),p=newRun(c,{mode,gear});
+   let input={},head=p.slide.head;
+   for(let i=0;i<120*150&&!p.done;i++){
+    // A new whim every half second or so: steer, tuck, brake, jump, flip.
+    if(i%60===0)input={steer:rand()<.3?0:rand()*2-1,tuck:rand()<.4,brake:rand()<.15,jump:rand()<.2,hold:rand()<.2,flip:rand()<.1?1:0};
+    simulate(c,p,input);input.jump=false;p.events.length=0;
+    assert.ok(Number.isFinite(p.x)&&Number.isFinite(p.s)&&Number.isFinite(p.y)&&Number.isFinite(p.speed),d.id+' '+mode+' '+gear+' at step '+i);
+    assert.ok(p.slide.head>=head&&Number.isFinite(p.slide.speed)&&Number.isFinite(p.escape.gap));
+    head=p.slide.head;
+   }
+   assert.ok(p.done,d.id+' '+mode+' '+gear+' ends');
+   assert.ok(['caught','escaped','edge'].includes(p.where.kind),p.where.kind);
+   if(p.where.kind!=='edge'){tally[p.where.kind]++;assert.equal(p.escape.verdict,p.where.kind)}
+   assert.ok(p.time<140);
+ }
+ // Riding at random is no way out, but it is not hopeless either.
+ assert.ok(tally.caught>=3&&tally.escaped>=3,JSON.stringify(tally));
+});
+
+test('the way out is the outside of the bend, or the nearer edge of a straight path',()=>{
+ // Straight: the nearer edge.
+ const straight=newSlide(ramp(.6,600,30));
+ const right=wayOut(straight,slidePlace(straight,12,200)),left=wayOut(straight,slidePlace(straight,-5,200));
+ assert.equal(right.side,1);assert.ok(abs(right.metres-18)<1e-6);assert.ok(abs(angleDiff(right.bearing,PI/2))<1e-6,'east of a path that runs north');
+ assert.equal(left.side,-1);assert.ok(abs(left.metres-25)<1e-6);assert.ok(abs(angleDiff(left.bearing,-PI/2))<1e-6);
+ // A path that bends to the right (north, then east): the way out is on the left, even from right of the middle.
+ const path=[];let e=0,n=0;
+ for(let i=0;i<=120;i++){const a=clamp((i-20)/40,0,1)*PI/2;path.push({east:e,north:n,width:30,height:1000-i*3});e+=5*sin(a);n+=5*cos(a)}
+ const bent=newSlide({path,step:5,size:R.sizes[0]});
+ const out=wayOut(bent,slidePlace(bent,10,60));
+ assert.equal(out.side,-1,'the outside of the bend');assert.ok(abs(out.metres-40)<1.5);
+ // The HUD arrow is the way out as the rider sees it.
+ const p={time:0,air:0,events:[],heading:0};startEscape(p,{path,step:5,size:R.sizes[0]});
+ p.time=.1;stepEscape(p,10,60);
+ assert.equal(slideStatus(p).out.arrow,'←');
+ p.heading=-PI/2;assert.equal(slideStatus(p).out.arrow,'↑','facing it');
+ p.heading=PI/2;assert.equal(slideStatus(p).out.arrow,'↓','facing away from it');
+ p.heading=PI;assert.equal(slideStatus(p).out.arrow,'→');
+ // On every real escape it points to the side a rider gets out by soonest.
+ for(const d of descents().filter(d=>d.kind==='avalanche')){
+   const c=openCourse(trails[d.guide],d),q=newRun(c);
+   simulate(c,q,{});
+   const side=q.escape.out.side;
+   assert.ok(side===1||side===-1);
+   const times=[side,-side].map(turn=>{const r=ride(d,'fun',toward(d,turn));return r.p.escape.verdict==='escaped'?r.p.escape.at:Infinity});
+   assert.ok(times[0]<Infinity,d.id+': the way out works');
+   assert.ok(times[0]<=times[1]+1,d.id+': and is no slower than the other side: '+times.map(t=>t.toFixed(1)).join(' against '));
+ }
 });
