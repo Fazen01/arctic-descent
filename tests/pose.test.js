@@ -135,3 +135,54 @@ test('the model stays sound through a whole ride, its replay and every odd state
   model.update({...base,...state},flat);assert.ok(sound(model),JSON.stringify(state));
  }
 });
+
+test('on a snowmobile or a sled the rider sits on the seat, feet on the rests and hands on the steering',async()=>{
+ const {mounts,makeSnowmobile,makeSled,hull}=await import('../src/machines.js');
+ const vehicle=(kind,more={})=>({kind,v:10,steer:0,throttle:.5,brake:0,pitch:0,bank:0,travel:1,...more});
+ for(const kind of ['snowmobile','sled']){
+  const mount=mounts[kind],rider=posed({vehicle:vehicle(kind)});
+  assert.ok(Math.abs(hips(rider)-mount.hip[1])<.04,kind+' hips on the seat');
+  for(const m of rider.parts.limbs){
+   assert.ok(m.ski.position.distanceTo(new T.Vector3(m.side*mount.foot[0],mount.foot[1],mount.foot[2]))<1e-6,kind+' foot on its rest');
+   assert.ok(m.hand.position.distanceTo(new T.Vector3(m.side*mount.grip[0],mount.grip[1],mount.grip[2]))<.02,kind+' hand on the grip');
+   assert.equal(m.pole.visible,false,'no poles on a machine');
+  }
+  // Turning the bars or the wheel moves the hands with them.
+  const turned=posed({vehicle:vehicle(kind,{steer:1})});
+  const [left,right]=turned.parts.limbs;
+  assert.ok(left.hand.position.distanceTo(rider.parts.limbs[0].hand.position)>.05,kind+' hands follow the steering');
+  assert.ok(Math.abs(left.hand.position.distanceTo(right.hand.position)-rider.parts.limbs[0].hand.position.distanceTo(rider.parts.limbs[1].hand.position))<1e-6,'and stay the same distance apart');
+  assert.ok(sound(rider)&&sound(turned));
+  // Thrown off, the rider tumbles like anyone else.
+  const thrown=posed({down:1,pitch:1.57,pitchRate:0,crash:1.5,wreck:{time:2},vehicle:vehicle(kind)});
+  assert.ok(hips(thrown)>.6,'no longer folded onto the seat');
+ }
+ // A sled is pushed along with the feet when it is slow.
+ const walking=[1,1.3].map(travel=>posed({vehicle:vehicle('sled',{walking:true,travel})}).parts.limbs[0].ski.position.z);
+ assert.notEqual(walking[0],walking[1]);
+ // The models: the steering turns, the track runs, and every part is a sound shape.
+ const mobile=makeSnowmobile(),sled=makeSled();
+ const snapshot=model=>{model.group.updateMatrixWorld(true);const all=[];model.group.traverse(o=>all.push(...o.matrixWorld.elements));return all};
+ for(const [model,name] of [[mobile,'snowmobile'],[sled,'sled']]){
+  model.set(vehicle(name),0,0);const straight=snapshot(model);
+  model.set(vehicle(name,{steer:1}),0,0);const steered=snapshot(model);
+  model.set(vehicle(name,{travel:1.07}),0,0);const rolled=snapshot(model);
+  assert.ok(straight.every(Number.isFinite)&&steered.every(Number.isFinite));
+  assert.ok(straight.some((v,i)=>Math.abs(v-steered[i])>.01),name+' steers');
+  if(name==='snowmobile')assert.ok(straight.some((v,i)=>Math.abs(v-rolled[i])>.01),'the track runs');
+  let meshes=0;
+  model.group.traverse(o=>{if(o.isMesh){meshes++;assert.ok(Array.from(o.geometry.attributes.position.array).every(Number.isFinite))}});
+  assert.ok(meshes>25,name+' has '+meshes+' parts');
+  // It stands on the snow: nothing far below it, and it is about as long as the real thing.
+  const size=new T.Box3().setFromObject(model.group);
+  assert.ok(size.min.y>-.05&&size.min.y<.05,name+' rests on the snow: '+size.min.y);
+  const length=size.max.z-size.min.z;
+  assert.ok(name==='snowmobile'?length>2.6&&length<3.2:length>1.1&&length<1.6,name+' is '+length.toFixed(2)+' m long');
+ }
+ // The sled leans over when a hard turn lifts a runner.
+ sled.set(vehicle('sled'),0,1);
+ assert.ok(sled.group.children[0].rotation.z<-.2);
+ const shell=hull([[0,.3,0,.4],[1,.2,.1,.3]],8);
+ assert.equal(shell.attributes.position.count,16);
+ assert.ok(shell.index.count>=3*(16+12));
+});
