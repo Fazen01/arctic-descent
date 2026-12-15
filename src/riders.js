@@ -114,6 +114,26 @@ export function createBystanders(trailList,setup={}){
  const riders=groups.flatMap(g=>g.riders.map(r=>Object.assign(r,{lane:g.lane})));
  return {groups,riders,movers:[],step(dt){for(const g of groups)g.step(null,dt)}};
 }
+// On the open mountain the pistes beside the one a run starts on have riders too.
+// main is the traffic of the starting piste (createTraffic) and trailList the pistes beside
+// it; setup.ground(east,north) is the snow surface there, setup.mode the physics mode and
+// setup.count the riders on each. The result is one traffic: riders, movers, step(player).
+// The player collides with any of them, and close calls count with all of them.
+export function withNeighbours(main,trailList,setup={}){
+ const groups=trailList.map((trail,i)=>{
+   const lane=laneFor(trail);
+   if(setup.ground)lane.height=(x,s)=>setup.ground(...lane.xy(x,s));
+   return createTraffic(trail,{lane,mode:setup.mode,count:setup.count??3,seed:(trail.seed??1)*3+i*17+5});
+ });
+ const riders=[...main.riders,...groups.flatMap(g=>g.riders.map(r=>Object.assign(r,{lane:g.lane})))];
+ const movers=[...main.movers,...groups.flatMap(g=>g.movers)];
+ function step(player,dt){
+   let hit=main.step(player,dt);
+   for(const g of groups)hit=g.step(player,dt)||hit;
+   return hit;
+ }
+ return {...main,groups,riders,movers,step};
+}
 // Give way to whoever is ahead and close: move the rider's line over (r.dodge),
 // and say whether it is tight enough to brake. others are {s,x,speed} on the same piste.
 export function giveWay(r,others){
