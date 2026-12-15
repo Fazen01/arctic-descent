@@ -4,6 +4,7 @@
 //          keys=<codes held down, comma separated> w=<px> h=<px> steer=1 (weave left and right)
 //          set=<JS run before each screenshot with p (run state), c (course), d (debug handle) and
 //               put(s,x) (move the rider there) in scope>
+//          aerial=<metres up>,<metres back> (look down on the rider instead of the game camera)
 //          eval=<JS expression evaluated in the page at the end and printed>
 // Screenshots go to .check/<name>-<n>.jpg. Uses CHROME_PATH and CHROME_ARGS like tests/browser.mjs.
 import {chromium} from 'playwright-core';
@@ -31,9 +32,11 @@ try{
  },{trail:num('trail',1),free:num('free',1),climate:num('climate',0),view:num('view',0),perf:num('perf',0),extra:opt.options?JSON.parse(opt.options):{}});
  await page.goto(pathToFileURL(resolve('index.html')).href+'#debug');
  await page.evaluate(()=>document.fonts.ready);
+ const clicked=Date.now();
  await page.locator('button[data-action="start"]:visible').last().click();
  await page.waitForSelector('#world canvas',{state:'visible'});
  await page.waitForSelector('#overlay',{state:'hidden'});
+ console.log('Slope ready after',Date.now()-clicked,'ms');
  await page.keyboard.press('Enter');
  const held=(opt.keys||'ArrowUp').split(',').filter(Boolean);
  for(const k of held)await page.keyboard.down(k);
@@ -47,6 +50,15 @@ try{
    }
   }else await page.waitForTimeout(w);
   total+=w;
+  if(opt.aerial)await page.evaluate(([up,back])=>{
+    // Look down on the rider from behind: aerial=<metres up>,<metres back>
+    const d=window.arcticDebug;
+    d.view.onCamera=camera=>{
+     const {p,c}=d,[e,n]=c.xy(p.x,p.s),a=c.bearing(p.s);
+     camera.position.set(e-Math.sin(a)*back,p.y+up,-n+Math.cos(a)*back);camera.lookAt(e+Math.sin(a)*back*.4,p.y,-n-Math.cos(a)*back*.4);
+     camera.fov=58;camera.updateProjectionMatrix();
+    };
+   },opt.aerial.split(',').map(Number));
   if(opt.set){await page.evaluate(code=>{
     const d=window.arcticDebug,{p,c}=d;
     // put(s,x) moves the rider onto the snow at that place without a false take-off.

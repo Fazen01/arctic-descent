@@ -1,0 +1,214 @@
+import * as T from 'three';
+import {elevation,edgeDistance,nearestPiste} from './earth.js';
+import {clamp,ease} from './ski.js';
+
+// The snow surface near the rider, cut into 64 m tiles on a fixed grid. A tile
+// is drawn fine (one metre between points) where the rider is or may race, and
+// coarse (four metres) out to the limit of sight. Tiles are made as the rider
+// approaches, so the surface reaches wherever the elevation data does.
+// Heights come straight from the course (and through it from the elevation
+// data): nothing here changes the shape of the ground.
+export const tileSize=64;
+const {abs,min,max,hypot,sin,cos,floor,sqrt}=Math;
+const levels=[{step:1,skirt:.8},{step:4,skirt:2.5}];
+for(const level of levels){
+ // One index list serves every tile of a level: the grid, then a skirt that
+ // hangs from the four edges and hides the hairline gaps between levels.
+ const n=tileSize/level.step,w=n+1,index=[];
+ for(let j=1;j<=n;j++)for(let i=1;i<=n;i++){
+  const k=i+j*w;index.push(k-w-1,k-w,k,k-w-1,k,k-1);
+ }
+ const edges=[];
+ for(let i=0;i<=n;i++)edges.push(i);
+ for(let j=1;j<=n;j++)edges.push(n+j*w);
+ for(let i=n-1;i>=0;i--)edges.push(i+n*w);
+ for(let j=n-1;j>0;j--)edges.push(j*w);
+ const base=w*w;
+ edges.forEach((k,e)=>{
+  const next=edges[(e+1)%edges.length],low=base+e,lowNext=base+(e+1)%edges.length;
+  index.push(k,low,next,next,low,lowNext);
+ });
+ Object.assign(level,{n,w,edges,count:base+edges.length,index:new T.BufferAttribute(new Uint16Array(index),1)});
+}
+
+// What the snow material needs to know about one point of the ground:
+// [distance across the piste, distance outside its edge, distance along it,
+//  1 on the course being raced (its edges are dyed blue) else 0].
+// Far from any groomed piste the edge distance is large and the rest is unused.
+const open=[0,60,0];
+// The nearest real groomed piste other than the one being raced, as [across, outside, along].
+function otherPiste(c,east,north){
+ const found=nearestPiste(east,north);
+ // The piste being raced is in the list of real pistes too. The course knows its own width best.
+ if(!found||(!c.open&&c.trail.ways?.includes(found.piste.id)))return open;
+ return [found.x,abs(found.x)-found.piste.halfWidth,found.s];
+}
+function combine(c,onCourse,other){
+ if(onCourse&&!c.open){
+  const edge=abs(onCourse[0]-c.center(onCourse[1]))-c.span(onCourse[1]);
+  if(edge<18&&edge<=other[1])return [onCourse[0],edge,onCourse[1],1];
+ }
+ return [other[0],other[1],other[2],0];
+}
+export const laneAt=(c,east,north)=>combine(c,c.nearest(east,north),otherPiste(c,east,north));
+
+// Fills one tile, a few rows at a time so a ride is never held up.
+function tileWork(c,a,b,level,landClass){
+ const {step,n,w,edges,count,skirt}=level,pad=w+2;
+ const heights=new Float32Array(pad*pad),lanes=new Float32Array(pad*pad*4),others=new Float32Array(pad*pad*3);
+ const position=new Float32Array(count*3),normal=new Float32Array(count*3),color=new Float32Array(count*3),lane=new Float32Array(count*4);
+ // Tiles with no groomed piste near skip the search for one. On a fine tile
+ // the search runs on every other point and is filled in between.
+ let pisted=false;
+ for(let j=0;j<=4&&!pisted;j++)for(let i=0;i<=4&&!pisted;i++){
+  const found=nearestPiste(a+i*16,b+j*16);
+  pisted=!!found&&abs(found.x)<found.piste.halfWidth+32;
+ }
+ const sparse=step===1;
+ let row=0,low=Infinity,high=-Infinity;
+ function measure(j){
+  const y=b+(j-1)*step;
+  for(let i=0;i<pad;i++){
+   const x=a+(i-1)*step,k=i+j*pad,ground=elevation(x,y),q=c.nearest(x,y);
+   heights[k]=q?c.height(q[0],q[1],ground):ground;
+   others.set(!pisted?open:sparse&&(i&1||j&1)?[NaN,0,0]:otherPiste(c,x,y),k*3);
+   if(q&&!c.open)lanes.set([q[0],q[1]],k*4);else lanes[k*4]=NaN;
+  }
+ }
+ function finish(){
+  const read=k=>[others[k*3],others[k*3+1],others[k*3+2]];
+  if(pisted&&sparse)for(let j=0;j<pad;j++)for(let i=0;i<pad;i++){
+   const k=i+j*pad;
+   if(!(i&1||j&1))continue;
+   const around=i&1&&j&1?[k-pad-1,k-pad+1,k+pad-1,k+pad+1]:i&1?[k-1,k+1]:[k-pad,k+pad];
+   const values=around.map(read),across=values.map(v=>v[0]),outside=values.map(v=>v[1]);
+   // Where the neighbours lie on different pistes an average means nothing, so ask.
+   if(max(...across)-min(...across)>4||max(...outside)-min(...outside)>4)others.set(otherPiste(c,a+(i-1)*step,b+(j-1)*step),k*3);
+   else for(let d=0;d<3;d++)others[k*3+d]=values.reduce((sum,v)=>sum+v[d],0)/values.length;
+  }
+  for(let k=0;k<pad*pad;k++){
+   const onCourse=lanes[k*4]===lanes[k*4]?[lanes[k*4],lanes[k*4+1]]:null;
+   lanes.set(combine(c,onCourse,read(k)),k*4);
+  }
+  for(let j=0;j<w;j++)for(let i=0;i<w;i++){
+   const k=i+j*w,g=i+1+(j+1)*pad,x=a+i*step,y=b+j*step,z=heights[g];
+   const east=(heights[g+1]-heights[g-1])/(2*step),north=(heights[g+pad]-heights[g-pad])/(2*step);
+   const length=sqrt(east*east+north*north+1);
+   position.set([x,z,-y],k*3);normal.set([-east/length,1/length,north/length],k*3);
+   lane.set(lanes.subarray(g*4,g*4+4),k*4);
+   // Bare rock shows on steep ground. Both levels of detail measure the slope over the same few metres.
+   const edge=lanes[g*4+1],cover=landClass(x,y);
+   const slope=edge<=9?0:step===1?hypot(east,north):hypot(z-elevation(x-3,y),z-elevation(x,y-3))/3;
+   const rock=ease(9,24,edge)*ease(.44,.9,slope+.105*sin(.6*x+.32*y)+(cover===60?.19:0));
+   const shade=clamp(.055+.02*cos(x*.1-y*.12)+.027*sin(.25*y+.095*x)+slope*.16+(cover===10&&edge>8?.28:0),0,.62);
+   color.set([(.936-shade*.81)*(1-rock*.95),(.976-shade*.47)*(1-rock*.88),1-rock*.76],k*3);
+   low=min(low,z);high=max(high,z);
+  }
+  edges.forEach((k,e)=>{
+   const to=w*w+e;
+   position.set(position.subarray(k*3,k*3+3),to*3);position[to*3+1]-=skirt;
+   normal.set(normal.subarray(k*3,k*3+3),to*3);color.set(color.subarray(k*3,k*3+3),to*3);lane.set(lane.subarray(k*4,k*4+4),to*4);
+  });
+  const geometry=new T.BufferGeometry();
+  for(const [name,data,size] of [['position',position,3],['normal',normal,3],['color',color,3],['lane',lane,4]])geometry.setAttribute(name,new T.BufferAttribute(data,size));
+  geometry.setIndex(level.index);
+  const half=tileSize/2,rise=(high-low)/2+skirt;
+  geometry.boundingSphere=new T.Sphere(new T.Vector3(a+half,(high+low)/2,-b-half),hypot(half*Math.SQRT2,rise));
+  return geometry;
+ }
+ // Returns the finished geometry, or null while rows remain.
+ return function work(rows=Infinity){
+  for(let done=0;row<pad&&done<rows;done++)measure(row++);
+  return row<pad?null:finish();
+ };
+}
+
+// landClass(east, north) gives the land cover code of a point (see range.js).
+export function createTerrain(c,material,group,landClass=()=>0){
+ const tiles=new Map(),key=(i,j)=>i+4096*j;
+ // A race keeps to its piste, so its fine tiles are known in advance: every
+ // tile within reach of the course line. An open course follows the rider.
+ const fixed=!c.open,pieces=c.pieces.filter((_,i)=>i%5===0);
+ const fineReach=fixed?104:88;
+ function nearCourse(x,y){
+  let d=Infinity;
+  for(const p of pieces)d=min(d,(x-p.x)**2+(y-p.y)**2);
+  return d<fineReach*fineReach;
+ }
+ function tile(i,j){
+  const k=key(i,j);
+  let t=tiles.get(k);
+  if(!t){
+   const x=(i+.5)*tileSize,y=(j+.5)*tileSize;
+   // Nothing is drawn more than a tile beyond the edge of the elevation data.
+   t={i,j,x,y,meshes:[null,null],work:[null,null],fine:fixed&&nearCourse(x,y),blank:edgeDistance(x,y)<-tileSize*1.5};
+   tiles.set(k,t);
+  }
+  return t;
+ }
+ function mesh(t,level,geometry){
+  const m=new T.Mesh(geometry,material);
+  m.renderOrder=-2;m.receiveShadow=level===0;m.visible=false;group.add(m);t.meshes[level]=m;
+  return m;
+ }
+ const work=(t,level)=>tileWork(c,t.i*tileSize,t.j*tileSize,levels[level],landClass);
+ const make=(t,level)=>mesh(t,level,work(t,level)());
+ const queue=[];
+ function ask(t,level){
+  if(t.work[level])return;
+  t.work[level]=work(t,level);queue.push({t,level});
+ }
+ let first=true;
+ // Call every frame with the rider's place and how far the view reaches.
+ // budget is the time in milliseconds that may go into preparing new tiles.
+ function update(x,y,limit,budget=3){
+  const started=performance.now();
+  if(first&&fixed){
+   // Every fine tile of a race is made before the start, so nothing is built during a run.
+   const xs=pieces.map(p=>p.x),ys=pieces.map(p=>p.y);
+   for(let i=floor((min(...xs)-fineReach)/tileSize);i<=floor((max(...xs)+fineReach)/tileSize);i++){
+    for(let j=floor((min(...ys)-fineReach)/tileSize);j<=floor((max(...ys)+fineReach)/tileSize);j++){
+     const t=tile(i,j);
+     if(t.fine&&!t.blank)make(t,0);
+    }
+   }
+  }
+  const reach=limit+50,i0=floor((x-reach)/tileSize),i1=floor((x+reach)/tileSize),j0=floor((y-reach)/tileSize),j1=floor((y+reach)/tileSize);
+  for(const t of tiles.values())for(const m of t.meshes)if(m)m.visible=false;
+  for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){
+   const t=tile(i,j);
+   if(t.blank)continue;
+   const d=hypot(t.x-x,t.y-y);
+   if(d>reach)continue;
+   const wantFine=fixed?t.fine:d<fineReach+(t.meshes[0]?32:0);
+   if(wantFine&&!t.meshes[0]){
+    // A fine tile is prepared over several frames while its coarse version stands in.
+    if(first&&d<fineReach)make(t,0);else ask(t,0);
+   }
+   const level=wantFine&&t.meshes[0]?0:1;
+   if(!t.meshes[level]){
+    // The far edge of the view is faded out, so a coarse tile there can wait its turn.
+    if(first||d<limit*.8)make(t,level);else{ask(t,level);continue}
+   }
+   t.meshes[level].visible=true;
+  }
+  first=false;
+  // Nearest unfinished tile first.
+  if(queue.length>1)queue.sort((p,q)=>(p.t.x-x)**2+(p.t.y-y)**2-(q.t.x-x)**2-(q.t.y-y)**2);
+  while(queue.length&&performance.now()-started<budget){
+   const {t,level}=queue[0];
+   if(t.meshes[level]){queue.shift();continue}
+   const geometry=t.work[level](8);
+   if(geometry){mesh(t,level,geometry);t.work[level]=null;queue.shift()}
+  }
+  // Forget tiles left far behind.
+  if(tiles.size>900)for(const [k,t] of tiles){
+   if(hypot(t.x-x,t.y-y)<reach+400||t.fine)continue;
+   for(const m of t.meshes)if(m){group.remove(m);m.geometry.dispose()}
+   for(let at=queue.length-1;at>=0;at--)if(queue[at].t===t)queue.splice(at,1);
+   tiles.delete(k);
+  }
+ }
+ // The height of the drawn surface is the course height: other modules need no lookup here.
+ return {update,get size(){return tiles.size},tiles};
+}

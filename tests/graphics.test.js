@@ -26,7 +26,7 @@ test('snow shader fits the three.js Lambert shader',()=>{
  const shader={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};
  snowShader(shader);
  for(const word of ['snowMap','Corduroy','crystals','relief'])assert.ok(shader.fragmentShader.includes(word),word);
- assert.ok(shader.vertexShader.includes('piste=vec4(position.xz,uv)'));
+ assert.ok(shader.vertexShader.includes('snowLane=lane'));
  assert.throws(()=>snowShader({uniforms:{},vertexShader:'void main(){}',fragmentShader:'void main(){}'}));
  const material=snowMaterial();
  assert.ok(material.vertexColors&&material.transparent);
@@ -77,4 +77,65 @@ test('camera answers speed, turns and rough snow within sane bounds',async()=>{
  assert.ok(cameraKick({rush:1,gees:2,rumble:0,thrill:0},3,false).roll>0,'leans into a right turn');
  const still=cameraKick({rush:1.3,gees:0,rumble:1,near:1,thrill:1},7,true);
  assert.ok([still.x,still.y,still.pull,still.roll].every(v=>Math.abs(v)===0),'reduced motion removes the shake');
+});
+
+test('drawn ground matches the elevation data and every groomed piste is marked',async()=>{
+ const {readFileSync}=await import('node:fs');
+ const {loadTerrain,elevation,nearestPiste}=await import('../src/earth.js');
+ const {trails,measureTrails,course}=await import('../src/ski.js');
+ const {createTerrain,tileSize,laneAt}=await import('../src/terrain.js');
+ loadTerrain(readFileSync(new URL('../assets/terrain.bin',import.meta.url)));
+ measureTrails();
+ const c=course(trails[0]),group=new T.Group(),terrain=createTerrain(c,new T.MeshBasicMaterial(),group);
+ const [x,y]=c.xy(0,300);
+ terrain.update(x,y,255,Infinity);
+ const shown=group.children.filter(m=>m.visible);
+ assert.ok(shown.length>40,'tiles around the rider');
+ const fine=shown.filter(m=>m.receiveShadow),coarse=shown.filter(m=>!m.receiveShadow);
+ assert.ok(fine.length>8&&coarse.length>20);
+ // No tile is drawn twice and none overlap.
+ const places=shown.map(m=>Math.floor(m.geometry.boundingSphere.center.x/tileSize)+','+Math.floor(-m.geometry.boundingSphere.center.z/tileSize));
+ assert.equal(new Set(places).size,places.length);
+ let onPiste=0,checked=0;
+ const edgeHeights=new Map();
+ for(const m of shown){
+  const position=m.geometry.attributes.position,lane=m.geometry.attributes.lane,normal=m.geometry.attributes.normal;
+  const step=m.receiveShadow?1:4,w=tileSize/step+1;
+  for(let k=0;k<w*w;k+=m.receiveShadow?7:1){
+   const east=position.getX(k),north=-position.getZ(k),height=position.getY(k),source=elevation(east,north);
+   const outside=lane.getY(k);
+   // Off the piste the ground is the elevation data itself. On it the drawn
+   // ground is exactly the groomed surface the rider skis on.
+   if(outside>18)assert.ok(Math.abs(height-source)<1e-3,'raw ground at '+east+','+north);
+   else{
+    const q=c.nearest(east,north);
+    assert.ok(Math.abs(height-(q?c.height(q[0],q[1],source):source))<1e-3,'groomed ground at '+east+','+north);onPiste++;
+   }
+   assert.ok(normal.getY(k)>.2&&Math.abs(Math.hypot(normal.getX(k),normal.getY(k),normal.getZ(k))-1)<1e-3);
+   checked++;
+  }
+  // Collect the corner heights: neighbours of the same detail must agree exactly.
+  for(const k of [0,w-1,w*(w-1),w*w-1]){
+   const id=step+':'+position.getX(k)+','+position.getZ(k);
+   if(edgeHeights.has(id))assert.ok(Math.abs(edgeHeights.get(id)-position.getY(k))<1e-4,'seam at '+id);
+   edgeHeights.set(id,position.getY(k));
+  }
+ }
+ assert.ok(checked>5000&&onPiste>300);
+ // The centre of the raced piste is groomed and dyed, deep snow is far outside any piste.
+ const centre=laneAt(c,...c.xy(0,400));
+ assert.ok(centre[1]<-10&&centre[3]===1);
+ assert.ok(laneAt(c,...c.xy(c.span(400)+6,400))[1]>2,'beside the piste is powder');
+ // Another real groomed piste is marked groomed, without the blue dye of the raced one.
+ const other=trails[2],far=course(other).xy(0,500),lane=laneAt(c,...far);
+ assert.ok(nearestPiste(...far));
+ assert.ok(lane[1]<0&&lane[3]===0,'other piste groomed');
+ // Moving on keeps the count of tiles bounded and never leaves a hole under the rider.
+ for(let s=320;s<c.length;s+=90){
+  const [e,n]=c.xy(0,s);
+  terrain.update(e,n,255,2);
+  const under=group.children.filter(m=>m.visible&&m.geometry.boundingSphere.center.distanceTo(new T.Vector3(e,m.geometry.boundingSphere.center.y,-n))<tileSize*.71);
+  assert.ok(under.length>=1,'ground under the rider at '+s);
+ }
+ assert.ok(terrain.size<1200);
 });

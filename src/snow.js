@@ -34,15 +34,15 @@ export function snowField(size=256){
 }
 
 // Shader chunks, exported so the test can check that they still fit three's Lambert shader.
-const declare='varying vec4 piste;\n';
+const declare='varying vec2 snowGround;\nvarying vec4 snowLane;\n';
 const surface=`#include <color_fragment>
  float dist=length(vViewPosition);
  float closeup=1.-smoothstep(3.,34.,dist);
- vec2 ground=piste.xy;
- float u=piste.z;
- float north=-piste.y;
+ vec2 ground=snowGround;
+ float u=snowLane.x;
+ float north=snowLane.z;
  // 0 on the groomed piste, 1 in the untouched snow beside it.
- float rough=smoothstep(-1.,2.,piste.w);
+ float rough=smoothstep(-1.,2.,snowLane.y);
  float rock=clamp((1.-vColor.b)*1.32,0.,1.);
  float powder=rough*(1.-rock);
  vec4 fine=texture2D(snowMap,ground*.93);
@@ -92,7 +92,7 @@ const surface=`#include <color_fragment>
  // Hollows between the drifts hold cold blue shade.
  float hollow=smoothstep(.43,.88,bank.b+.3*(dune.b-.5));
  diffuseColor.rgb*=1.-vec3(.2,.12,.04)*hollow*(1.+rough*.66);
- float dye=(1.-smoothstep(.055,.185+dist*.0017,abs(piste.w+.7)))*(1.-smoothstep(55.,108.,dist));
+ float dye=(1.-smoothstep(.055,.185+dist*.0017,abs(snowLane.y+.7)))*(1.-smoothstep(55.,108.,dist))*step(.5,snowLane.w);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.49,.79),dye*.66);
  diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.915,.99),rough);
  // Loose crystals flash as the view moves across them.
@@ -126,7 +126,7 @@ export function snowShader(shader){
   if(!source.includes(mark))throw new Error('Snow shader: three.js no longer has '+mark);
   return source.replace(mark,text);
  };
- shader.vertexShader=declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n piste=vec4(position.xz,uv);');
+ shader.vertexShader='attribute vec4 lane;\n'+declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n snowGround=position.xz;snowLane=lane;');
  let f=declare+'uniform sampler2D snowMap;\n'+shader.fragmentShader;
  f=swap(f,'#include <color_fragment>',surface);
  f=swap(f,'#include <normal_fragment_maps>',bend);
@@ -134,8 +134,9 @@ export function snowShader(shader){
  shader.fragmentShader=swap(f,'#include <fog_fragment>',haze);
 }
 
-// The terrain supplies the vertex colour (shade and bare rock) and, in uv,
-// the distance across the piste and the distance outside its edge.
+// The terrain supplies the vertex colour (shade and bare rock) and, in lane,
+// the distance across the nearest groomed piste, the distance outside its
+// edge, the distance along it and whether it is the course being raced.
 export function snowMaterial(){
  const m=new T.MeshLambertMaterial({vertexColors:true,transparent:true});
  const texture=new T.DataTexture(snowField(256),256,256,T.RGBAFormat);

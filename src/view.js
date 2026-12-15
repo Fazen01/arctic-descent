@@ -180,8 +180,8 @@ export function createView(root){
  }
  function draw(p,dt,options,record,elapsed){
   const {s,x,y,air,speed}=p;
-  if(debug)Object.assign(debug,{p,c,camera,scene,renderer});
-  tick(s,elapsed,eco);
+  if(debug)Object.assign(debug,{p,c,camera,scene,renderer,view:api});
+  tick(s,elapsed,eco,x);
   sky.material.uniforms.time.value=elapsed;
   flakes(elapsed,dpr,climate===2);
   const helmet=options.view===2;

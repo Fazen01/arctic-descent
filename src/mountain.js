@@ -4,6 +4,7 @@ import {landClass} from './range.js';
 import {cableLine} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
 import {snowMaterial} from './snow.js';
+import {createTerrain} from './terrain.js';
 import {mark} from './feel.js';
 // The course being built. Trees, pylons and loose rocks are reported to feel.js so the
 // riding simulation can reward close calls near them.
@@ -76,74 +77,6 @@ class Batch{
    return m;
  }
 }
-// Regular survey grid in local SWEREF coordinates. The near piste is
-// tessellated at one metre for the snow surface, with coarser rock faces beyond.
-function terrain(c,mat,group){
- const L=64,patches=[];
- const pieces=c.pieces.filter((_,i)=>i%5===0);
- const xs=pieces.map(p=>p.x),ys=pieces.map(p=>p.y);
- const detail=new Map();
- function distance(a,b){
-  const key=a+1000*b;
-  if(!detail.has(key)){
-   let d=Infinity;
-   for(const p of pieces)d=min(d,(a+32-p.x)**2+(b+32-p.y)**2);
-   detail.set(key,Math.sqrt(d));
-  }
-  return detail.get(key);
- }
- for(let a=floor64(min(...xs)-520);a<max(...xs)+520;a+=L){
-  for(let b=floor64(min(...ys)-520);b<max(...ys)+520;b+=L){
-   const d=distance(a,b);
-   if(d>514)continue;
-   const near=d<104,step=near?1:4,width=L/step+1;
-   const count=width*width;
-   const pos=new Float32Array(count*3),uv=new Float32Array(count*2),ramps=new Float32Array(count*2);
-   const colors=new Float32Array(count*3),tri=new Uint16Array((width-1)**2*6);
-   let it=0;
-   for(let j=0;j<width;j++)for(let i=0;i<width;i++){
-    const x=a+i*step,y=b+j*step,k=i+j*width;
-    const ground=elevation(x,y);
-    const projection=near?c.nearest(x,y):null;
-    const u=projection?projection[0]:90,s=projection?projection[1]:0;
-    const edge=abs(u)-c.span(s);
-    const z=edge<18?c.height(u,s,ground):ground;
-    const lip=edge<0&&c.bumps.find(r=>s>r.s-10&&s<r.s+3);
-    const cover=landClass(x,y);
-    const slope=edge>9?Math.hypot(ground-elevation(x-3,y),ground-elevation(x,y-3))*.333:0;
-    const rock=ease(9,24,edge)*ease(.44,.9,slope+.105*sin(.6*x+.32*y)+(cover===60?.19:0));
-    const shade=clamp(.055+.02*cos(x*.1-y*.12)+.027*sin(.25*y+.095*x)+slope*.16+(cover===10&&edge>8?.28:0),0,.62);
-    pos.set([x,z,-y],k*3);
-    uv.set([u,edge],k*2);ramps.set([lip?u-lip.x:9000,lip?s-lip.s:15],k*2);
-    colors.set([(.936-shade*.81)*(1-rock*.95),(.976-shade*.47)*(1-rock*.88),1-rock*.76],k*3);
-    if(i&&j){tri.set([k-width-1,k-width,k,k-width-1,k,k-1],it);it+=6}
-   }
-   function matchEdge(index,stride){
-    for(let i=1;i<L;i++)if(i%4){
-     const n=1+3*(index+i*stride),m=n-i%4*3*stride;
-     pos[n]=mix(pos[m],pos[m+12*stride],(i%4)/4);
-    }
-   }
-   if(near){
-    if(distance(a-L,b)>=104)matchEdge(0,width);
-    if(distance(a+L,b)>=104)matchEdge(L,width);
-    if(distance(a,b-L)>=104)matchEdge(0,1);
-    if(distance(a,b+L)>=104)matchEdge(L*width,1);
-   }
-   const geo=new T.BufferGeometry();
-   for(const [name,data,dim] of [['position',pos,3],['color',colors,3],['uv',uv,2],['jumpUV',ramps,2]])geo.setAttribute(name,new T.BufferAttribute(data,dim));
-   geo.setIndex(new T.BufferAttribute(tri,1));geo.computeVertexNormals();
-   const mesh=new T.Mesh(geo,mat);
-   mesh.renderOrder=-2;mesh.receiveShadow=near;group.add(mesh);
-   patches.push({mesh,x:a+32,y:b+32});
-  }
- }
- function floor64(value){return Math.floor(value/64)*64}
- return (x,y,limit)=>{
-  for(const p of patches)p.mesh.visible=(p.x-x)**2+(p.y-y)**2<(limit+50)**2;
- };
-}
-
 function boulder(b,c,x,s,r,rand){
  const y=c.height(x,s),h=r*(.37+rand()*.53),d=r*(.77+rand()*.51);
  const angle=rand()*6.2,rock=rand()<.4?0x435573:0x303f53;
@@ -443,7 +376,7 @@ export function buildMountain(c,parent){
    gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.49*drop);
   `);
  };
- const ground=terrain(c,snow,parent),traffic=skiTraffic(c,parent,mat);
+ const ground=createTerrain(c,snow,parent,landClass),traffic=skiTraffic(c,parent,mat);
  valley(c,parent,mat);
  for(let start=-36;start<L+100;start+=108){
    const end=start+108,section=new T.Group();parent.add(section);sections.push({section,start,end});
@@ -502,9 +435,10 @@ export function buildMountain(c,parent){
    if(b.pos.length)section.add(b.mesh(mat));
  }
  const lift=liftCars(c,mat,parent);
- return (s,time,eco)=>{
-   const [x,y]=c.xy(0,s),limit=eco?255:445;
-   lift(x,y,time,limit);ground(x,y,limit);traffic(time,s);
+ // s and across place the rider on the course. The ground is drawn around that point.
+ return (s,time,eco,across=0)=>{
+   const [x,y]=c.xy(across,s),limit=eco?255:445;
+   lift(x,y,time,limit);ground.update(x,y,limit);traffic(time,s);
    for(const {section,start,end} of sections)section.visible=end>s-15&&start<s+(eco?240:440);
  };
 }

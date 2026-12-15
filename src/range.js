@@ -1,7 +1,7 @@
 import * as T from 'three';
 import cover from '../assets/land.bin';
 import regional from '../assets/region.bin';
-import {elevation} from './earth.js';
+import {elevation,edgeDistance} from './earth.js';
 import {clamp,ease,mix,seeded} from './ski.js';
 
 const {floor,round,abs,min,max,hypot}=Math;
@@ -16,7 +16,8 @@ function regionalHeight(x,y){
  const u=pixel(x),v=pixel(y),i=floor(u),j=floor(v),k=2*(671*j+i);
  const read=id=>region.getInt16(id,true)*.25;
  const z=mix(mix(read(k),read(k+2),u-i),mix(read(k+1342),read(k+1344),u-i),v-j);
- const local=min(1550-abs(x),1320-abs(y));
+ // Inside the detailed elevation data the distant mesh follows it, easing in from its edge.
+ const local=edgeDistance(x,y);
  return local<=0?z:mix(z,elevation(x,y),ease(0,125,local));
 }
 
