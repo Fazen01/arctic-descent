@@ -63,7 +63,54 @@ export function makeRider(parent,ghost=false){
     palette.set(col,mat);
   }
   let m=new T.Mesh(geo,palette.get(col));
+  m.userData.tint=col;
   m.position.set(x,y,z);m.castShadow=!ghost;m.receiveShadow=false;g.add(m);return m;
+ }
+ // The parts of one stiff piece (the torso, the helmet, a ski, a boot, a pole) are fused into a
+ // single mesh coloured point by point, so a rider is drawn in a few dozen steps instead of
+ // eighty. Gold parts keep their own shine in a mesh of their own.
+ const tintOf=col=>ghost?new T.Color(col).lerp(new T.Color(0x55deff),.72):new T.Color(col);
+ const fusedPlain=ghost?new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.32,depthWrite:false}):
+   new T.MeshPhongMaterial({vertexColors:true,shininess:9,specular:0x151515,flatShading:true});
+ const fusedGold=ghost?fusedPlain:new T.MeshPhongMaterial({vertexColors:true,shininess:60,specular:0xffde80,flatShading:true});
+ const fused=[],point=new T.Vector3();
+ function fuse(g){
+  for(const shiny of [false,true]){
+   const parts=g.children.filter(o=>o.isMesh&&o.userData.tint!==undefined&&(o.userData.tint===gold)===shiny);
+   if(parts.length<2)continue;
+   const position=[],color=[],index=[],spans=[];
+   for(const m of parts){
+    m.updateMatrix();
+    const p=m.geometry.attributes.position,start=position.length/3,c=tintOf(m.userData.tint);
+    for(let i=0;i<p.count;i++){point.fromBufferAttribute(p,i).applyMatrix4(m.matrix);position.push(point.x,point.y,point.z);color.push(c.r,c.g,c.b)}
+    if(m.geometry.index)for(const i of m.geometry.index.array)index.push(i+start);else for(let i=0;i<p.count;i++)index.push(i+start);
+    spans.push({start,count:p.count,tint:m.userData.tint});
+    g.remove(m);
+   }
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(position,3));
+   geometry.setAttribute('color',new T.Float32BufferAttribute(color,3));
+   geometry.setIndex(index);geometry.computeVertexNormals();geometry.userData.spans=spans;
+   const whole=new T.Mesh(geometry,shiny?fusedGold:fusedPlain);
+   whole.castShadow=!ghost;g.add(whole);fused.push(geometry);
+  }
+ }
+ // Gives the rider a coat of another colour (the other riders on the slope, ridersview.js). The
+ // jacket has three tones: the cloth, its highlights and its shaded folds.
+ const jacket=[[orange,0],[fire,.22],[red,-.3]],paper=new T.Color(0xffffff),ink=new T.Color(0x000000);
+ function dress(coat){
+  const tone=shade=>new T.Color(coat).lerp(shade>0?paper:ink,Math.abs(shade));
+  for(const [col,shade] of jacket)if(!ghost)palette.get(col)?.color.copy(tone(shade));
+  for(const geometry of fused){
+   const c=geometry.attributes.color;
+   for(const span of geometry.userData.spans){
+    const match=jacket.find(([col])=>col===span.tint);
+    if(!match||ghost)continue;
+    const t=tone(match[1]);
+    for(let i=span.start;i<span.start+span.count;i++)c.setXYZ(i,t.r,t.g,t.b);
+    c.needsUpdate=true;
+   }
+  }
  }
  const sphere=new T.SphereGeometry(1,12,8),boxGeo=new T.BoxGeometry();
  function box(g,c,x,y,z,w,h,d){
@@ -144,6 +191,11 @@ export function makeRider(parent,ghost=false){
  const rocketLook=makeRocketLook(body,mesh,ghost);
  // On a snowmobile or a sled (p.vehicle, vehicles.js) the rider sits: see seatlook.js.
  const seatLook=makeSeatLook(root,limbs);
+ // Fuse every stiff piece now that all of them are built: torso, helmet, rocket pack, board and
+ // its bindings, and for each limb the ski, boot, hand and pole.
+ const stiff=[];
+ root.traverse(o=>{if(o.isGroup&&o!==root&&!o.userData.loose)stiff.push(o)});
+ stiff.forEach(fuse);
  // Values that ease from frame to frame (no time step is passed in): how far the rider has
  // settled onto a chair, and onto the bar or button of a drag lift.
  let sit=0,towed=0;
@@ -307,5 +359,5 @@ export function makeRider(parent,ghost=false){
  }
  // parts lets tests and other views find the torso, head and limbs.
  // exhaust is where the rocket's flames leave the pack, in the torso's frame.
- return {root,update,parts:{body,head,limbs},exhaust:rocketLook.exhaust};
+ return {root,update,dress,parts:{body,head,limbs},exhaust:rocketLook.exhaust};
 }

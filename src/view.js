@@ -2,7 +2,7 @@ import * as T from 'three';
 import {clamp,ease,mix,replayAt,seeded} from './ski.js';
 import {makeRider} from './rider.js';
 import {buildMountain,createSky} from './mountain.js';
-import {angleDiff,elevation} from './earth.js';
+import {angleDiff,elevation,edgeDistance} from './earth.js';
 import {makeRange} from './range.js';
 import {createTracks} from './tracks.js';
 import {createSpeed,calm} from './speed.js';
@@ -137,6 +137,11 @@ export function createView(root){
  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false});
  renderer.setClearColor(0xaccfe7);renderer.shadowMap.enabled=true;
  renderer.shadowMap.type=T.PCFSoftShadowMap;
+ // The ground is see-through only at its far edge. Its tiles (render order -2) are drawn nearest
+ // first, so ground hidden behind nearer ground is never shaded. Everything else see-through
+ // keeps the usual order, farthest first.
+ renderer.setTransparentSort((a,b)=>a.groupOrder!==b.groupOrder?a.groupOrder-b.groupOrder:a.renderOrder!==b.renderOrder?a.renderOrder-b.renderOrder:
+   a.z!==b.z?(a.renderOrder===-2?a.z-b.z:b.z-a.z):a.id-b.id);
  root.append(renderer.domElement);
  const scene=new T.Scene(),camera=new T.PerspectiveCamera(58,1,.065,740);
  const sky=createSky(),flakes=storm(scene),hills=makeRange(sky);
@@ -168,7 +173,7 @@ export function createView(root){
   at.show=at.ahead>-45&&at.ahead<600&&Math.abs(at.across)<at.width+140;
   return at;
  }
- function lookBehind(p,danger,east,north,y,orientation){
+ function lookBehind(p,danger,east,north,y,orientation,hidden){
   const show=!!danger&&danger.show;
   if(show!==mirrorOn){mirrorOn=show;mirror.style.display=show?'block':'none'}
   if(!show)return;
@@ -186,7 +191,7 @@ export function createView(root){
   rush.streaks.visible=false;renderer.shadowMap.autoUpdate=false;
   renderer.setScissorTest(true);renderer.setScissor(left,H-top-h,w,h);renderer.setViewport(left,H-top-h,w,h);
   sky.position.copy(rear.position);
-  hills(renderer,rear,orientation,climate,eco);
+  hills(renderer,rear,orientation,climate,eco,hidden);
   renderer.render(scene,rear);
   renderer.setScissorTest(false);renderer.setViewport(0,0,W,H);
   sky.position.copy(camera.position);rush.streaks.visible=streaks;renderer.shadowMap.autoUpdate=true;
@@ -287,9 +292,12 @@ export function createView(root){
    const dir=angle+p.yaw,reach=brushed.side*(brushed.gap+.5);
    fx.burst(east+Math.cos(dir)*reach,y+.3,-north+Math.sin(dir)*reach,26,Math.sin(dir)*speed*.3,-Math.cos(dir)*speed*.3);
   }
-  hills(renderer,camera,orientation,climate,eco);
+  // The near ground is solid out to about half the fog distance (see the fade in snow.js) wherever
+  // the elevation data reaches, so the distant mountains need not be shaded underneath it.
+  const hidden=clamp(Math.min(scene.fog.far*.5,edgeDistance(east,north)+40),0,230);
+  hills(renderer,camera,orientation,climate,eco,hidden);
   renderer.render(scene,camera);
-  lookBehind(p,danger,east,north,y,orientation);
+  lookBehind(p,danger,east,north,y,orientation,hidden);
  }
  // scene and camera let other modules (lift carrier, vehicles, other riders) add their own objects.
  // tracks lets them cut their own tracks in the snow (see src/tracks.js).

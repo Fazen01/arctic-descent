@@ -3,21 +3,8 @@
 import * as T from 'three';
 import {makeRider} from './rider.js';
 
-// The three jacket colours of the player's model, and how each maps onto a coat colour.
-const jacket=[[0xf34921,0],[0xff722d,.22],[0xb5261f,-.3]].map(([hex,shade])=>[new T.Color(hex),shade]);
-const white=new T.Color(0xffffff),black=new T.Color(0x000000);
-function dress(model,coat){
- const seen=new Set();
- model.root.traverse(o=>{
-   const mat=o.material;
-   if(!mat||seen.has(mat))return;
-   seen.add(mat);
-   mat.userData.part??=jacket.findIndex(([c])=>c.equals(mat.color));
-   if(mat.userData.part<0)return;
-   const shade=jacket[mat.userData.part][1];
-   mat.color.set(coat).lerp(shade>0?white:black,Math.abs(shade));
- });
-}
+// Each rider wears a coat of their own colour: makeRider's dress() recolours the jacket.
+const dress=(model,coat)=>model.dress(coat);
 export function createRidersView(scene){
  const pool=[];
  let dressed=null;

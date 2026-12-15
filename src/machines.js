@@ -73,6 +73,28 @@ function runner(length,width,rise=.11,thick=.028){
  return geo;
 }
 
+// Fuses the parts of each stiff piece of a model that share a material into one mesh, so a
+// machine is drawn in a dozen steps instead of a hundred. Parts listed in `loose` move on their own.
+const point=new T.Vector3();
+function fuse(group,loose=[]){
+ for(const child of [...group.children])if(child.isGroup)fuse(child,loose);
+ const sets=new Map();
+ for(const m of group.children)if(m.isMesh&&!loose.includes(m)){if(!sets.has(m.material))sets.set(m.material,[]);sets.get(m.material).push(m)}
+ for(const [material,parts] of sets){
+  if(parts.length<2)continue;
+  const position=[],index=[];
+  for(const m of parts){
+   m.updateMatrix();
+   const p=m.geometry.attributes.position,start=position.length/3;
+   for(let i=0;i<p.count;i++){point.fromBufferAttribute(p,i).applyMatrix4(m.matrix);position.push(point.x,point.y,point.z)}
+   if(m.geometry.index)for(const i of m.geometry.index.array)index.push(i+start);else for(let i=0;i<p.count;i++)index.push(i+start);
+   group.remove(m);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(position,3));geometry.setIndex(index);geometry.computeVertexNormals();
+  add(group,geometry,material);
+ }
+}
 const yellow=0xffc21a,amber=0xf29d12,black=0x10161d,dark=0x1d2935,slate=0x2b3847,steel=0x8a97a6,red=0xd8321f,rubber=0x1a2029;
 
 // The snowmobile: track and tunnel, a long seat, the engine cowl with its headlight and
@@ -148,6 +170,7 @@ export function makeSnowmobile(){
   body.rotation.x=.035*(V.throttle||0)-.04*(V.brake||0);
   body.position.y=.004*sin(time*70)*(.4+.6*(V.throttle||0));
  }
+ fuse(group,lugs);
  return {group,set};
 }
 
@@ -195,5 +218,6 @@ export function makeSled(){
   for(const claw of claws)claw.rotation.x=-(V.brake||0)*.85;
   tilt.rotation.z=-tip*.3;
  }
+ fuse(group);
  return {group,set};
 }
