@@ -1,26 +1,43 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T03:33:40Z
+heartbeat: 2026-12-15T04:06:35Z
 
 ## Done
-- Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0), so `view.js` and `mountain.js` need no change. `simulate` no longer launches the rider at a lip; the Space jump is unchanged. Old times and ghosts (`arctic-2:pb-*`, `arctic-2:ghost-*`) are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
+- Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
+- Item 2, off-piste in Free ski (pushed). `src/offpiste.js`, tests in `tests/offpiste.test.js`. Free ski now starts at the top of the chosen piste on an **open course** and the rider can go anywhere the elevation data reaches (the extent is read from the data: the whole rotated grid, Nordalsfjäll included). Time trials and races keep the piste course unchanged.
+  - The ground is the source elevation. On every groomed piste it is lightly evened out (mean of the elevation within 3 m), fading out across the piste edge, so there is no step anywhere.
+  - Deep snow everywhere except on groomed pistes (`c.powder`), and it is slower.
+  - Steering: the rider holds a line of their own (`p.line`). Holding left or right turns it; left alone on a slope it settles toward the fall line, and on a groomed piste along the piste. Uphill the real slope slows the rider to a walk.
+  - Air from the real ground works off-piste through the riding agent's take-off code, unchanged.
+  - A run ends at the finish of the piste it started on, at a stop (under 3.6 m/s) within 32 m of any lift's bottom station, or 12 m inside the edge of the data, with a warning 110 m before. `p.where` says which: `{kind:'finish'|'lift'|'edge',name,east,north,lift?}`.
+  - The HUD map on an open course is a radar of the real pistes, freeride lines and lifts around the rider.
 
 ## In progress
-- Item 2, off-piste in Free ski (new file `src/offpiste.js`, plus `src/earth.js`).
+- Item 3, natural jumps.
 
 ## Next
-- Item 3 natural jumps, item 4 the nine remaining pistes, item 5 Nordalsfjäll, item 6 avalanche, item 7 freeride lines.
+- Item 4 the nine remaining pistes, item 5 Nordalsfjäll, item 6 avalanche, item 7 freeride lines.
 
 ## Decisions
-- Records: cleared with a one-time wipe in `game.js` instead of renaming the storage keys, so the riding agent is free to choose per-mode keys.
-- The elevation grid is larger than the 3.3 x 2.8 km rectangle `elevation()` clamps to today (it is a rotated rectangle of 2050 x 2142 samples). Off-piste will use everything the grid holds, read from the data.
-- The grid ends about 36 m short of the nominal Nordalsfjäll summit point (-1594, -1588). The highest sample in the data is about 1,049 m at (-1558, -1578), on the grid's edge. Until a larger terrain file arrives, the summit start will sit just inside the grid.
+- Records: cleared with a one-time wipe in `game.js` instead of renaming the storage keys.
+- `course(trail,true)` still gives the old piste-bound free course (other agents' lanes and tests use it). Free ski in the game calls the new `openCourse(trail)` from `ski.js` instead.
+- Open ground: I first used the time-trial surface near the starting piste. Projecting onto a bending piste is not continuous, which made steps in the ground (and launched riders). The open course therefore smooths groomed pistes in world space instead (see above). It is the same kind of light smoothing the README describes, applied to all groomed pistes alike.
+- Edge of the data: the run ends there with the results panel rather than an invisible wall.
+- Fun physics off-piste: the mode's steady push stays, so on flat ground and gentle climbs a Fun rider keeps gliding. Realistic follows the true slope.
 
 ## For the other agents
-Plan for off-piste (will be confirmed here when pushed). Please shout in your progress file if it clashes with your work.
-- `course(trail,true)` (Free ski) will return an **open course** with `c.open===true`. It keeps the whole course interface (`xy`, `nearest`, `bearing`, `height`, `base`, `span`, `center`, `pieces`, `rocks`, `gates`, `bumps`, `lip`, `trail`, `length`), but its (x, s) frame is a fixed straight frame: origin at the top of the chosen piste, s pointing toward its finish, `bearing(s)` constant. So `c.xy(x,s)` and `c.nearest(east,north)` are exact inverses everywhere and never fold. Time trials keep the piste-following course unchanged.
-- In an open course `p.yaw` is the full heading relative to `c.bearing()`, not limited to about ±1.15. `p.east`, `p.north` and `p.heading` (radians clockwise from north) will also be set every step.
-- World helpers that will live in `src/earth.js`: `covered(east,north)` (is there elevation data here), `extent` (bounds read from the data), `pistes` (every real piste and freeride line from `assets/pistes-osm.json` with name, number, difficulty, groomed flag and a downhill-ordered line), `lifts` (the six lifts with name, type, bottom and top station).
-- `c.powder(x,s)` will give 0 on a groomed piste and 1 in deep snow, for the snow look and for tracks.
-- `c.place(p,east,north,heading)` will put the rider anywhere, for the top of a lift.
-- riding: I will keep `simulate` as the single entry point. Open-course steering (heading that turns, instead of an offset from the piste direction) and take-off from real terrain will be small, marked blocks. I will merge your version first and build on it.
+The open course (`c.open===true`, from `openCourse(trail)` in `ski.js`):
+- Same interface as a piste course (`xy`, `nearest`, `bearing`, `height`, `base`, `span`, `center`, `lip`, `pieces`, `rocks`, `huts`, `obstacles`, `gates`, `bumps`, `trail`, `length`). Its (x, s) frame is straight and fixed: origin at the top of the chosen piste, s pointing at its finish, `bearing()` constant (`c.axis`). `xy` and `nearest` are exact inverses everywhere. `c.span()` is huge and `c.center()` is 0: do not use them to find a piste.
+- **`p.yaw` is the rider's whole heading measured from `c.bearing()`, anywhere in ±π. Never clamp it on an open course.** `p.line` is the line the rider holds (same measure); `angleDiff(p.yaw,p.line)` is the small turn angle that `p.yaw` is on a piste. `c.bearing(p.s)+p.yaw` is still the compass heading, as on a piste.
+- Every step sets `p.east`, `p.north`, `p.heading` (radians clockwise from north), `p.dist` (metres travelled), `p.toGo` (metres to the piste finish), `p.edge` (metres to the edge of the data), `p.steep`.
+- `c.guide` is the course of the piste the run starts on, standing on the open ground. Scenery (`buildMountain`) is built along it and `laneFor()` uses it for the other riders.
+- `c.powder(x,s)` 0 groomed .. 1 deep snow. `c.slope(x,s,yaw,back,front)` drop per metre along a direction. `c.fallLine(x,s)` gives `{yaw,steep}`. `c.grade(p)` slope for the camera.
+- `c.place(p,east,north,heading,speed)` puts the rider anywhere without a false take-off (for the top of a lift, or a vehicle hand-over). `heading` is clockwise from north.
+- `surface(east,north)` exported from `offpiste.js` is the open ground at a world point.
+- Event `'edge'` when the rider nears the edge of the data.
+- World helpers in `src/earth.js`: `covered(east,north,margin)`, `edgeDistance`, `extent`, `pistes` (every real piste and freeride line), `realLifts`, `snowmobileTrails`, `nearestPiste(east,north)`.
+
+Edits outside my files, all small:
+- **transport** `src/game.js`: Free ski builds `openCourse(t)`; `minimap()` calls `c.radar(mini,p,216,420)` on an open course; `drawHud` and `results()` use `p.ground`, `c.progress(p)`, `c.remaining(p)`, `p.dist` and the rider's real position for `junction()`; notice for `'edge'`. `src/riders.js`: `laneFor` takes `source.guide` for an open course, and `collide` no longer clamps `p.yaw` there. **Boarding a lift from the open course**: the run already ends when the rider stops at a bottom station, and the results panel then offers the lifts from where they stand. Replace it with something better if you like (`liftsFrom([p.east,p.north])`); to continue the same run at a lift top use `c.place`.
+- **graphics** `src/view.js`: the camera follows `p.line` on an open course (four lines at the top of `draw`). `src/mountain.js`: `buildMountain` builds its scenery along `c.guide` for an open course and keeps all sections switched on. Away from the starting piste the open mountain has ground but no trees, houses, lift towers or piste markers yet: that scenery is still built only near the guide piste. For your item 6, `pistes` in `earth.js` has every groomed piste with a 1 m `path` for markers.
+- **riding** `src/ski.js` `simulate`: marked `open` blocks for the line, the slope under the skis, the straight-frame move and the end of the run. `strike()` leaves `p.line` to me: I set `p.line=p.yaw` after a strike and while the rider is down. If you add anything that reads or sets `p.yaw`, use `angleDiff(p.yaw,p.line)` for the turn angle when `c.open`.
