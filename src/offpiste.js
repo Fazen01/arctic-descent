@@ -46,9 +46,15 @@ export function surface(east,north,source){
 }
 
 // guide: the course of the piste the run starts on, built by course() in ski.js.
-export function openMountain(guide){
- const trail=guide.trail,L=trail.length;
- const [e0,n0]=guide.xy(0,0),[e1,n1]=guide.xy(0,L);
+// descent (descents.js): a run that starts somewhere else on the mountain. The frame then
+// has its origin at the descent's start and points at its finish, and the guide is the
+// piste the descent comes out on.
+export function openMountain(guide,descent=null){
+ const trail=descent?.trail??guide.trail,L=guide.trail.length;
+ const [e0,n0]=descent?.start??guide.xy(0,0),[e1,n1]=descent?.finish??guide.xy(0,L);
+ // A descent that ends where its guide piste does shares that piste's finish area.
+ // Any other ends within `reach` metres of its finish point, or on passing it close by.
+ const [ge,gn]=guide.xy(0,L),joins=hypot(e1-ge,n1-gn)<40,reach=descent?.radius??(descent?24:openRules.finish);
  const length=hypot(e1-e0,n1-n0),axis=atan2(e1-e0,n1-n0),sa=sin(axis),ca=cos(axis);
  const xy=(x,s)=>[e0+x*ca+s*sa,n0-x*sa+s*ca];
  const nearest=(east,north)=>{const de=east-e0,dn=north-n0;return [de*ca-dn*sa,de*sa+dn*ca]};
@@ -122,7 +128,7 @@ export function openMountain(guide){
    }
    let where=null;
    const q=guide.nearest(east,north);
-   if(p.toGo<openRules.finish||(q&&q[1]>=L&&q[1]<L+openRules.zone&&abs(q[0])<guide.span(L)+14))where={kind:'finish',name:trail.base};
+   if(p.toGo<reach||(joins?q&&q[1]>=L&&q[1]<L+openRules.zone&&abs(q[0])<guide.span(L)+14:p.s>=length&&abs(p.x)<2*reach))where={kind:'finish',name:trail.base};
    else if(edge<openRules.edge)where={kind:'edge',name:'Edge of the map'};
    else if(p.speed<openRules.stop&&p.air<=0&&p.dist>openRules.away){
      for(const lift of realLifts){
@@ -132,9 +138,9 @@ export function openMountain(guide){
    if(where)p.where={...where,east,north};
    return !!where;
  }
- // Start of a run: at the top of the guide piste, looking down it.
+ // Start of a run: at the top of the guide piste, looking down it, or where a descent starts.
  function begin(p){
-   p.line=p.yaw=angleDiff(guide.bearing(0),axis);
+   p.line=p.yaw=angleDiff(descent?.heading??guide.bearing(0),axis);
    Object.assign(p,{dist:0,steep:0,where:null,warned:false,called:null,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
  }
  // Put the rider anywhere on the mountain, for example at the top of a lift.
@@ -154,7 +160,7 @@ export function openMountain(guide){
  const rocks=moved(guide.rocks),huts=moved(guide.huts),hazards=new Map();
  // Scenery built along the guide reports its trees, pylons and rocks to the same list.
  guide.hazards=hazards;guide.seeded=true;
- const c={open:true,free:true,trail,guide,length,axis,start:[e0,n0],finish:[e1,n1],
+ const c={open:true,free:true,trail,guide,descent,length,axis,start:[e0,n0],finish:[e1,n1],
    xy,nearest,bearing,base,height,powder,slope,fallLine,follow,arrive,begin,place,grade,remaining,progress,
    pts:guide.pts,pieces:guide.pieces,gates:[],bumps:[],rocks,huts,obstacles:[...rocks,...huts],hazards,
    center:()=>0,span:()=>1e6,lip:()=>0};
@@ -193,8 +199,12 @@ export function radar(c,g,p,w=216,h=420){
  const {groomed,freeride,lifts}=lines();
  g.clearRect(0,0,w,h);g.lineCap=g.lineJoin='round';
  for(const l of groomed)if(near(l.box))stroke(l.pts,'#b9deff49',30*scale+4);
- for(const l of freeride)if(near(l.box))stroke(l.pts,'#ffe7a070',2.5,[3,9]);
- for(const l of groomed)if(near(l.box))stroke(l.pts,c.trail.ways.includes(l.piste.id)?'#ffbf36':'#bfdaef',3);
+ // The run's own line is gold: the piste it started on, or the freeride lines of a descent.
+ const own=c.trail.marked??c.trail.ways;
+ for(const l of freeride)if(near(l.box)){
+   if(own.includes(l.piste.id))stroke(l.pts,'#ffbf36',3.5,[7,7]);else stroke(l.pts,'#ffe7a070',2.5,[3,9]);
+ }
+ for(const l of groomed)if(near(l.box))stroke(l.pts,own.includes(l.piste.id)?'#ffbf36':'#bfdaef',3);
  for(const l of lifts)if(near(l.box)){
    stroke(l.pts,'#0c2940',5);stroke(l.pts,'#8fa6c2',2,[10,8]);
    dot(...l.lift.bottom,6,'#0c2940');dot(...l.lift.bottom,3.5,'#8fa6c2');

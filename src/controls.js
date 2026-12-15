@@ -23,7 +23,8 @@ const onSnow=[
  {does:'Brake',hint:'Brake',keys:'↓ / S',pad:'LT / D-pad_↓',touch:'Brake',button:['ArrowDown','Brake']},
  {does:'Jump',hint:'Jump',keys:'Space',pad:'A',touch:'Jump',button:['Space','Jump']},
  {does:'Front flip / backflip, in the air',keys:'↑ ↓',pad:'Right_stick_↑ ↓',touch:'Tuck Brake'},
- {does:'Side flip, in the air',keys:'Q E',pad:'LB RB / Right_stick_← →',touch:'Jump_+_‹ ›'}
+ {does:'Side flip, in the air',keys:'Q E',pad:'LB RB / Right_stick_← →',touch:'Jump_+_‹ ›'},
+ {does:'Grab, in the air: hold it. Steering left or right as the hand goes down picks the grab',keys:'G',pad:'LB_+_RB',touch:'Grab',button:['KeyG','Grab']}
 ];
 // The things a rider can be on. `rows(o)` lists the controls; o.rocket says a rocket pack
 // is worn and o.drag that the lift is a drag lift.

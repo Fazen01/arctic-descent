@@ -170,9 +170,10 @@ test('on a snowmobile or a sled the rider sits on the seat, feet on the rests an
   assert.ok(straight.every(Number.isFinite)&&steered.every(Number.isFinite));
   assert.ok(straight.some((v,i)=>Math.abs(v-steered[i])>.01),name+' steers');
   if(name==='snowmobile')assert.ok(straight.some((v,i)=>Math.abs(v-rolled[i])>.01),'the track runs');
-  let meshes=0;
-  model.group.traverse(o=>{if(o.isMesh){meshes++;assert.ok(Array.from(o.geometry.attributes.position.array).every(Number.isFinite))}});
-  assert.ok(meshes>25,name+' has '+meshes+' parts');
+  // Parts that share a material are fused, so a machine is a few dozen meshes of many triangles.
+  let meshes=0,triangles=0;
+  model.group.traverse(o=>{if(o.isMesh){meshes++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;assert.ok(Array.from(o.geometry.attributes.position.array).every(Number.isFinite))}});
+  assert.ok(meshes>8&&meshes<45&&triangles>400,name+' has '+meshes+' meshes, '+triangles+' triangles');
   // It stands on the snow: nothing far below it, and it is about as long as the real thing.
   const size=new T.Box3().setFromObject(model.group);
   assert.ok(size.min.y>-.05&&size.min.y<.05,name+' rests on the snow: '+size.min.y);
@@ -181,7 +182,7 @@ test('on a snowmobile or a sled the rider sits on the seat, feet on the rests an
  }
  // The sled leans over when a hard turn lifts a runner.
  sled.set(vehicle('sled'),0,1);
- assert.ok(sled.group.children[0].rotation.z<-.2);
+ assert.ok(sled.group.children.find(o=>o.isGroup).rotation.z<-.2);
  const shell=hull([[0,.3,0,.4],[1,.2,.1,.3]],8);
  assert.equal(shell.attributes.position.count,16);
  assert.ok(shell.index.count>=3*(16+12));

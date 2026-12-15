@@ -204,8 +204,18 @@ try{
  assert.match(await page.locator('#dialog.equipment .tile[aria-pressed="true"]').innerText(),/skis/i);
  await key('Escape');await page.waitForSelector('#overlay',{state:'hidden'});
  assert.match(await page.locator('#gear').innerText(),/skis/i);
+ // Off-piste: the descent from the summit of Nordalsfjäll is started from its own menu.
+ await click('offpiste');await visible('#dialog.offpiste');
+ await page.locator('#dialog.offpiste [data-action="descent"]').first().click();
+ await page.waitForSelector('#overlay',{state:'hidden'});await key('Enter');
+ assert.match(await page.locator('#trailHud').innerText(),/Nordalsfj/i);
+ assert.match(await page.locator('#time').innerText(),/free ski/i);
+ assert.ok(await page.evaluate(()=>{const {p}=window.arcticDebug;return Math.hypot(p.east+1571,p.north+1579)<150&&p.y>1030}),'the run starts at the summit');
+ await page.keyboard.down('w');await page.waitForTimeout(4000);await pic('summit');await page.keyboard.up('w');
+ assert.ok(await page.evaluate(()=>window.arcticDebug.p.dist>5),'and the rider is under way');
+ await key('Escape');await visible('#dialog.pause');await click('menu');await visible('#home');
  assert.equal(errors.length,0);
- console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, equipment, lift ride, race, snowmobile and sled checks.');
+ console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, equipment, lift ride, race, snowmobile, sled and off-piste checks.');
 }finally{
  console.log('Browser errors:',errors.length,errors.slice(0,2));await browser.close();
 }

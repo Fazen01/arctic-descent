@@ -63,7 +63,54 @@ export function makeRider(parent,ghost=false){
     palette.set(col,mat);
   }
   let m=new T.Mesh(geo,palette.get(col));
+  m.userData.tint=col;
   m.position.set(x,y,z);m.castShadow=!ghost;m.receiveShadow=false;g.add(m);return m;
+ }
+ // The parts of one stiff piece (the torso, the helmet, a ski, a boot, a pole) are fused into a
+ // single mesh coloured point by point, so a rider is drawn in a few dozen steps instead of
+ // eighty. Gold parts keep their own shine in a mesh of their own.
+ const tintOf=col=>ghost?new T.Color(col).lerp(new T.Color(0x55deff),.72):new T.Color(col);
+ const fusedPlain=ghost?new T.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.32,depthWrite:false}):
+   new T.MeshPhongMaterial({vertexColors:true,shininess:9,specular:0x151515,flatShading:true});
+ const fusedGold=ghost?fusedPlain:new T.MeshPhongMaterial({vertexColors:true,shininess:60,specular:0xffde80,flatShading:true});
+ const fused=[],point=new T.Vector3();
+ function fuse(g){
+  for(const shiny of [false,true]){
+   const parts=g.children.filter(o=>o.isMesh&&o.userData.tint!==undefined&&(o.userData.tint===gold)===shiny);
+   if(parts.length<2)continue;
+   const position=[],color=[],index=[],spans=[];
+   for(const m of parts){
+    m.updateMatrix();
+    const p=m.geometry.attributes.position,start=position.length/3,c=tintOf(m.userData.tint);
+    for(let i=0;i<p.count;i++){point.fromBufferAttribute(p,i).applyMatrix4(m.matrix);position.push(point.x,point.y,point.z);color.push(c.r,c.g,c.b)}
+    if(m.geometry.index)for(const i of m.geometry.index.array)index.push(i+start);else for(let i=0;i<p.count;i++)index.push(i+start);
+    spans.push({start,count:p.count,tint:m.userData.tint});
+    g.remove(m);
+   }
+   const geometry=new T.BufferGeometry();
+   geometry.setAttribute('position',new T.Float32BufferAttribute(position,3));
+   geometry.setAttribute('color',new T.Float32BufferAttribute(color,3));
+   geometry.setIndex(index);geometry.computeVertexNormals();geometry.userData.spans=spans;
+   const whole=new T.Mesh(geometry,shiny?fusedGold:fusedPlain);
+   whole.castShadow=!ghost;g.add(whole);fused.push(geometry);
+  }
+ }
+ // Gives the rider a coat of another colour (the other riders on the slope, ridersview.js). The
+ // jacket has three tones: the cloth, its highlights and its shaded folds.
+ const jacket=[[orange,0],[fire,.22],[red,-.3]],paper=new T.Color(0xffffff),ink=new T.Color(0x000000);
+ function dress(coat){
+  const tone=shade=>new T.Color(coat).lerp(shade>0?paper:ink,Math.abs(shade));
+  for(const [col,shade] of jacket)if(!ghost)palette.get(col)?.color.copy(tone(shade));
+  for(const geometry of fused){
+   const c=geometry.attributes.color;
+   for(const span of geometry.userData.spans){
+    const match=jacket.find(([col])=>col===span.tint);
+    if(!match||ghost)continue;
+    const t=tone(match[1]);
+    for(let i=span.start;i<span.start+span.count;i++)c.setXYZ(i,t.r,t.g,t.b);
+    c.needsUpdate=true;
+   }
+  }
  }
  const sphere=new T.SphereGeometry(1,12,8),boxGeo=new T.BoxGeometry();
  function box(g,c,x,y,z,w,h,d){
@@ -144,6 +191,11 @@ export function makeRider(parent,ghost=false){
  const rocketLook=makeRocketLook(body,mesh,ghost);
  // On a snowmobile or a sled (p.vehicle, vehicles.js) the rider sits: see seatlook.js.
  const seatLook=makeSeatLook(root,limbs);
+ // Fuse every stiff piece now that all of them are built: torso, helmet, rocket pack, board and
+ // its bindings, and for each limb the ski, boot, hand and pole.
+ const stiff=[];
+ root.traverse(o=>{if(o.isGroup&&o!==root&&!o.userData.loose)stiff.push(o)});
+ stiff.forEach(fuse);
  // Values that ease from frame to frame (no time step is passed in): how far the rider has
  // settled onto a chair, and onto the bar or button of a drag lift.
  let sit=0,towed=0;
@@ -199,11 +251,13 @@ export function makeRider(parent,ghost=false){
   const stride=(p.dist??s)*1.9,kick=Math.sin(stride),push=.5-.5*Math.cos(stride*2);
   // A snowboarder: e is the edge the board is on (1 toes, -1 heels), ahead is 1 riding regular, -1 switch.
   const e=board?clamp(p.edge??(p.lean||0)*Math.cos(p.stance||0),-1,1):0,ahead=Math.cos(p.stance||0);
-  const grab=board?(1-down)*ease(.7,1.7,air)*(1-curl):0;
+  // A grab (tricks.js). A rider from ski.js says when it grabs (p.grab) and what (p.grabKind);
+  // a model without that state, such as a ghost, reaches for the board in any big air.
+  const G=p.grabKind||null,grab=(1-down)*(p.grab!==undefined?p.grab:board?ease(.7,1.7,air)*(1-curl):0);
 
   let flex=.102*tuck+.115*flight+.06*brake+Math.abs(lean)*.06+spring*.14+crash*.069
     +.05*carve*Math.abs(lean)+.25*fold+.1*curl+.06*high-.03*pop+.03*skate*push+.012*rumble*Math.sin(time*41);
-  if(board)flex+=.085+.07*Math.max(0,-e)+.03*Math.max(0,e)+.1*grab;
+  if(board)flex+=.085+.07*Math.max(0,-e)+.03*Math.max(0,e)+.1*grab;else flex+=.13*grab;
   flex*=1-.55*towed;
   const hip=v(lean*.24+.05*skate*kick,.844-flex,board?.03-.1*e:.087+.08*tuck);
   hip.lerp(v(0,.665,.07),sit);
@@ -212,7 +266,7 @@ export function makeRider(parent,ghost=false){
   if(mount)hip.set(mount.hip[0]+sway*.09,mount.hip[1]-.03*Math.min(1,spring),mount.hip[2]);
   body.position.copy(hip);
   let bow=-.37-.394*tuck-.16*flight-.22*spring-.36*curl-.1*skate*push+.42*flail(4)+.2*fold;
-  if(board)bow+=.08+.1*Math.max(0,e)-.2*Math.max(0,-e)-.2*grab;
+  if(board)bow+=.08+.1*Math.max(0,e)-.2*Math.max(0,-e)-.2*grab;else bow-=.3*grab;
   bow=mix(mix(bow,-.1,towed),.09,sit);
   if(mount)bow=mount.bow-.16*tuck-.05*Math.min(1,spring);
   body.rotation.set(bow,.12*lean+(board?.42*ahead:0)+.5*flail(5)-(L?.look||0)*.3*sit,-.28*lean+.12*crash*Math.sin(crash*13)*(1-down)-.55*sway,'ZXY');
@@ -221,7 +275,7 @@ export function makeRider(parent,ghost=false){
   head.rotation.y=board?.95*ahead:-.22*lean+.4*flail(7)-(L?.look||0)*.55*sit;
   if(mount){head.rotation.x=-bow*.7;head.rotation.y=-(V.steer||0)*.3}
   // In a flip or a grab the feet come up toward the hips, and a board comes with them.
-  const tucked=.24*curl+.07*high+.16*grab;
+  const tucked=.24*curl+.07*high+(board?.16:.3)*grab;
   boardLook.raise(tucked);
   for(const m of limbs){
    const {side,hand}=m,i=side>0?1:0;
@@ -284,7 +338,10 @@ export function makeRider(parent,ghost=false){
    if(sit){hold=v(side*.16,hip.y+.14,hip.z-.3);grip=sit}
    if(towed>grip&&(L.kind==='platter'||side>0)){hold=L.kind==='platter'?v(side*.045,1.2+side*.05,-.305-side*.04):v(.33,1.08,-.02);grip=towed}
    if(curl>grip){hold=knee.clone().add(v(side*.07,-.05,-.07));grip=curl}
-   if(grab>grip&&side*ahead>0){hold=v(side*.1,tucked+.1,-.17);grip=grab}
+   // On a board the leading or the rear hand takes the toe or the heel edge between the feet.
+   // On skis a hand takes the ski on its own side under the boot, or reaches across to the other one.
+   if(grab>grip&&board&&side*ahead*(G?-G.hand:1)>0){hold=v(side*.1,tucked+.1,-.17*(G?G.edge:1));grip=grab}
+   if(grab>grip&&!board&&G&&side===G.hand){hold=v(side*(G.edge>0?.27:-.13),tucked+.22,G.edge>0?-.03:G.hand>0?-.3:.1);grip=grab}
    if(mount){
     // Hands on the handlebar or the steering wheel, turning with it.
     hold=v(side*mount.grip[0],mount.grip[1],mount.grip[2]).sub(pivot.set(...mount.pivot)).applyAxisAngle(axis.set(...mount.axis).normalize(),mount.swing*(V.steer||0)).add(pivot);grip=1;
@@ -307,5 +364,5 @@ export function makeRider(parent,ghost=false){
  }
  // parts lets tests and other views find the torso, head and limbs.
  // exhaust is where the rocket's flames leave the pack, in the torso's frame.
- return {root,update,parts:{body,head,limbs},exhaust:rocketLook.exhaust};
+ return {root,update,dress,parts:{body,head,limbs},exhaust:rocketLook.exhaust};
 }
