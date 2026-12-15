@@ -100,7 +100,8 @@ try{
  await page.locator('.tab',{hasText:/Skimastern\s*Expert/i}).click();await click('free');await click('start');
  await page.waitForSelector('#overlay',{state:'hidden'});
  await page.keyboard.down('w');
- await page.waitForSelector('#dialog.results',{timeout:120000});
+ // Without a graphics card the game runs at well under half speed, so allow for a slow descent.
+ await page.waitForSelector('#dialog.results',{timeout:300000});
  await page.keyboard.up('w');
  assert.match(await page.locator('#dialog.results').innerText(),/Nedre stolliften/i);
  await click('lift');await page.waitForSelector('#overlay',{state:'hidden'});

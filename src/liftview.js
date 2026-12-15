@@ -26,7 +26,7 @@ export function createLiftView(scene){
  const tow=new T.Group();root.add(tow);
  const line=part(tow,rod,dark,0,0,0,.02,1,.02),stem=part(tow,rod,grey,0,0,0,.027,1,.027);
  const bar=part(tow,box,grey,0,0,0,1.05,.07,.07),disc=part(tow,rod,red,0,0,0,.15,.04,.15);
- const grip=new T.Vector3(),hold=new T.Vector3(),end=new T.Vector3(),want=new T.Vector3(),dir=new T.Vector3();
+ const grip=new T.Vector3(),hold=new T.Vector3(),end=new T.Vector3(),want=new T.Vector3(),dir=new T.Vector3(),lean=new T.Vector3();
  let settle=0;
  function stretch(mesh,a,b){
    dir.subVectors(b,a);const length=Math.max(.01,dir.length());
@@ -41,13 +41,20 @@ export function createLiftView(scene){
    grip.set(c.x,c.z,-c.y);
    if(isChair){chair.position.copy(grip);chair.rotation.y=-c.angle;return}
    // The bar hangs under the grip until the rider takes it, then sits just behind the thighs.
-   const attached=L.phase==='ride'&&L.u-L.r>.4,back=.24;
+   const attached=L.phase==='ride'&&L.u-L.r>.4,back=L.kind==='tbar'?.24:.06;
    settle=Math.max(0,Math.min(1,settle+(attached?.09:-.12)));
    hold.set(c.x,Math.max(c.z-2.3,L.ground+.9),-c.y);
-   want.set(L.east-Math.sin(L.bearing)*back,p.y+.74,-(L.north-Math.cos(L.bearing)*back));
-   hold.lerp(want,settle*settle*(3-2*settle));
-   // A stiff stem for the last metre, then the retracting line up to the cable.
+   // A T-bar carries its rider on one half of the bar, so its stem passes beside the hip; a
+   // button's stem comes up between the legs. (The rider's hands hold it there: rider.js.)
+   const sb=Math.sin(L.bearing),cb=Math.cos(L.bearing),aside=L.kind==='tbar'?.33:0;
+   want.set(L.east-sb*back+cb*aside,p.y+.74,-(L.north-cb*back)+sb*aside);
+   const taken=settle*settle*(3-2*settle);
+   hold.lerp(want,taken);
+   // A stiff stem for the last metre, then the retracting line up to the cable. Hanging free the
+   // stem points at the cable; with a rider on it, it leans forward past their chest.
    dir.subVectors(grip,hold).normalize();
+   lean.set(sb*.62,.78,-cb*.62);
+   dir.lerp(lean,taken).normalize();
    end.copy(hold).addScaledVector(dir,Math.min(1.1,grip.distanceTo(hold)*.5));
    stretch(stem,hold,end);stretch(line,end,grip);
    bar.visible=L.kind==='tbar';disc.visible=L.kind==='platter';
