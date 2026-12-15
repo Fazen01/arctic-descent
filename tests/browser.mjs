@@ -111,6 +111,8 @@ try{
  await page.waitForSelector('#dialog.results',{timeout:300000});
  await page.keyboard.up('w');
  assert.match(await page.locator('#dialog.results').innerText(),/Nedre stolliften/i);
+ // Free ski results count the riding: air, close calls, tricks and the score.
+ assert.match(await page.locator('#dialog.results .stats').innerText(),/air time[\s\S]*longest air[\s\S]*close calls[\s\S]*best trick[\s\S]*best score/i);
  await click('lift');await page.waitForSelector('#overlay',{state:'hidden'});
  assert.match(await page.locator('#trailHud').innerText(),/Nedre stolliften/i);
  await page.keyboard.down('ArrowUp');await page.waitForTimeout(4000);await pic('lift');await page.keyboard.up('ArrowUp');

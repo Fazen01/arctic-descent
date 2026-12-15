@@ -83,6 +83,7 @@ h1{font:normal 8.45vw/.99 Title,Impact,sans-serif;text-transform:uppercase;color
 #hint:empty,#notice:empty{display:none}
 kbd{border:1px solid #d5ecff8a;box-shadow:0 1px 0 #e7f6ffa6;min-width:1.9em;border-radius:4px;color:var(--paper);font:normal .9em/1.75 Cond;text-align:center;padding:0 .35em;display:inline-block}
 #hint kbd:not(:first-child){margin-left:.5em}
+#hint span{color:var(--gold);text-transform:uppercase;margin-right:.3em}
 #touch{position:absolute;display:none;left:2.8vw;right:2.8vw;bottom:max(4vh,env(safe-area-inset-bottom))}
 #touch>div{display:flex;gap:1.8vw}
 #touch button{font:clamp(14px,2.4vmin,22px)/1 Cond;text-transform:uppercase;width:clamp(54px,9vw,95px);touch-action:none}
