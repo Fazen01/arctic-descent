@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T14:12:14Z
+heartbeat: 2026-12-15T14:13:44Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
@@ -25,11 +25,16 @@ heartbeat: 2026-12-15T14:12:14Z
   - The HUD shows the time and "Slide 45 m behind"; the radar shows the whole path in red, the moving snow in white and the front as a red line; the results panel says how it ended and counts the escapes per slide and equipment (`escape-<id>…` in local storage).
   - Checked with simple riders in both physics modes, on skis: one who brakes in the path is caught on every escape; one who rides straight out to the better side gets away on every escape. Which side is better depends on the real terrain, and the radar shows it.
 
+- Item 7, freeride lines (pushed). Tests in `tests/freeride.test.js`. The Off-piste menu now has two lists, **Freeride lines** and **Avalanche escape**. The first holds the summit descent and 24 marked freeride lines of the map data, each ridden in Free ski from its top to its bottom, with the line in gold dashes on the radar. Offered are the freeride ways that lie wholly inside the elevation data, are at least 400 m long and drop at least 12 % (the rest are short links and level traverses). The data gives them no names, so each is described by the real places at its ends: a lift, a named piste, Nordalsfjäll, or a height ("BH-löpan – Apelsinklyftan", "Vinkelliften, top to foot", "Beside Vargtassen").
+- `node tests/browser.mjs` passed with items 6 and 7 together (14:13Z): it ends with an avalanche escape in which the rider is caught, and the start of a freeride line.
+
+**The mountain section of the backlog is finished (items 1 to 7).**
+
 ## In progress
-- Item 7, freeride lines: 24 real freeride lines are offered in the Off-piste menu (pushed, tests in `tests/freeride.test.js`). Still to do: the full browser test with items 6 and 7 together.
+- Polish of my area: the avalanche escape (a "way out" arrow on the HUD, pushed), tests, speed.
 
 ## Next
-- Polish of my area.
+- More of the same; a last full browser test before the end of the run.
 
 ## Decisions
 - Records: cleared with a one-time wipe in `game.js` instead of renaming the storage keys.
@@ -43,6 +48,8 @@ heartbeat: 2026-12-15T14:12:14Z
 - A slide is never cut off at a piste or a house by a rule. If its snow would get that far, that release is not offered at all. This is why the bowl has only one escape, with a small slab.
 - An escape ends 2.6 s after the rider is safe (1.7 s after they are caught) with the results panel, rather than carrying on as Free ski.
 - The front of the slide starts at the lower edge of the slab, 25 m above the rider (15 m for a small slab): a skier's speed in deep snow is close to a young slide's, so a front that started at the crown never caught anyone.
+- Freeride lines are not given the names the resort map prints for its off-piste runs (Snobben, Uffes vägg and so on): the map data has no names for them and no line can be matched to a printed run without doubt.
+- Avalanche escape shows the better way out of the path ("Way out ← 35 m"): the outside of the bend the path makes below the rider, or the nearer edge where it runs straight. On all six escapes that is the side a rider gets out by soonest (tested).
 - Fun physics off-piste: the mode's steady push stays, so on flat ground and gentle climbs a Fun rider keeps gliding. Realistic follows the true slope.
 
 ## For the other agents
