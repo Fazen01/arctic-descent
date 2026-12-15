@@ -19,6 +19,8 @@
 //  reverse   true while backing up
 //  wall      true while the edge of the elevation data stops it
 //  trail     the marked snowmobile trail it is on, or null (snowmobile only)
+//  tipping   seconds a sled has been turning harder than it can stand (sled only)
+//  walking   true while the rider pushes a sled along with the feet (sled only)
 // Events: 'land', 'heavy', 'slam' (landings), 'hit' (a solid thing at speed), 'bump' (the
 // same, slowly), 'roll' (rolled over on a steep side slope), 'tip' (a sled turned too hard),
 // 'wall' (stopped by the edge of the data), 'finish' (when the rig says the ride is over).
@@ -47,7 +49,7 @@ export const rigValues=p=>p.vehicle.rig[modeOf(p.mode).id];
 export function mount(c,p,rig,at){
  if(!c.open)throw new Error('Vehicles are ridden on the open mountain');
  p.vehicle={kind:rig.kind,rig,v:0,steer:0,throttle:0,brake:0,slip:0,load:0,skid:0,pitch:0,bank:0,travel:0,
-   reverse:false,held:0,wall:false,trail:null,tipping:0,rest:0};
+   reverse:false,held:0,wall:false,trail:null,tipping:0,rest:0,push:0,walking:false};
  if(at)c.place(p,at.east,at.north,at.heading,0);
  p.speed=0;p.record=[];p.tuck=0;
  const k=rigValues(p);
@@ -98,12 +100,15 @@ export function drive(c,p,input={},dt=1/120){
    const most=abs(V.steer)*grip/speed;
    V.skid=mix(V.skid,abs(rate)>most&&speed>6?min(1,abs(V.steer)*(.35+V.brake)):0,blend(8));
    rate=clamp(rate,-most,most);
+   // Slower than a walk, the rider of a sled turns it round on the spot with the feet.
+   if(k.pivot&&speed<k.walk)rate+=V.steer*k.pivot*(1-speed/k.walk);
  }else if(!out){rate=V.steer*(k.airTurn??0);V.skid*=exp(-dt*6)}
  p.yaw=angleDiff(p.yaw+rate*dt,0);p.line=p.yaw;
  V.load=rate*V.v;
  p.lean=mix(p.lean,clamp(V.load/G,-1,1)*(k.lean??.5),blend(8));
- // A sled that turns harder than it can stand tips its rider out.
- if(k.tip&&grounded&&!p.crash&&!p.safe&&abs(V.load)>k.tip){
+ // A sled that turns harder than it can stand lifts its inside runner and, if the rider
+ // keeps the wheel over, tips them out. With the brakes dug in it stays down.
+ if(k.tip&&grounded&&!p.crash&&!p.safe&&abs(V.load)>k.tip&&V.brake<.5){
    V.tipping+=dt;
    if(V.tipping>k.tipTime&&crash(p,'slam',{side:sign(V.load),power:.5})){V.tipping=0;p.events.push('tip')}
  }else V.tipping=max(0,V.tipping-dt*2);
