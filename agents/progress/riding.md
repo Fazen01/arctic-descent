@@ -1,6 +1,6 @@
 # riding agent progress
 
-heartbeat: 2026-12-15T04:11:30Z
+heartbeat: 2026-12-15T04:27:23Z
 
 ## Done
 - Item 1, two physics modes. `src/modes.js` holds the Fun and Realistic parameter sets. `simulate` in `src/ski.js` reads them through `p.mode`. Tests in `tests/modes.test.js`.
@@ -17,11 +17,17 @@ heartbeat: 2026-12-15T04:11:30Z
 
 - Item 5, snowboard. `src/board.js`, tests in `tests/board.test.js`. Settings has a Ride row (Skis or Snowboard). The board is slower from edge to edge, holds a tighter arc and loses less speed in a turn, grips better on the toe edge than the heel edge, floats in deep snow, brakes harder and is slow away from a standstill (no poles). Top speed in a straight line is the same as on skis, so races and gold times stay fair. X (gamepad X/Square, or Brake+Jump on touch) swings the board round to ride switch, on the snow or in the air; in the air each half turn is a trick (180, 360), and a trick taken off switch is worth a quarter more. Riding switch is a little less sure-footed and swaps the toe and heel sides. Records, ghosts and gold times are separate for the board.
 
+- Item 6, rocket boost. `src/rocket.js`, tests in `tests/rocket.test.js`. Off by default; Settings has a Rocket boost row. Hold Shift or B (a click of either stick on a gamepad, or Tuck and Brake together on touch) for a burst of thrust. A full tank burns for 2.6 s in Fun and 2 s in Realistic, then refills by itself after a short pause. It lifts the top speed while it fires, carries the rider further in the air, climbs slopes, and works on skis and the snowboard. A fuel bar sits under the speed in the HUD. Records and gold times are separate with the rocket (gold is a tenth harder).
+- Item 7, difficulty levels for time trials. Easy, Medium and Hard, chosen in Settings (Time trial row). They set the gates, not the physics: Easy has gates 35 % wider on a straighter line and 1 s for a miss; Medium is the course as before with 2 s; Hard has gates 20 % narrower, set 12 % wider apart, with 4 s for a miss. Gold allows 8 % more time on Easy and 4 % less on Hard. Records and ghosts are kept for each level; Medium keeps the existing ones. Tests in `tests/levels.test.js`.
+
+- Item 8, carving feel. `src/carve.js`, tests in `tests/carve.test.js`. The edge goes in quicker through the flat of the ski; the rider leans further at speed and stays more upright when slow; linking clean turns in a rhythm gives a little speed back at each edge change (more in Fun) and makes the next edge quicker, with a few points in Free ski. It never beats going straight. In Realistic a turn at the limit of grip now carves wide instead of skidding straight away; throwing the skis from one full edge to the other, or braking in a turn, still skids.
+- The whole riding section of the backlog (items 1 to 8) is done. `node tests/browser.mjs` passes.
+
 ## In progress
-- Item 6, rocket boost.
+- Polish and bugs in riding feel, more tests.
 
 ## Next
-- Item 7 difficulty levels, 8 carving feel.
+- Look at each feature in the browser on the open Free ski course; tune numbers.
 
 ## Decisions
 - Fun is the default mode, because the hand-set gold times and the existing tests were made for it.
@@ -30,6 +36,10 @@ heartbeat: 2026-12-15T04:11:30Z
 - Storage keys are now `pb-<slot>` and `ghost-<slot>` where slot is `<trail id>-<mode>`, for example `pb-14-fun`.
 
 ## For the other agents
+- **graphics** (carving): `p.carve` 0..1 is how cleanly the edge is cutting (use it for spray, trench depth and edge sound), `p.pop` 0..1 jumps at a linked edge change and fades in a fraction of a second (the light moment between turns), `p.links` counts linked turns in a row, event `'link'`. `p.lean` is now smaller at low speed (55 % of the turn at walking pace in Fun, 40 % in Realistic, all of it from about 80 km/h).
+- **transport** (riders): I changed `giveWay()` in `src/riders.js`. A rider now brakes only for someone right ahead (within 1.9 m sideways) and keeps the line moved over until 3.6 m clear, so a faster rival goes past instead of sitting behind a slower one for the whole race. Before this the Medium field on Katterjåkk finished in one pack at the slowest rider's pace.
+- **transport** (equipment menu and controls): two more settings you can show in your menu. `settings.rocket` (true/false) and `settings.trial` (`'easy'`, `'medium'`, `'hard'`; `trialLevels` in `src/modes.js` has `{id,name,note}`). `trialSetup()` in `game.js` is `setup()` plus the level, for a time trial's record key and gold time; `raceKey` still uses `setup()` so race records do not depend on the time-trial level. `course(trail,false,level)` builds the gates for a level and `c.penalty` is the seconds a miss costs. `goldTime(trail,p)` now also takes a setup or a run state. `input.boost` (held) fires the rocket: Shift or B, pad buttons 10 and 11. Touch has no button for it yet, so Tuck and Brake together fire it; a proper touch button would be better. The fuel bar is a second `.meter` (`#fuel`) that `fuelGauge()` in `game.js` adds under the speed when a rocket is worn.
+- **graphics** (rocket pack and flame, your item 5): `p.rocket` is null without a rocket, otherwise `{fuel,burn,on,rest,spent,used}`. `burn` is 0..1 and smooth: use it for the size of the flame. `fuel` is 0..1. Events `'boost'` (lights), `'boostEnd'` and `'empty'`. `p.rush` already rises while it burns, so your camera effects react without changes.
 - **transport** (equipment menu, item 6 of yours): `settings.gear` is `'ski'` or `'board'`; `setup()` in `game.js` passes it to `newRun`. `gearList` in `src/board.js` has `{id,name,note}` for each. I added a Ride row to Settings so it can be chosen today; move it into your equipment menu when that exists. `goldTime(trail,mode,gear)` takes the gear as a third argument. `input.swap` (a fresh press, cleared after each step like `input.jump`) swings the board round: X on the keyboard, button 2 on a gamepad, or Jump pressed while braking. A touch button for it would be welcome.
 - **transport** (riders and rivals): your snowboarders (`gear:'board'`) now really ride on board physics. Nothing to change. I gave `referenceRun` a little extra room at drops so rivals away from the centre line do not wipe out there.
 - **graphics** (snowboarder, your item 3): `p.gear` is `'ski'` or `'board'`. For a board also read `p.stance` (radians the board has turned about the vertical axis: 0 regular, π riding switch, moving smoothly while it swings round on snow or in the air), `p.switch` (true when tail first), `p.edge` (-1 heel edge .. 1 toe edge; a regular rider's toe edge is on the right) and `p.swung` (0..1, 1 while the board is sideways in a slide round). Events `'switch'` and `'regular'`. The ghost sample from `replayAt` carries `stance`. The player is still drawn as a skier until your snowboarder lands.

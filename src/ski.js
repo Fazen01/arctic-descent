@@ -1,9 +1,11 @@
 import {survey,route,elevation,angleDiff} from './earth.js';
-import {modeOf,pace} from './modes.js';
+import {modeOf,pace,trialOf} from './modes.js';
 import {feel,startFeel} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
 import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
+import {startRocket,rocket,boosting,topSpeed} from './rocket.js';
+import {startCarve,carving,bite,bank} from './carve.js';
 import {openMountain} from './offpiste.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
@@ -82,7 +84,12 @@ export function measureTrails(){
 // faster a straight tucked descent of the same real profile is, plus room for turning.
 const golds=new Map();
 // gear is 'ski' or 'board' (board.js). A board gets the ski time scaled the same way.
-export function goldTime(trail,mode,gear){
+// With the rocket the bar is a tenth higher. level is the time-trial difficulty (modes.js).
+// The first argument after the trail may also be a setup or a run state: {mode,gear,rocket,level}.
+export function goldTime(trail,mode,gear,rocket,level){
+ if(mode&&typeof mode==='object')return goldTime(trail,mode.mode,mode.gear,mode.rocket,mode.level);
+ const share=(rocket?.9:1)*trialOf(level).gold;
+ if(share!==1)return Math.round(goldTime(trail,mode,gear)*share);
  const m=rigOf({mode,gear}),key=trail.id+m.id+(m.board?'board':'');
  if(m.id==='fun'&&!m.board)return trail.target;
  if(!golds.has(key)){
@@ -104,8 +111,9 @@ export const format=t=>{
  return pair(Math.floor(hundredths/6000))+':'+pair(Math.floor(hundredths/100)%60)+'.'+pair(hundredths%100);
 };
 const {abs,sin,cos,min,max,sqrt}=Math;
-export function course(trail,free=false){
- const {length:L,n,side,grade:g,width,seed}=trail;
+// level is the time-trial difficulty, 'easy', 'medium' or 'hard' (trialLevels in modes.js).
+export function course(trail,free=false,level){
+ const {length:L,n,side,grade:g,width,seed}=trail,trial=trialOf(level);
  const data=survey(trail),{base,xy,bearing}=data;
  const rnd=seeded(seed*7919),gates=[],bumps=[],rocks=[],huts=[];
  const center=()=>0;
@@ -124,8 +132,8 @@ export function course(trail,free=false){
  }
  const spacing=(L-100)/(n-1);
  for(let i=0;i<n;i++){
-   const s=50+i*spacing,offset=i?((i%2?-1:1)*(.88+.12*sin(i*1.6))*(7.1+g*.64)):0;
-   gates.push({s,x:center(s)+offset,w:[5.6,5.4,5.1,4.6][g],passed:0});
+   const s=50+i*spacing,offset=i?((i%2?-1:1)*(.88+.12*sin(i*1.6))*(7.1+g*.64))*trial.swing:0;
+   gates.push({s,x:center(s)+offset,w:[5.6,5.4,5.1,4.6][g]*trial.gate,passed:0});
  }
  for(let s=23;s<L+45;s+=4+rnd()*6){
    let sign=rnd()<.5?1:-1;
@@ -138,7 +146,7 @@ export function course(trail,free=false){
    const s=L-36+Math.floor(i/2)*23,sign=(i%2?1:-1);
    huts.push({x:(span(s)+15+rnd()*14)*sign,s,r:5});
  }
- return {...data,trail,free,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts]};
+ return {...data,trail,free,gates,bumps,rocks,huts,center,span,lip,height,obstacles:[...rocks,...huts],level:trial.id,penalty:trial.penalty};
 }
 // Free ski: the whole mountain as an open course, entered at the top of the chosen piste.
 // The rider may leave the piste and go wherever the elevation data reaches (see offpiste.js).
@@ -147,12 +155,14 @@ export const stepSize=1/120;
 const limp={steer:0};
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
 // setup.gear is 'ski' or 'board' (see board.js). Skis are the default.
+// setup.rocket straps on the rocket pack (see rocket.js). It is off by default.
+// The time-trial difficulty comes from the course (course(trail,false,level)) and is kept as state.level.
 export function newRun(course,setup={}){
- const state={mode:modeOf(setup.mode).id,s:0,x:0,speed:6.5,y:course.height(0,0),air:0,lift:0,vy:-13,ground:0,
+ const state={mode:modeOf(setup.mode).id,level:trialOf(course.level).id,s:0,x:0,speed:6.5,y:course.height(0,0),air:0,lift:0,vy:-13,ground:0,
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
   jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
- state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);startGear(state,setup.gear);
+ state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);startGear(state,setup.gear);startRocket(state,setup.rocket);startCarve(state);
  course.begin?.(state);   // an open course sets the rider's line and world position
  for(const gate of course.gates)gate.passed=0;
  sample(state);
@@ -178,6 +188,9 @@ export function simulate(c,p,input,dt=stepSize){
  // A rider who is down (crash.js) has no control until they are nearly back on their feet.
  const out=p.crash>stunned;
  if(out)input=limp;
+ // The rocket (rocket.js). Tuck and brake together also fire it, and then neither tucks nor brakes.
+ const boost=boosting(p,input);
+ if(boost&&input.tuck&&input.brake)input={...input,tuck:false,brake:false};
  p.spring*=Math.exp(-dt*8);
  const grounded=p.air<=.001;
  const x=p.x,s=p.s,dx=x-center(s),w=span(s);
@@ -190,8 +203,8 @@ export function simulate(c,p,input,dt=stepSize){
  if(out||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=open?0:ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
- p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)));
- p.lean=mix(p.lean,p.turn,1-Math.exp(-dt*m.leanRate));
+ p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m)));   // carve.js: how the edge bites
+ p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
  p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
  p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
  const swung=m.board&&board(p,m,input,dt,grounded);   // a snowboard: edges, stance and riding switch
@@ -202,7 +215,9 @@ export function simulate(c,p,input,dt=stepSize){
  const line=open?c.follow(p,dt,grounded&&!out):0,yaw=open?angleDiff(p.yaw,line):p.yaw;
  const fall=open?clamp(c.slope(x,s,p.yaw),-1.1,m.slope[1]):clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
  if(open)p.yaw=0;   // the slope is already measured along the skis
- p.speed=clamp(p.speed+(out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))*dt,...m.speed);
+ const thrust=p.rocket?rocket(p,m.rocket,boost,dt):0,rebound=carving(p,m,dt,grounded,off);   // linked turns give a little back
+ p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust)*dt+rebound,m.speed[0],topSpeed(p,m,thrust));
+ if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
  if(open)p.yaw=line+yaw;
  const homestretch=open?0:ease(t.length-65,t.length-10,s);
  const finishSteer=-Math.sign(dx)*ease(8,12,abs(dx))*homestretch;
@@ -213,7 +228,11 @@ export function simulate(c,p,input,dt=stepSize){
    // skid is how far the skis point away from the line of travel, from 0 (carving) to 1 (sideways).
    const limit=(grounded?mix(m.grip,m.gripDeep,off)*edgeHold(p,m):1.5)/max(p.speed,4)*dt;
    const slip=abs(clamp(heading,-1.15,1.15)-yaw);
-   p.skid=mix(p.skid,grounded&&abs(swing)>limit?ease(.2,.9,slip):0,1-Math.exp(-dt*9));
+   // A turn at the limit of grip is still a carve while the skis point close to the way they
+   // travel (m.slip, radians: where a skid starts and where it is complete). Braking in a turn
+   // throws the skis across on purpose, so it skids sooner.
+   const early=.45*p.brake;
+   p.skid=mix(p.skid,grounded&&abs(swing)>limit?ease(m.slip[0]*(1-early),m.slip[1]*(1-early),slip):0,1-Math.exp(-dt*9));
    swing=clamp(swing,-limit,limit);
  }
  if(out)swing=0;   // sliding on the snow: the rider keeps going the way they were thrown
@@ -291,7 +310,7 @@ export function simulate(c,p,input,dt=stepSize){
      const clean=abs(mix(x,p.x,(gate.s-s)/(p.s-s))-gate.x)<=gate.w+.12;
      gate.passed=clean?1:-1;
      if(clean){p.passed++;p.streak++;p.longest=max(p.streak,p.longest);p.events.push('gate')}
-     else{p.streak=0;p.penalty+=2;p.events.push('miss')}
+     else{p.streak=0;p.penalty+=c.penalty??2;p.events.push('miss')}
    }
  }
  if(!c.free&&p.time*10>=p.record.length&&p.record.length<7200)sample(p);

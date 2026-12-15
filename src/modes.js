@@ -16,6 +16,15 @@ export const modes={
   // the share of speed kept by kind, sliding friction (constant, per m/s), how much of the
   // slope's pull acts on a fallen rider, and the seconds of safety after getting up.
   fall:{time:[1.15,1.5],up:.45,keep:{slam:.5,hit:.55,collide:.45},slide:[2,.5],pull:0,safe:.9},
+  // The rocket (rocket.js): thrust in m/s², seconds a full tank burns, seconds to refill it,
+  // the pause before it refills, the least fuel that lights it, the share of thrust that
+  // lifts the rider in the air, and how far it raises the top speed.
+  rocket:{thrust:13,burn:2.6,refill:8,rest:.8,spark:.12,lift:.32,top:1.3},
+  // Carving (carve.js): how much lean counts as being on an edge, seconds an arc must be
+  // held and the longest pause between edges for a linked turn, the speed in m/s a linked
+  // turn gives back, how much quicker the edge goes in through the flat of the ski and in
+  // the light moment after a linked turn, and the share of full lean shown at walking pace.
+  carve:{edge:.35,hold:.35,quick:.32,kick:.8,bite:.3,float:.5,upright:.55},
   // A close call counts inside this gap in metres, and gives this much speed at most.
   margin:1.6,kick:1.5,
   // Flips: top rate in rad/s, how fast it builds, and how far from upright a landing may be.
@@ -35,9 +44,11 @@ export const modes={
   // Edge changes take longer at speed, so a short tap makes a small correction.
   steer:v=>8.6/(1+v/14),
   // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².
-  grip:17,gripDeep:9,heavy:4.6,slam:7.6,heavyKeep:.72,
+  grip:17,gripDeep:9,slip:[.34,1.05],heavy:4.6,slam:7.6,heavyKeep:.72,
   hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,
   fall:{time:[1.8,2.8],up:.7,keep:{slam:.5,hit:.45,collide:.45},slide:[2.5,.6],pull:1,safe:.6},
+  rocket:{thrust:9,burn:2,refill:13,rest:1.2,spark:.2,lift:.15,top:1.2},
+  carve:{edge:.35,hold:.45,quick:.6,kick:.3,bite:.15,float:.8,upright:.4},
   // A rotation is set in the first moments after take-off. Later the rider can only
   // stay tucked to keep it fast or open up to slow it (open is the share of the rate kept).
   flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62},
@@ -55,10 +66,20 @@ export const modes={
 // What the gear changes (board.js). These are the values for skis.
 for(const m of Object.values(modes))Object.assign(m,{push:1,sink:1,scrub:1,stop:1,arc:1,leanRate:10});
 export const modeList=[modes.realistic,modes.fun];
+// Difficulty levels for time trials. They set the gates, not the physics: how wide a gate
+// is and how far the gates swing from side to side (shares of the Medium course), the
+// seconds a missed gate costs, and the share of the Medium gold time that earns Gold.
+export const trialLevels=[
+ {id:'easy',name:'Easy',note:'Wide gates on a straighter line, 1 s for a miss',gate:1.35,swing:.74,penalty:1,gold:1.08},
+ {id:'medium',name:'Medium',note:'The standard course, 2 s for a miss',gate:1,swing:1,penalty:2,gold:1},
+ {id:'hard',name:'Hard',note:'Narrow gates set wider apart, 4 s for a miss',gate:.8,swing:1.12,penalty:4,gold:.96}
+];
+export const trialOf=id=>trialLevels.find(l=>l.id===id)??trialLevels[1];
 export const modeOf=id=>modes[id]??modes.fun;
 // Records, ghosts and gold times are kept apart for every setup that changes how fast a run can be.
 export function slot(trailId,setup={}){
- return trailId+'-'+modeOf(setup.mode).id+(setup.gear==='board'?'-board':'')+(setup.rocket?'-rocket':'')+(setup.level?'-'+setup.level:'');
+ const level=trialOf(setup.level).id;
+ return trailId+'-'+modeOf(setup.mode).id+(setup.gear==='board'?'-board':'')+(setup.rocket?'-rocket':'')+(level!=='medium'?'-'+level:'');
 }
 // Time for a straight, tucked descent of a height profile. It compares what the
 // same slope gives in each mode, so a gold time set for one can be scaled to another.

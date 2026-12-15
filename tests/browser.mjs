@@ -61,10 +61,11 @@ try{
  assert.ok(length>350);
  await click('retry');await page.waitForSelector('#overlay',{state:'hidden'});await key('Space');
  await page.waitForTimeout(3500);await key('Escape');await click('menu');await visible('#home');
- await page.reload();
- // Headless Chrome now and then hands a reloaded file:// page an empty storage area, and the
- // saved one is back on the next load. Reload until the saved data is there before judging it.
- for(let i=0;i<4&&!(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-14-fun')));i++)await page.reload();
+ // Headless Chrome can hand a file:// page an empty storage area when it is reloaded straight
+ // after a write, and the saved one is back on a later load. Let the writes settle first, and
+ // reload again if the saved data is not there, before judging it.
+ await page.waitForTimeout(2500);await page.reload();
+ for(let i=0;i<4&&!(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-14-fun')));i++){await page.waitForTimeout(2500);await page.reload()}
  await click('map');await visible('#mapArt');
  assert.match(await page.locator('.mapData').innerText(),/\d\d:\d\d\.\d\d/);
  // Free ski to a lift, ride two lifts and choose a run at the top without returning to the menu.
