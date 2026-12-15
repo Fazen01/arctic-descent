@@ -312,8 +312,8 @@ export function stepEscape(p,east,north,powder=1){
  if(E.verdict)return p.time-E.at>=R.after[E.verdict];
  const at=slidePlace(slide,east,north);
  E.place=at;
- E.gap=-at.ahead;   // metres from the rider back to the front
- if(at.in&&slide.state==='run')E.closest=min(E.closest,max(0,at.ahead-0));
+ E.gap=at.ahead;   // metres from the rider back to the front
+ if(at.in&&slide.state==='run')E.closest=min(E.closest,max(0,at.ahead));
  const decide=(verdict,how)=>{E.verdict=verdict;E.how=how;E.at=p.time;p.events.push(verdict)};
  if(at.under&&p.air<slide.depth){decide('caught','');return false}
  const out=abs(at.across)-at.width;   // metres outside the edge of the path

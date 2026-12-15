@@ -7,6 +7,7 @@ import {loadTerrain,elevation,covered,nearestPiste,pistes,highestPoint,village,a
 import {trails,measureTrails,openCourse,newRun,simulate} from '../src/ski.js';
 import {descents} from '../src/descents.js';
 import {surface} from '../src/offpiste.js';
+import {newSled,stepSled} from '../src/sled.js';
 import {slideRules as R,avalancheAreas,areaAt,escapes,escapeOf,slidePath,steepness,newSlide,stepSlide,slidePlace,startEscape,stepEscape,slideStatus} from '../src/avalanche.js';
 
 loadTerrain(read(new URL('../assets/terrain.bin',import.meta.url)));
@@ -287,4 +288,18 @@ for(const mode of ['fun','realistic'])test('each escape, '+mode+': a rider who d
    assert.ok(out.p.slide.head>d.slide.size.slab+20);
    assert.ok(!slidePlace(out.p.slide,out.p.east,out.p.north).under);
  }
+});
+
+test('a sled can be caught too, and a snowboarder can get away',()=>{
+ const d=descents().find(d=>d.kind==='avalanche'),c=openCourse(trails[d.guide],d),p=newSled(c,{mode:'fun'});
+ assert.equal(p.slide.state,'crack');
+ for(let i=0;i<120*120&&!p.done;i++)stepSled(c,p,{brake:true});
+ assert.equal(p.done,true);assert.equal(p.where.kind,'caught');
+ // A snowboard, out to the better side.
+ const board=[1,-1].map(side=>{
+   const cc=openCourse(trails[d.guide],d),q=newRun(cc,{mode:'fun',gear:'board'});
+   for(let i=0;i<120*60&&!q.done;i++)simulate(cc,q,toward(d,side)(q));
+   return q;
+ });
+ assert.ok(board.some(q=>q.where?.kind==='escaped'),board.map(q=>q.where?.kind).join(', '));
 });
