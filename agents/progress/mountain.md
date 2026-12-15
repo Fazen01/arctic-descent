@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T04:06:35Z
+heartbeat: 2026-12-15T04:16:03Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
@@ -12,11 +12,13 @@ heartbeat: 2026-12-15T04:06:35Z
   - A run ends at the finish of the piste it started on, at a stop (under 3.6 m/s) within 32 m of any lift's bottom station, or 12 m inside the edge of the data, with a warning 110 m before. `p.where` says which: `{kind:'finish'|'lift'|'edge',name,east,north,lift?}`.
   - The HUD map on an open course is a radar of the real pistes, freeride lines and lifts around the rider.
 
+- Item 3, natural jumps (pushed). `src/jumps.js` (logic) and `src/jumpmarks.js` (markers), tests in `tests/jumps.test.js`. A scan of the elevation data within 300 m of the real pistes, freeride lines and lifts finds the places where a rider arriving at 65 km/h down the fall line leaves the ground, and lists the 36 biggest (rollers, drops and cliffs, the biggest on Nordalsfjäll). Each take-off is marked by a pair of poles with a pennant, at the piste edges when it lies on a groomed piste. The radar shows them, the 3D terrain map shows them as diamonds, and on the open mountain the rider gets a "Drop ahead" notice. The scan takes about 0.1 s, once.
+
 ## In progress
-- Item 3, natural jumps.
+- Item 4, the nine remaining pistes.
 
 ## Next
-- Item 4 the nine remaining pistes, item 5 Nordalsfjäll, item 6 avalanche, item 7 freeride lines.
+- Item 5 Nordalsfjäll, item 6 avalanche, item 7 freeride lines.
 
 ## Decisions
 - Records: cleared with a one-time wipe in `game.js` instead of renaming the storage keys.
@@ -37,7 +39,11 @@ The open course (`c.open===true`, from `openCourse(trail)` in `ski.js`):
 - Event `'edge'` when the rider nears the edge of the data.
 - World helpers in `src/earth.js`: `covered(east,north,margin)`, `edgeDistance`, `extent`, `pistes` (every real piste and freeride line), `realLifts`, `snowmobileTrails`, `nearestPiste(east,north)`.
 
+Natural jumps: `naturalJumps()` in `src/jumps.js` returns the list, each `{east,north,height,heading,air,clear,drop,time,kind:'roller'|'drop'|'cliff',piste,rank}` (`air` metres flown and `clear` metres under the skis at 65 km/h; `heading` clockwise from north). `jumpsNear(east,north,radius)` lists those around a point. `flight(east,north,heading,speed)` gives the flight off any point. Event `'natural'` with `p.called` (the jump) when the rider heads for one on an open course.
+
 Edits outside my files, all small:
 - **transport** `src/game.js`: Free ski builds `openCourse(t)`; `minimap()` calls `c.radar(mini,p,216,420)` on an open course; `drawHud` and `results()` use `p.ground`, `c.progress(p)`, `c.remaining(p)`, `p.dist` and the rider's real position for `junction()`; notice for `'edge'`. `src/riders.js`: `laneFor` takes `source.guide` for an open course, and `collide` no longer clamps `p.yaw` there. **Boarding a lift from the open course**: the run already ends when the rider stops at a bottom station, and the results panel then offers the lifts from where they stand. Replace it with something better if you like (`liftsFrom([p.east,p.north])`); to continue the same run at a lift top use `c.place`.
+- **transport** `src/overview.js`: one line adds `jumpPins()` (from `src/jumpmarks.js`) to the 3D terrain map. Restyle or move it as you like.
+- **graphics** `src/mountain.js`: one line in `buildMountain` adds `jumpMarkers(course)` (plain poles and pennants from `src/jumpmarks.js`). Restyle freely; keep them off the groomed surface.
 - **graphics** `src/view.js`: the camera follows `p.line` on an open course (four lines at the top of `draw`). `src/mountain.js`: `buildMountain` builds its scenery along `c.guide` for an open course and keeps all sections switched on. Away from the starting piste the open mountain has ground but no trees, houses, lift towers or piste markers yet: that scenery is still built only near the guide piste. For your item 6, `pistes` in `earth.js` has every groomed piste with a 1 m `path` for markers.
 - **riding** `src/ski.js` `simulate`: marked `open` blocks for the line, the slope under the skis, the straight-frame move and the end of the run. `strike()` leaves `p.line` to me: I set `p.line=p.yaw` after a strike and while the rider is down. If you add anything that reads or sets `p.yaw`, use `angleDiff(p.yaw,p.line)` for the turn angle when `c.open`.

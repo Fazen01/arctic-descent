@@ -2,6 +2,7 @@ import * as T from 'three';
 import geo from '../assets/geometry.json' with {type:'json'};
 import {route,liftLines,elevation,extent} from './earth.js';
 import {clamp,trails} from './ski.js';
+import {jumpPins} from './jumpmarks.js';
 
 // The area with detailed elevation data, read from the data itself: the height
 // correction lattice in geometry.json has a node every 100 m, and earth.js finds
@@ -92,6 +93,7 @@ export function createOverview(){
    scene.add(base,active);return {base,active};
  });
  for(const line of liftLines)scene.add(ribbon(line,5,4,0x526783));
+ scene.add(jumpPins());   // the natural jumps found in the elevation data (jumps.js)
  let azimuth=-.24,tilt=.61,zoom=1,selected=0;
  const touches=new Map();
  function draw(){

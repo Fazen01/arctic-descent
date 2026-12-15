@@ -8,6 +8,7 @@
 // The `guide` is the course of the piste the run starts on: scenery is built along it and
 // the other riders use it, on this same ground.
 import {elevation,edgeDistance,nearestPiste,pistes,realLifts,angleDiff} from './earth.js';
+import {naturalJumps} from './jumps.js';
 
 const {abs,sin,cos,atan2,hypot,min,max,sign,PI}=Math;
 const clamp=(v,a,b)=>max(a,min(v,b));
@@ -25,7 +26,8 @@ export const openRules={
  zone:30,       // or on crossing that piste's finish line, or anywhere in the zone this deep below it
  station:32,    // coming to a stop this close to a lift's bottom station ends the run there
  stop:3.6,      // "a stop" is slower than this, in m/s
- away:150       // metres to travel before a lift station can end the run
+ away:150,      // metres to travel before a lift station can end the run
+ spot:85        // a natural jump is called out when it is this close and the rider is heading for it
 };
 
 // The snow surface of the open mountain at a point in world metres. `source` is the
@@ -112,6 +114,12 @@ export function openMountain(guide){
    const edge=p.edge=edgeDistance(east,north);
    if(edge<openRules.warn&&!p.warned){p.warned=true;p.events.push('edge')}
    else if(edge>openRules.warn+60)p.warned=false;
+   // A natural jump coming up (jumps.js): say so once, while the rider can still choose.
+   if(p.speed>7)for(const j of naturalJumps()){
+     const de=j.east-east,dn=j.north-north,d=hypot(de,dn);
+     if(d>openRules.spot||d<12||p.called===j)continue;
+     if(abs(angleDiff(atan2(de,dn),p.heading))<.3&&abs(angleDiff(j.heading,p.heading))<.7){p.called=j;p.events.push('natural');break}
+   }
    let where=null;
    const q=guide.nearest(east,north);
    if(p.toGo<openRules.finish||(q&&q[1]>=L&&q[1]<L+openRules.zone&&abs(q[0])<guide.span(L)+14))where={kind:'finish',name:trail.base};
@@ -127,7 +135,7 @@ export function openMountain(guide){
  // Start of a run: at the top of the guide piste, looking down it.
  function begin(p){
    p.line=p.yaw=angleDiff(guide.bearing(0),axis);
-   Object.assign(p,{dist:0,steep:0,where:null,warned:false,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
+   Object.assign(p,{dist:0,steep:0,where:null,warned:false,called:null,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
  }
  // Put the rider anywhere on the mountain, for example at the top of a lift.
  // heading is in radians clockwise from north.
@@ -192,6 +200,13 @@ export function radar(c,g,p,w=216,h=420){
    dot(...l.lift.bottom,6,'#0c2940');dot(...l.lift.bottom,3.5,'#8fa6c2');
  }
  g.setLineDash([]);
+ // Natural jumps: a small arrowhead pointing the way the rider flies.
+ for(const j of naturalJumps()){
+   if(hypot(j.east-east,j.north-north)>reach)continue;
+   const [x,y]=to(j.east,j.north),d=j.heading-a,ux=sin(d),uy=-cos(d);
+   g.fillStyle=j.kind==='cliff'?'#ffc21a':j.kind==='drop'?'#ff7a1a':'#6fc0ff';
+   g.beginPath();g.moveTo(x+ux*7,y+uy*7);g.lineTo(x-ux*4-uy*5,y-uy*4+ux*5);g.lineTo(x-ux*4+uy*5,y-uy*4-ux*5);g.fill();
+ }
  // The finish of the piste the run started on. When it is off the map a marker on the rim points to it.
  let [fx,fy]=to(...c.finish);
  const inside=fx>12&&fx<w-12&&fy>12&&fy<h-12;

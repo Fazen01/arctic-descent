@@ -425,6 +425,7 @@ function onEvent(e){
  if(e==='miss')notice('Missed gate  +2 s',1.22,'#ffb094');
  if(e==='powder')notice('Deep snow',.7);
  if(e==='edge')notice('Edge of the map ahead',1.6,'#ffe08a');
+ if(e==='natural')notice({roller:'Roller ahead',drop:'Drop ahead',cliff:'Cliff ahead'}[p.called.kind],1.2,p.called.kind==='cliff'?'#ffb094':'#ffe08a');
  if(e==='hit')notice({tree:'Hit a tree',pylon:'Hit a lift pylon',hut:'Hit a cabin',rock:'Hit a rock'}[p.wreck?.what]??'Crash',1.1,'#ffb094');
  if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}
  const scored=p.trick&&p.time-p.trick.time<.2;   // a trick was just announced: keep its notice
