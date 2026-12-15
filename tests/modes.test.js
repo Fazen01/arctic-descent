@@ -141,3 +141,36 @@ for(const id of [14,7,15,3,9,1,714,301]){
   assert.ok(p.top<=50);
  });
 }
+test('every air is measured: how far, how high and how far down, and the longest is kept',()=>{
+ // The ground falls away from a 10 % slope to a 60 % slope within a few metres.
+ const edge=slope(s=>s<300?-.1*s:-30-.6*(s-300),700);
+ for(const mode of ['fun','realistic']){
+  const p=newRun(edge,{mode});let before=null,flying=null,high=0;
+  assert.equal(p.jump,null);assert.equal(p.far,0);
+  for(let i=0;i<6000&&!p.done&&!p.jump;i++){
+   const s=p.s,y=p.y;simulate(edge,p,{tuck:true});
+   if(p.air>0&&!flying)flying={s,y,time:p.time};
+   high=Math.max(high,p.air);
+  }
+  const j=p.jump;
+  assert.ok(j,mode+': a landed air is on the run state');
+  assert.ok(Math.abs(j.length-(p.s-flying.s))<.6,mode+' length '+j.length+' against '+(p.s-flying.s));
+  assert.ok(j.length>8,mode+' flew '+j.length);
+  assert.ok(Math.abs(j.height-high)<1e-9&&high>.3);
+  assert.ok(Math.abs(j.drop-(flying.y-p.y))<.3&&j.drop>2,mode+' dropped '+j.drop);
+  assert.ok(Math.abs(j.time-(p.time-flying.time))<.05);
+  assert.equal(j.at,p.time);assert.equal(p.far,j.length);assert.equal(p.leap,null);
+  // A hop on the way down is shorter and does not replace the longest.
+  for(let i=0;i<300;i++)simulate(edge,p,{});
+  const far=p.far;simulate(edge,p,{jump:true});
+  for(let i=0;i<400&&p.jump===j;i++)simulate(edge,p,{});
+  assert.notEqual(p.jump,j);assert.equal(p.far,Math.max(far,p.jump.length));
+ }
+});
+test('an air that ends in a wipeout is not counted as a jump',()=>{
+ // A 3.5 m step down onto level snow, at speed, in Realistic.
+ const step=slope(s=>s<200?-.12*s:-27.5,500),p=newRun(step,{mode:'realistic'}),seen=[];
+ for(let i=0;i<6000&&!p.done&&!seen.includes('slam');i++){simulate(step,p,{tuck:true});seen.push(...p.events);p.events.length=0}
+ assert.ok(seen.includes('slam'));
+ assert.equal(p.jump,null);assert.equal(p.far,0);
+});
