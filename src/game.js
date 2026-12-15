@@ -633,8 +633,13 @@ function readInput(){
  // Flips, see tricks.js. In the air a fresh press of tuck or brake is a front flip or a backflip.
  // Q and E, the shoulder buttons, or jump held with left or right, are side flips.
  input.hold=held('Space')||!!pad.buttons[0];
- input.side=clamp(held('KeyE')-held('KeyQ')+!!pad.buttons[5]-!!pad.buttons[4]+pad.side,-1,1);
+ // Both shoulder buttons together are a grab, so one alone counts as a side flip only once
+ // it has been down for a moment by itself.
+ const lb=!!pad.buttons[4],rb=!!pad.buttons[5],now=performance.now();
+ if(lb===rb)pad.alone=now;
+ input.side=clamp(held('KeyE')-held('KeyQ')+(now-(pad.alone??now)>70?rb-lb:0)+pad.side,-1,1);
  input.flip=pad.flip;
+ input.grab=held('KeyG')||(lb&&rb);   // a grab in the air (tricks.js)
  // The rocket (rocket.js): Shift or B, or a click of either stick.
  input.boost=held('ShiftLeft','ShiftRight','KeyB')||!!(pad.buttons[10]||pad.buttons[11]);
 }
