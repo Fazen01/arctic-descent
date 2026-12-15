@@ -230,7 +230,7 @@ function results(){
  const sledBest=timed&&(!oldSled||p.time<oldSled);
  if(sledBest)persisted=save(sledKey,p.time);
  const stats=sledding?[timed?['Close calls',p.closeCalls]:['Time',format(p.time)],['Best time',sledBest?format(p.time):oldSled?format(oldSled):'—'],['Distance',length(p.dist)],['Top speed',showSpeed(p.top)+' '+unit()],['Air time',p.airtime.toFixed(1)+' s'],['Spills',p.crashes]]:
-  c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Best trick',p.best?p.best.name+' · '+p.best.points:'—'],['Score',p.score],['Best score',bestScore]]:
+  c.free?[['Distance',length(c.open?p.dist:t.length)],['Top speed',showSpeed(p.top)+' '+unit()],['Jumps',p.jumps+p.airs],['Air time',p.airtime.toFixed(1)+' s'],['Longest air',p.far>=1?distance(p.far):'—'],['Close calls',p.closeCalls],['Tricks',p.tricks],['Best trick',p.best?p.best.name+' · '+p.best.points:'—'],['Score',p.score],['Best score',bestScore]]:
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(c.open?[p.east,p.north]:trailEnd(t),trails)):'';   // from where the rider really stopped
  const result=timed?'<div class="resultTime">'+format(p.time)+'</div>'+(sledBest?'<div class="medal">'+icon('cup')+(oldSled?'New best':'First time down')+'</div>':''):c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
@@ -631,10 +631,13 @@ function onEvent(e){
  if(e==='hit')notice({tree:'Hit a tree',pylon:'Hit a lift pylon',hut:'Hit a cabin',rock:'Hit a rock'}[p.wreck?.what]??'Crash',1.1,'#ffb094');
  if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}
  const scored=p.trick&&p.time-p.trick.time<.2;   // a trick was just announced: keep its notice
- if(e==='land'&&p.spring>.7&&!scored)notice('Landed',.6);
- if(e==='heavy'&&!scored)notice('Heavy landing',.9,'#ffb094');
- if(e==='sketchy'&&!scored)notice('Sketchy landing',.9,'#ffb094');
- if(e==='trick')notice((p.trick.clean?'':'Sketchy ')+p.trick.name+'  +'+p.trick.points+(p.trick.flow>1?'  ×'+p.trick.flow:''),1.3,p.trick.clean?'#acffdf':'#ffe08a');
+ // How far the rider flew, for any air worth the name (ski.js measures it).
+ const flown=p.jump&&p.time-p.jump.at<.2&&p.jump.length>=10?distance(p.jump.length):'';
+ const rough=p.events.includes('heavy')||p.events.includes('sketchy');   // those have a notice of their own
+ if(e==='land'&&!scored&&!rough&&(flown||p.spring>.7))notice(flown?'Air · '+flown:'Landed',flown?.8:.6);
+ if(e==='heavy'&&!scored)notice('Heavy landing'+(flown&&' · '+flown),.9,'#ffb094');
+ if(e==='sketchy'&&!scored)notice('Sketchy landing'+(flown&&' · '+flown),.9,'#ffb094');
+ if(e==='trick')notice((p.trick.clean?'':'Sketchy ')+p.trick.name+(flown?' · '+flown:'')+'  +'+p.trick.points+(p.trick.flow>1?'  ×'+p.trick.flow:''),1.3,p.trick.clean?'#acffdf':'#ffe08a');
  if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
  if(e==='slam'){audio.play('hit');notice('Wipeout',1.2,'#ffb094')}
  if(e==='switch')notice('Riding switch',.8);

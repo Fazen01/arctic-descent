@@ -102,7 +102,7 @@ export function airTricks(p,input,dt,m,left=9){
  p.pitch+=p.pitchRate*dt;p.roll+=p.rollRate*dt;
 }
 const lean=a=>abs(a-round(a/turn)*turn);   // how far from upright
-const names=['','','Double ','Triple ','Quad '];
+const names=['','','double ','triple ','quad '];   // the name as a whole gets its capital below
 // Called when the skis touch down. slammed says the landing was too hard to ride out.
 // Returns 0 for a clean landing, 1 for a sketchy one and 2 for a crash. A landed trick is
 // scored and announced with the event 'trick'.
