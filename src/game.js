@@ -8,7 +8,8 @@ import {createOverview} from './overview.js';
 import {audioEngine} from './sound.js';
 import {lifts,liftCourse,newLiftRide,stepLift,skipLift,junction,trailsFrom,pistesBeside,trailEnd,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
 import {createLiftView} from './liftview.js';
-import {createTraffic,createBystanders} from './riders.js';
+import {createTraffic,createBystanders,withNeighbours} from './riders.js';
+import {surface} from './offpiste.js';
 import {createRidersView} from './ridersview.js';
 import {createRace,raceLevels,levelOf,fieldSizes,ordinal} from './race.js';
 import {drive,rigValues} from './vehicles.js';
@@ -16,13 +17,14 @@ import {snowmobile,newSnowmobile,trailRadar,trailName,highest,lowestGround} from
 import {sled,newSled,tipping} from './sled.js';
 import {createVehicleView} from './vehicleview.js';
 import {devices,controlList,controlsOf,controlRows,caps,hintHtml,touchButtons} from './controls.js';
+import {descents} from './descents.js';
 
 loadTerrain(nativeGrid);
 measureTrails();
 const $=id=>document.getElementById(id);
 const icon=name=>'<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
 document.querySelectorAll('i[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon));
-const badge=t=>t.legs?'<span class="summitBadge" aria-label="Full descent"><svg viewBox="0 0 86 48"><use href="#i-mark"/></svg></span>':'<span class="badge b'+t.grade+'"><span>'+t.id+'</span></span>';
+const badge=t=>t.legs||t.mark?'<span class="summitBadge" aria-label="'+(t.legs?'Full descent':'Off-piste')+'"><svg viewBox="0 0 86 48"><use href="#i-mark"/></svg></span>':'<span class="badge b'+t.grade+'"><span>'+t.id+'</span></span>';
 const button=(action,label,image,gold=false)=>'<button data-action="'+action+'" class="bar'+(gold?' gold':'')+'">'+(image?icon(image):'')+'<span>'+label+'</span></button>';
 const row=(label,value)=>'<div class="row"><span>'+label+'</span>'+value+'</div>';
 const close='<button class="round close" aria-label="Close" data-action="back">'+icon('close')+'</button>';
@@ -241,7 +243,7 @@ function back(){
  if(page==='pause'){resume();return}
  if(page==='parked'){driveOn();return}
  if(page==='results'||page==='error'||page==='junction'){main();return}
- if(state==='paused'){if(!c.lift){pick(trails.indexOf(c.trail));free=c.free;updatePicker()}pauseScreen();return}
+ if(state==='paused'){if(!c.lift&&trails.includes(c.trail)){pick(trails.indexOf(c.trail));free=c.free;updatePicker()}pauseScreen();return}
  if(state==='results'||state==='junction'){main();return}
  dismiss();
 }
@@ -298,6 +300,9 @@ function action(a,el){
    free=true;racing=false;updatePicker();
    start(true,{at:{east:L.east,north:L.north,heading:L.bearing},foot:afoot});break;
   }
+  case 'offpiste':offpisteScreen();break;
+  // An off-piste descent (descents.js) is ridden in Free ski, on skis, a board or the sled.
+  case 'descent':racing=false;start(false,{descent:descents()[+el.dataset.index],foot:vehicleOf(settings.gear)?.kind==='snowmobile'});break;
   case 'race':raceScreen();break;
   case 'startRace':racing=true;start();break;
   case 'racePiste':pick(selected+ +el.dataset.step);raceScreen();focusButton(dialog.querySelector('[data-step="'+el.dataset.step+'"]'));break;
@@ -318,11 +323,13 @@ function action(a,el){
 }
 // opts.foot rides skis or a board even when a vehicle is chosen (after getting off it).
 // opts.at starts a Free ski run at {east,north,heading} instead of the top of the piste.
+// opts.descent is an off-piste descent (descents.js): Free ski from its start, wherever that is.
 function start(hop=false,opts={}){
  state='loading';clearInput();audio.play('start');liftView?.hide();
- const t=trails[selected],rig=racing||opts.foot?null:vehicleOf(settings.gear);
+ const d=opts.descent??null,t=d?d.trail:trails[selected],rig=racing||opts.foot?null:vehicleOf(settings.gear),roam=free||!!d;
+ const open=()=>d?openCourse(trails[d.guide],d):openCourse(t);
  lastStart=opts;afoot=!!opts.foot&&!!vehicleOf(settings.gear);
- panel('loading','<div class="label">'+badge(t)+(t.legs?"Full descent":t.base)+'</div><h2 id="heading">'+t.name+'</h2><p>Preparing the slope…</p>');
+ panel('loading','<div class="label">'+badge(t)+(t.legs?"Full descent":d?'Off-piste · to '+t.base:t.base)+'</div><h2 id="heading">'+t.name+'</h2><p>Preparing the slope…</p>');
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
   try{
    if(!view)view=createView(world);
@@ -335,14 +342,16 @@ function start(hop=false,opts={}){
    }else if(rig){
     // A vehicle is ridden on the open mountain, with the piste's skiers around it.
     race=null;
-    if(!(c?.open&&c.trail===t))c=openCourse(t);
+    if(!(c?.open&&c.trail===t))c=open();
     traffic=c.traffic=createTraffic(c,{mode:settings.physics,count:settings.performance?3:undefined});
    }else{
     race=null;
-    if(c?.trail!==t||c?.free!==free||c.race||(!free&&c.level!==trialOf(settings.trial).id))c=free?openCourse(t):course(t,false,settings.trial);   // Free ski is the open mountain (offpiste.js)
+    if(c?.trail!==t||c?.free!==roam||c.race||(!roam&&c.level!==trialOf(settings.trial).id))c=roam?open():course(t,false,settings.trial);   // Free ski is the open mountain (offpiste.js)
     // Other skiers and snowboarders share the piste in every mode. A time trial has only a couple, near the edges.
-    traffic=c.traffic=createTraffic(c,{mode:settings.physics,trial:!free,count:settings.performance?(free?3:1):undefined});
+    traffic=c.traffic=createTraffic(c,{mode:settings.physics,trial:!roam,count:settings.performance?(roam?3:1):undefined});
    }
+   // On the open mountain the pistes beside the one the run starts on have riders too.
+   if(c.open)traffic=c.traffic=withNeighbours(traffic,pistesBeside(t,trails,settings.performance?1:2),{mode:settings.physics,ground:surface,count:settings.performance?2:3});
    c.movers=traffic.movers;
    p=rig?(rig.kind==='sled'?newSled(c,setup(),opts.at):newSnowmobile(c,setup())):newRun(c,setup());
    if(opts.at&&c.open&&!rig)c.place(p,opts.at.east,opts.at.north,opts.at.heading,2);
@@ -366,6 +375,14 @@ function start(hop=false,opts={}){
  }));
 }
 
+// Off-piste: descents on the open mountain that do not start at the top of a groomed piste
+// (descents.js). Each is ridden in Free ski.
+function offpisteScreen(){
+ const ride=vehicleOf(settings.gear)?.kind;
+ panel('offpiste',close+'<h2 id="heading">Off-piste</h2><p>Real descents outside the groomed pistes, ridden in Free ski. No gates and no timer: deep snow, the real shape of the mountain and your own line. The gold dashes on the map show the way down.</p>'+
+  '<div class="stack after">'+descents().map((d,i)=>'<button data-action="descent" data-index="'+i+'" class="bar hop'+(i?'':' gold')+'">'+badge(d.trail)+'<span>'+d.name+'<small>'+d.note+' · '+length(d.length)+' · '+distance(d.drop)+' drop</small></span></button>').join('')+'</div>'+
+  (ride==='snowmobile'?'<p class="note">These are ridden on skis: the snowmobile stays in the valley.</p>':''));
+}
 // Race setup: piste, number of rivals and their level.
 function raceScreen(){
  const t=trails[selected],best=read(raceKey(t),null);
@@ -375,7 +392,7 @@ function raceScreen(){
   row('Piste','<span class="pickRow">'+arrow(-1,'left','Previous piste')+'<b>'+badge(t)+t.name+'</b>'+arrow(1,'right','Next piste')+'</span>')+
   row('Rivals',toggle('rivals',settings.rivals))+row('Level',toggle('raceLevel',levelOf(settings.raceLevel).name))+
   row('Best result','<b class="value">'+(best?ordinal(best.place)+' · '+format(best.time):'—')+'</b>')+
-  '<p class="note">'+length(t.length)+' · '+distance(t.drop)+' drop · '+modeOf(settings.physics).name+' physics</p>'+
+  '<p class="note">'+length(t.length)+' · '+distance(t.drop)+' drop · '+modeOf(settings.physics).name+' physics'+(vehicleOf(settings.gear)?' · ridden on skis':settings.gear==='board'?' · on your snowboard':'')+'</p>'+
   '<div class="stack after">'+button('startRace','Start race','flag',true)+'</div>');
 }
 function raceResults(){
@@ -420,7 +437,7 @@ function boardLift(lift){
   try{
    if(!view)view=createView(world);
    liftView??=createLiftView(view.scene);view.onCamera=aimCamera;
-   c=liftCourse(lift,c?.trail.climate??0);p=newLiftRide(c,elapsed);record=savedBest=null;
+   c=liftCourse(lift,c?.trail.climate??0);p=newLiftRide(c,elapsed,{gear:afoot||!vehicleOf(settings.gear)?setup().gear:undefined});record=savedBest=null;
    traffic=null;vehicleView?.hide();
    ridersView??=createRidersView(view.scene);
    watchers=createBystanders(pistesBeside(lift,trails),{ground:elevation,count:settings.performance?2:4});
@@ -518,10 +535,13 @@ function drawHud(){
    notice({keys:'Hold ↑ to push off · ← → turn it round',pad:'Hold RT to push off · stick turns it round',touch:'Hold Push to get going · arrows turn it round'}[device()],2.4);
  }
  if(c.race){
-   const place=race.placeOf(p);
-   if(p.time>=.6&&$('gates').dataset.value!=='race'+place){
-     $('gates').innerHTML=icon('cup')+ordinal(place)+' of '+(race.riders.length+1);
-     $('gates').dataset.value='race'+place;
+   // Position, and the rider to beat: the one just ahead, or the one chasing when in the lead.
+   const rows=race.standings(p),at=rows.findIndex(r=>r.you),place=at+1,other=rows[at?at-1:1];
+   const gap=other&&!p.done&&!other.done?Math.round(Math.abs(other.s-rows[at].s)/2)*2:-1;
+   const tag='race'+place+(gap<0?'':other.name+gap);
+   if(p.time>=.6&&$('gates').dataset.value!==tag){
+     $('gates').innerHTML=icon('cup')+ordinal(place)+' of '+(race.riders.length+1)+(gap<0?'':'<small>'+(at?other.name+' +'+distance(gap):'lead '+distance(gap))+'</small>');
+     $('gates').dataset.value=tag;
    }
    // On the start line everyone is level.
    if(p.time<.6&&$('gates').dataset.value!=='grid'){$('gates').innerHTML=icon('cup')+(race.riders.length+1)+' riders';$('gates').dataset.value='grid'}
@@ -633,8 +653,13 @@ function readInput(){
  // Flips, see tricks.js. In the air a fresh press of tuck or brake is a front flip or a backflip.
  // Q and E, the shoulder buttons, or jump held with left or right, are side flips.
  input.hold=held('Space')||!!pad.buttons[0];
- input.side=clamp(held('KeyE')-held('KeyQ')+!!pad.buttons[5]-!!pad.buttons[4]+pad.side,-1,1);
+ // Both shoulder buttons together are a grab, so one alone counts as a side flip only once
+ // it has been down for a moment by itself.
+ const lb=!!pad.buttons[4],rb=!!pad.buttons[5],now=performance.now();
+ if(lb===rb)pad.alone=now;
+ input.side=clamp(held('KeyE')-held('KeyQ')+(now-(pad.alone??now)>70?rb-lb:0)+pad.side,-1,1);
  input.flip=pad.flip;
+ input.grab=held('KeyG')||(lb&&rb);   // a grab in the air (tricks.js)
  // The rocket (rocket.js): Shift or B, or a click of either stick.
  input.boost=held('ShiftLeft','ShiftRight','KeyB')||!!(pad.buttons[10]||pad.buttons[11]);
 }
@@ -666,8 +691,8 @@ function keyAction(code,repeated=false){
   if(code==='ArrowLeft')action('prev');
   if(code==='KeyE'){action('equipment');return}
   if(code==='ArrowDown'||code==='ArrowUp'){
-    const bars=$('menu').children.length;
-    menuIndex=(menuIndex+bars+(code==='ArrowDown'?1:-1))%bars;focusButton($('menu').children[menuIndex]);
+    const list=$('menu').querySelectorAll('button'),bars=list.length;
+    menuIndex=(menuIndex+bars+(code==='ArrowDown'?1:-1))%bars;focusButton(list[menuIndex]);
   }
   if((code==='Enter'||code==='Space')&&!repeated){
    if(document.activeElement?.matches('button'))document.activeElement.click();else action('start');

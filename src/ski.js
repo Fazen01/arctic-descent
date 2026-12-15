@@ -157,7 +157,9 @@ export function course(trail,free=false,level){
 }
 // Free ski: the whole mountain as an open course, entered at the top of the chosen piste.
 // The rider may leave the piste and go wherever the elevation data reaches (see offpiste.js).
-export const openCourse=trail=>openMountain(course(trail,true));
+// With a descent (descents.js) the run starts somewhere else on the mountain and `trail` is
+// the piste it comes out on.
+export const openCourse=(trail,descent)=>openMountain(course(trail,true),descent);
 export const stepSize=1/120;
 const limp={steer:0};
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.

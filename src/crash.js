@@ -51,6 +51,7 @@ export function crash(p,kind='hit',o={}){
  p.crash=total;p.crashes++;p.streak=0;p.flow=1;p.flowTime=0;
  p.speed=max(m.speed[0],p.speed*(f.keep[kind]??f.keep.hit));
  p.pitchRate=p.rollRate=0;p.lock=0;p.spins=0;
+ p.grab=0;p.grabTime=0;p.grabKind=null;   // lets go of a grab (tricks.js)
  p.events.push('crash');
  return true;
 }

@@ -191,3 +191,82 @@ test('on the snow skis do not spin, and a snowboard still turns half a turn at a
  const board=spin('fun',[8],{},'board');
  assert.equal(board.trick.name,'180');
 });
+// Grabs: hold grab in the air. `plan(k,p)` gives the input k steps after take-off off the drop.
+function grabRun(mode,plan,gear){
+ const c=edge(),p=newRun(c,{mode,gear}),seen=[];let first=null,most=0,air=0;
+ for(let i=0;i<12000&&!p.done&&!(first!==null&&p.air===0&&i-first>air+240);i++){
+  const up=p.air>0;if(up&&first===null)first=i;
+  if(up)air=i-first;
+  simulate(c,p,up?plan(i-first,p):{tuck:first===null});
+  most=Math.max(most,p.grab);
+  seen.push(...p.events);p.events.length=0;
+ }
+ return Object.assign(p,{seen,most});
+}
+test('a grab held in the air is a trick, named by the steering as the hand goes down',()=>{
+ for(const [gear,steer,name] of [['ski',0,'Safety grab'],['ski',1,'Mute grab'],['ski',-1,'Japan grab'],
+   ['board',0,'Indy grab'],['board',1,'Mute grab'],['board',-1,'Melon grab']])for(const mode of ['fun','realistic']){
+  const p=grabRun(mode,k=>({grab:k<90,steer:k<12?steer:0}),gear);
+  assert.ok(p.seen.includes('trick')&&!p.seen.includes('slam')&&!p.seen.includes('sketchy'),mode+' '+name+': '+p.seen);
+  assert.equal(p.trick.name,name);assert.equal(p.trick.grab,name);
+  assert.ok(p.trick.clean&&p.trick.points>=250&&p.trick.points<900,name+' '+p.trick.points);
+  assert.ok(p.most>.95,'the hand went all the way down');
+  assert.equal(p.grab,0,'and came back');
+  assert.equal(p.grabKind,null);assert.equal(p.best.name,name);
+ }
+});
+test('a longer grab is worth more, and a touch that is too short is no grab at all',()=>{
+ const short=grabRun('fun',k=>({grab:k<60})),long=grabRun('fun',k=>({grab:k<150}));
+ assert.ok(long.trick.held>short.trick.held+.6);
+ assert.ok(long.trick.points>short.trick.points+150,short.trick.points+' against '+long.trick.points);
+ const tap=grabRun('fun',k=>({grab:k<25}));
+ assert.equal(tap.trick.name,'Big air');assert.equal(tap.trick.grab,null);
+ // Let go too early, the rider can reach down again for a different grab.
+ const again=grabRun('fun',k=>({grab:k<20||(k>50&&k<130),steer:k>45&&k<60?1:0}));
+ assert.equal(again.trick.name,'Mute grab');
+});
+test('a grab with a flip or a spin scores more than the two apart',()=>{
+ const flip=grabRun('fun',k=>({brake:k<30})),grab=grabRun('fun',k=>({grab:k<80}));
+ const both=grabRun('fun',k=>({brake:k<30,grab:k<80}));
+ assert.equal(both.trick.name,'Backflip + Safety');
+ assert.ok(both.trick.points>flip.trick.points+grab.trick.points-80,both.trick.points+' against '+flip.trick.points+' and '+grab.trick.points);
+ const spun=grabRun('fun',k=>({swap:k===2,grab:k<80}));
+ assert.equal(spun.trick.name,'360 + Safety');
+ const board=grabRun('fun',k=>({swap:k===2,grab:k<80}),'board');
+ assert.equal(board.trick.name,'180 + Indy');
+});
+test('Fun lets go before the snow; in Realistic a rider still holding on lands sketchy',()=>{
+ const fun=grabRun('fun',()=>({grab:true}));
+ assert.ok(fun.trick.clean&&fun.trick.grab&&!fun.seen.includes('sketchy'));
+ const held=grabRun('realistic',()=>({grab:true}));
+ assert.ok(held.seen.includes('sketchy')&&!held.seen.includes('slam'));
+ assert.ok(!held.trick.clean&&held.trick.points>0);
+ const freed=grabRun('realistic',k=>({grab:k<100}));
+ assert.ok(freed.trick.clean&&freed.trick.points>held.trick.points);
+ // Held on the snow it does nothing, and the next air starts it at once.
+ const c=slope(s=>-.2*s,3000),p=newRun(c,{mode:'fun'});
+ for(let i=0;i<600;i++)simulate(c,p,{grab:true});
+ assert.equal(p.grab,0);assert.equal(p.tricks,0);
+ simulate(c,p,{grab:true,jump:true});
+ for(let k=0;p.air>0&&k<3000;k++)simulate(c,p,{grab:true});
+ assert.equal(p.trick.name,'Safety grab');
+});
+test('Realistic: a grab keeps the body small, so a rotation keeps its speed',()=>{
+ const rate=grab=>{
+  const c=edge(),p=newRun(c,{mode:'realistic'});let first=null,out=0;
+  for(let i=0;i<9000&&!p.done;i++){
+   const up=p.air>0;if(up&&first===null)first=i;
+   const k=first===null?-1:i-first;
+   simulate(c,p,up?{brake:k<40,grab:grab&&k>=30}:{tuck:true});
+   if(k===110)out=p.pitchRate;
+  }
+  return out;
+ };
+ assert.ok(rate(true)>rate(false)*1.8,rate(true)+' against '+rate(false));
+});
+test('a crash lets go of a grab',()=>{
+ const p=grabRun('realistic',k=>({grab:true,brake:k<200}));
+ assert.ok(p.seen.includes('slam'));
+ assert.equal(p.grab,0);assert.equal(p.grabKind,null);assert.equal(p.grabTime,0);
+ assert.ok(p.trick.crashed);
+});

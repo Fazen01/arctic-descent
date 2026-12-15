@@ -61,8 +61,9 @@ export function liftCourse(lift,climate=0){
 
 // The ride. `clock` is the view's running time, which also drives the scenery
 // chairs, so the rider's own carrier keeps its place between them.
-export function newLiftRide(course,clock=0){
- const p=newRun(course),{lift,geo}=course;
+// setup.gear ('ski' or 'board') is what the rider has on their feet, for the model.
+export function newLiftRide(course,clock=0,setup={}){
+ const p=newRun(course,{gear:setup.gear}),{lift,geo}=course;
  const spacing=lift.tow?liftMotion.spacing.tow:liftMotion.spacing.chair;
  const phase=(clock*liftMotion.speed+spacing/2)%spacing;
  p.record=[];p.speed=0;
@@ -172,16 +173,18 @@ export function trailsFrom(point,trails,radius=170){
  return trails.map((trail,index)=>({trail,index,distance:gap(point,ends(trail).start),height:ends(trail).top}))
    .filter(o=>o.distance<=radius&&o.height<=h+8).sort((a,b)=>a.distance-b.distance||a.index-b.index);
 }
-// The pistes that run beside a lift, the ones a rider on it looks down on: at least a fifth
-// of the piste lies within 120 m of the lift line. Longest stretch alongside first.
+// The pistes that run beside a lift (the ones a rider on it looks down on) or beside
+// another piste: at least a fifth of the piste lies within 120 m of that line. Longest
+// stretch alongside first. A piste is never beside itself or a descent it is part of.
 const beside=new Map();
-export function pistesBeside(lift,trails,limit=2){
- if(!beside.has(lift.id)){
-   const line=[];
-   for(let u=0;u<=lift.length;u+=10)line.push(lift.line.at(u));
+export function pistesBeside(thing,trails,limit=2){
+ const own=thing.ways??[],key=(thing.ways?'T':'L')+thing.id;
+ if(!beside.has(key)){
+   const along=thing.line??route(own),line=[];
+   for(let u=0;u<=along.length;u+=10)line.push(along.at(u));
    const rows=[];
    for(const trail of trails){
-     if(trail.legs)continue;
+     if(trail.legs||trail===thing||trail.ways.some(id=>own.includes(id)))continue;
      const r=route(trail.ways);
      let near=0,n=0;
      for(let d=0;d<=r.length;d+=20,n++){
@@ -190,9 +193,9 @@ export function pistesBeside(lift,trails,limit=2){
      }
      if(near/n>=.2)rows.push({trail,alongside:near*20});
    }
-   beside.set(lift.id,rows.sort((a,b)=>b.alongside-a.alongside).map(o=>o.trail));
+   beside.set(key,rows.sort((a,b)=>b.alongside-a.alongside).map(o=>o.trail));
  }
- return beside.get(lift.id).slice(0,limit);
+ return beside.get(key).slice(0,limit);
 }
 // Everything a rider can do from the end of a run or the top of a lift.
 export function junction(point,trails,from=null){
