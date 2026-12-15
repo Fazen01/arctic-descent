@@ -2,6 +2,7 @@
 //   node tests/look.mjs [name] [key=value ...]
 // Options: trail=<index> free=0|1 climate=0..4 view=0..2 perf=0|1 wait=<ms,ms,...>
 //          keys=<codes held down, comma separated> w=<px> h=<px> steer=1 (weave left and right)
+//          options=<JSON merged into the saved settings, e.g. {"gear":"snowmobile"}> enter=0 (do not press Enter at the start)
 //          set=<JS run before each screenshot with p (run state), c (course), d (debug handle) and
 //               put(s,x) (move the rider there) in scope>
 //          aerial=<metres up>,<metres back> (look down on the rider instead of the game camera)
@@ -37,7 +38,7 @@ try{
  await page.waitForSelector('#world canvas',{state:'visible'});
  await page.waitForSelector('#overlay',{state:'hidden'});
  console.log('Slope ready after',Date.now()-clicked,'ms');
- await page.keyboard.press('Enter');
+ if(opt.enter!=='0')await page.keyboard.press('Enter');
  const held=(opt.keys||'ArrowUp').split(',').filter(Boolean);
  for(const k of held)await page.keyboard.down(k);
  const waits=(opt.wait||'2500,6000').split(',').map(Number);

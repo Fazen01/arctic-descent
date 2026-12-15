@@ -2,7 +2,8 @@ import * as T from 'three';
 import {clamp,ease,mix} from './ski.js';
 import {makeBoardLook,boardStance} from './boardlook.js';
 import {makeRocketLook} from './rocketlook.js';
-import {makeSeatLook} from './seatlook.js';
+import {makeSeatLook,machineFrame} from './seatlook.js';
+import {mounts} from './machines.js';
 
 const v=(x,y,z)=>new T.Vector3(x,y,z),up=v(0,1,0);
 function group(parent,...xyz){
@@ -146,19 +147,20 @@ export function makeRider(parent,ghost=false){
  // Values that ease from frame to frame (no time step is passed in): how far the rider has
  // settled onto a chair, and onto the bar or button of a drag lift.
  let sit=0,towed=0;
+ const pivot=v(0,0,0),axis=v(0,1,0);
  function update(p,c){
-  const seated=seatLook.sit(p);
-  if(seated)p=seated;
-  const {x,s,y,yaw}=p,board=p.gear==='board',L=p.onLift||null;
-  const tuck=p.tuck||0,crash=Math.min(p.crash||0,1.5),spring=p.spring||0,time=p.time||0,down=clamp(p.down||0,0,1),speed=p.speed||0;
+  const {x,s,y,yaw}=p,L=p.onLift||null,down=clamp(p.down||0,0,1);
+  // On a snowmobile or a sled the rider sits on the machine (machines.js) until thrown off it.
+  const V=p.vehicle||null,mount=V&&down<=.03?mounts[V.kind]:null,board=p.gear==='board'&&!V;
+  const tuck=p.tuck||0,crash=mount?0:Math.min(p.crash||0,1.5),spring=p.spring||0,time=p.time||0,speed=p.speed||0;
   const chair=!!L&&L.kind==='chair'&&!!L.seated,tow=!!L&&L.kind!=='chair'&&L.phase==='ride';
   sit+=((chair?1:0)-sit)*.14;towed+=((tow?1:0)-towed)*.14;
   if(sit<.002)sit=0;if(towed<.002)towed=0;
   // On a lift p.air only tells the camera how high the chair hangs: the rider is not flying.
-  const air=L?0:p.air||0;
+  const air=L||mount?0:p.air||0;
   // On a board the lean tips the whole rider onto an edge instead of shifting the hips.
-  const lean=board?0:p.lean||0,brake=board?0:p.brake||0;
-  boardLook.wear(board);rocketLook.update(p);seatLook.wear(!!p.vehicle,board);
+  const lean=board||mount?0:p.lean||0,brake=board||mount?0:p.brake||0;
+  boardLook.wear(board);rocketLook.update(p);seatLook.wear(!!V,board);
   // A rider who is down (p.down, crash.js) goes limp: legs and skis apart, arms thrown out.
   const sprawl=down;
   const flight=clamp(air*1.1,0,1);
@@ -168,9 +170,10 @@ export function makeRider(parent,ghost=false){
   // On a chair the rider sits square to it and looks around with shoulders and head.
   const facing=mix(yaw-flight*.16,(L?.look||0)*.3,sit);
   root.rotation.set((clamp(tilt,-.59,.42)*(1-flight)-.068*flight)*(1-sit),-c.bearing(s)-facing,.025*flight,'YXZ');
+  if(mount)machineFrame(p,c,root.position,root.quaternion);
   // Flips (tricks.js): turn the whole rider about the hips. pitch is positive in a
   // backflip, roll is positive in a side flip to the right.
-  if(p.pitch||p.roll){
+  if(!mount&&(p.pitch||p.roll)){
    const hips=v(0,.85,0),turn=new T.Quaternion().setFromEuler(new T.Euler(p.pitch||0,0,-(p.roll||0),'ZXY'));
    root.position.add(hips.clone().applyQuaternion(root.quaternion));
    root.quaternion.multiply(turn);
@@ -204,14 +207,19 @@ export function makeRider(parent,ghost=false){
   flex*=1-.55*towed;
   const hip=v(lean*.24+.05*skate*kick,.844-flex,board?.03-.1*e:.087+.08*tuck);
   hip.lerp(v(0,.665,.07),sit);
+  // Seated on a machine: hips on the seat, leaning into the turn with it.
+  const sway=mount?(p.lean||0)*mount.lean:0;
+  if(mount)hip.set(mount.hip[0]+sway*.09,mount.hip[1]-.03*Math.min(1,spring),mount.hip[2]);
   body.position.copy(hip);
   let bow=-.37-.394*tuck-.16*flight-.22*spring-.36*curl-.1*skate*push+.42*flail(4)+.2*fold;
   if(board)bow+=.08+.1*Math.max(0,e)-.2*Math.max(0,-e)-.2*grab;
   bow=mix(mix(bow,-.1,towed),.09,sit);
-  body.rotation.set(bow,.12*lean+(board?.42*ahead:0)+.5*flail(5)-(L?.look||0)*.3*sit,-.28*lean+.12*crash*Math.sin(crash*13)*(1-down),'ZXY');
+  if(mount)bow=mount.bow-.16*tuck-.05*Math.min(1,spring);
+  body.rotation.set(bow,.12*lean+(board?.42*ahead:0)+.5*flail(5)-(L?.look||0)*.3*sit,-.28*lean+.12*crash*Math.sin(crash*13)*(1-down)-.55*sway,'ZXY');
   head.position.y=.677+.037*tuck;
   head.rotation.x=mix(.33+.31*tuck-.34*curl+.3*flail(6),-.08,sit);
   head.rotation.y=board?.95*ahead:-.22*lean+.4*flail(7)-(L?.look||0)*.55*sit;
+  if(mount){head.rotation.x=-bow*.7;head.rotation.y=-(V.steer||0)*.3}
   // In a flip or a grab the feet come up toward the hips, and a board comes with them.
   const tucked=.24*curl+.07*high+.16*grab;
   boardLook.raise(tucked);
@@ -238,12 +246,17 @@ export function makeRider(parent,ghost=false){
      turn.lerp(v(.2+.05*Math.sin(time*1.3+side*1.1),-side*.05,0),sit);
     }
    }
+   if(mount){
+    // Feet on the running boards or foot rests; pushing a sled along, they paddle on the snow.
+    foot.set(side*mount.foot[0],mount.foot[1],mount.foot[2]);turn.set(0,-side*.12,0);
+    if(V.walking){const step=Math.sin((V.travel||0)*5+side*1.57);foot.set(side*.36,.04+.06*Math.max(0,step),-.12-.2*step)}
+   }
    m.ski.position.copy(foot);
    if(board)m.ski.rotation.set(0,.05-side*.15,0);   // boots set duck-footed on the board
    else m.ski.rotation.set(turn.x,turn.y,turn.z);
    const ankle=foot.clone().add(v(0,.202,-.032)),seat=hip.clone().add(v(.107*side,0,0));
    // The knee goes forward (out over the toes on a board) as the hips come down toward the ankles.
-   const knee=joint(seat,ankle,.383,.383,board?v(side*.5,0,-1):forward);
+   const knee=joint(seat,ankle,.383,.383,mount?v(side*mount.knee[0],mount.knee[1],mount.knee[2]):board?v(side*.5,0,-1):forward);
    knee.x+=lean*.083;
    pose(m.thigh,knee,seat);pose(m.calf,ankle,knee);pose(m.cuff,ankle,ankle.clone().lerp(knee,.21));
    const a=v(side*.223,.436,0).applyQuaternion(body.quaternion).add(hip);
@@ -272,6 +285,10 @@ export function makeRider(parent,ghost=false){
    if(towed>grip&&(L.kind==='platter'||side>0)){hold=L.kind==='platter'?v(side*.045,1.2+side*.05,-.305-side*.04):v(.33,1.08,-.02);grip=towed}
    if(curl>grip){hold=knee.clone().add(v(side*.07,-.05,-.07));grip=curl}
    if(grab>grip&&side*ahead>0){hold=v(side*.1,tucked+.1,-.17);grip=grab}
+   if(mount){
+    // Hands on the handlebar or the steering wheel, turning with it.
+    hold=v(side*mount.grip[0],mount.grip[1],mount.grip[2]).sub(pivot.set(...mount.pivot)).applyAxisAngle(axis.set(...mount.axis).normalize(),mount.swing*(V.steer||0)).add(pivot);grip=1;
+   }
    if(grip){
     d.lerp(hold,grip);
     b.lerp(joint(a,d,.29,.27,v(side*.6,-.5,.6)),grip);
@@ -287,8 +304,8 @@ export function makeRider(parent,ghost=false){
   }
   if(board)boardLook.pose(p);
   else if(p.stance)root.quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,-p.stance));   // skis spinning a 360 (tricks.js)
-  if(seated)seatLook.place(p,c);
  }
  // parts lets tests and other views find the torso, head and limbs.
- return {root,update,parts:{body,head,limbs}};
+ // exhaust is where the rocket's flames leave the pack, in the torso's frame.
+ return {root,update,parts:{body,head,limbs},exhaust:rocketLook.exhaust};
 }

@@ -13,6 +13,7 @@ mkdirSync('.check',{recursive:true});
 const entry=`
 import * as T from 'three';
 import {makeRider} from './src/rider.js';
+import {makeSnowmobile,makeSled} from './src/machines.js';
 const opt=${JSON.stringify(opt)};
 const flat={height:()=>0,xy:(x,s)=>[x,s],bearing:()=>0};
 const base={x:0,s:0,y:0,yaw:0,tuck:0,air:0,lean:0,brake:0,crash:0,spring:0,speed:20,time:+opt.t||1.3,down:0};
@@ -28,7 +29,14 @@ const poses={
  board:{gear:'board',stance:0,edge:0},boardToe:{gear:'board',stance:0,lean:.8,edge:1},boardHeel:{gear:'board',stance:0,lean:-.8,edge:-1},
  boardSwitch:{gear:'board',stance:Math.PI,switch:true},boardGrab:{gear:'board',stance:0,air:2},boardFlip:{gear:'board',stance:0,air:2.5,pitch:2.4,pitchRate:6},
  boardDown:{gear:'board',stance:0,down:1,pitch:1.57,pitchRate:0,crash:1.5,wreck:{time:2}},boardChair:{gear:'board',stance:0,onLift:chair,air:3},
- rocket:{rocket:{burn:1,fuel:.5},tuck:.6},ghost:{ghost:true,lean:.5}
+ rocket:{rocket:{burn:1,fuel:.5},tuck:.6},rocketIdle:{rocket:{burn:0,fuel:1}},ghost:{ghost:true,lean:.5},
+ snowmobile:{vehicle:{kind:'snowmobile',steer:0,throttle:.5,brake:0,pitch:0,bank:0,travel:1,v:10}},
+ snowmobileTurn:{lean:.6,vehicle:{kind:'snowmobile',steer:.8,throttle:1,brake:0,pitch:.1,bank:.1,travel:1.07,v:14}},
+ sled:{vehicle:{kind:'sled',steer:0,throttle:0,brake:0,pitch:0,bank:0,travel:1,v:10}},
+ sledTurn:{lean:.7,vehicle:{kind:'sled',steer:-.8,throttle:0,brake:1,pitch:-.1,bank:0,travel:1,v:10}},
+ sledWalk:{vehicle:{kind:'sled',steer:0,throttle:0,brake:0,pitch:0,bank:0,travel:1.2,v:1,walking:true}},
+ sledRocket:{rocket:{burn:1,fuel:.5},vehicle:{kind:'sled',steer:0,throttle:0,brake:0,pitch:0,bank:0,travel:1,v:20}},
+ thrown:{down:.7,pitch:1,pitchRate:4,crash:2,wreck:{time:.5},vehicle:{kind:'snowmobile',steer:0,throttle:0,brake:0,pitch:0,bank:0,travel:1,v:0}}
 };
 const names=(opt.only?opt.only.split(','):Object.keys(poses));
 const cols=Math.min(names.length,+opt.cols||8),rows=Math.ceil(names.length/cols),cell=2.6;
@@ -51,6 +59,11 @@ names.forEach((n,i)=>{
  scene.add(g);
  const snow=new T.Mesh(new T.BoxGeometry(2.3,.02,2.3),new T.MeshLambertMaterial({color:0xf4f8ff}));snow.position.y=-.01;g.add(snow);
  const state={...base,...poses[n]},model=makeRider(g,!!state.ghost);
+ if(state.vehicle){
+  const machine=state.vehicle.kind==='sled'?makeSled():makeSnowmobile();
+  g.add(machine.group);machine.set(state.vehicle,state.time,state.vehicle.kind==='sled'?state.lean||0:0);
+  machine.group.rotation.set(state.vehicle.pitch,-state.yaw,-state.vehicle.bank-(state.lean||0)*.3,'YXZ');
+ }
  if(state.onLift)state.y=.2;
  // The eased lift poses settle over a few frames.
  for(let k=0;k<60;k++)model.update(state,flat);

@@ -132,7 +132,7 @@ function storm(scene){
 const debug=location.hash==='#debug'?(window.arcticDebug={}):null;
 // Colour of the sunlit and the shaded side of a track in each kind of weather.
 const trackLight=[[0xffffff,0x4d76b3],[0xfff0dc,0x5468ad],[0xeef4ff,0x7f9cc4],[0x5a80c8,0x08122f]].map(pair=>pair.map(c=>new T.Color(c)));
-const towardSun=new T.Vector2();
+const towardSun=new T.Vector2(),exhaust=new T.Vector3();
 export function createView(root){
  const renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performance',alpha:false});
  renderer.setClearColor(0xaccfe7);renderer.shadowMap.enabled=true;
@@ -241,6 +241,13 @@ export function createView(root){
   const open=c.open,line=open?p.line:0;
   const grade=clamp(Math.atan(open?c.grade(p):(c.base(s-4)-c.base(s+14))/18),-.07,.42);
   const [east,north]=c.xy(x,s),angle=c.bearing(s);
+  // A burning rocket (rocket.js) leaves a trail of steam and blown snow behind the rider.
+  const burn=p.rocket?.burn||0;
+  if(burn>.08&&!helmet&&dt>0){
+   const dir=angle+p.yaw,back=speed*.35-9-6*burn;
+   athlete.parts.body.localToWorld(exhaust.copy(athlete.exhaust));
+   fx.burst(exhaust.x,exhaust.y-.25,exhaust.z,burn>.5?2:1,Math.sin(dir)*back,-Math.cos(dir)*back);
+  }
   const ahead=angleDiff(c.bearing(s+10),angle);
   const want=angle+line+ahead*.38+(open?angleDiff(p.yaw,line):p.yaw)*(helmet?.68:.41);
   const scale=options.view===1?1.52:1;
@@ -286,6 +293,7 @@ export function createView(root){
  }
  // scene and camera let other modules (lift carrier, vehicles, other riders) add their own objects.
  // tracks lets them cut their own tracks in the snow (see src/tracks.js).
- const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null,tracks:fx.tracks};
+ // burst(x,y,z,amount,vx,vz) throws up a puff of loose snow at a point (three.js coordinates).
+ const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null,tracks:fx.tracks,burst:fx.burst};
  return api;
 }
