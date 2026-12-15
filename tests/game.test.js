@@ -9,8 +9,24 @@ measureTrails();
 const reference=[
  [14,1120,656,517],[7,1253,898,659],[15,1554,666,524],
  [3,1162,899,592],[9,1096,898,630],[1,248,592,524],
- [714,2401,898,517],[301,1410,899,524]
+ [714,2401,898,517],[301,1410,899,524],
+ // The other named pistes of the resort map: Kanan, BH-löpan, Lingonstigen, Lämmeln, Ripan,
+ // Fjällräven, Klunken, Yankee and Transporten.
+ [2,389,738,616],[5,531,848,737],[8,718,765,602],[10,910,877,681],[11,566,687,602],
+ [12,616,681,602],[13,693,662,602],[16,232,814,764],[17,803,781,731]
 ];
+test('every numbered piste on the resort map is a course, except Mössan',()=>{
+ const numbers=trails.filter(t=>!t.legs).map(t=>t.id).sort((a,b)=>a-b);
+ assert.deepEqual(numbers,[1,2,3,5,7,8,9,10,11,12,13,14,15,16,17]);   // 3 is Gränsleden 1 + 2, which covers 4
+ assert.equal(reference.length,trails.length);
+ // The first eight keep their places, so saved choices and records still point at the same run.
+ assert.deepEqual(trails.slice(0,8).map(t=>t.id),[14,7,15,3,9,1,714,301]);
+ for(const t of trails){
+   assert.ok(t.n>=3&&t.target>0&&t.width>=12&&[0,1,2,3].includes(t.grade)&&[0,1,2,3].includes(t.climate));
+   assert.match(t.path,/^M\d+ \d+ /);
+   assert.ok(t.drop>40,t.name+' runs downhill: '+t.drop);
+ }
+});
 for(const [id,length,top,bottom] of reference){
  const t=trails.find(t=>t.id===id);
  const c=course(t);
