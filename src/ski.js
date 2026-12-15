@@ -2,7 +2,7 @@ import {survey,route,elevation,angleDiff,nearestPiste} from './earth.js';
 import {modeOf,pace,trialOf} from './modes.js';
 import {feel,startFeel,slipstream} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
-import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
+import {startCrash,crash,fallen,slide,strike,stunned,touch} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
 import {startRocket,rocket,boosting,topSpeed} from './rocket.js';
 import {startCarve,carving,bite,bank} from './carve.js';
@@ -308,9 +308,10 @@ export function simulate(c,p,input,dt=stepSize){
  if(!p.air)p.leap=null;
  if(!p.air)settleTricks(p,dt);
  if(off>.01&&p.air<1.6){
+   const near=touch(p);
    for(const obj of c.obstacles){
      if(abs(obj.s-p.s)>obj.r+1)continue;
-     if((obj.s-p.s)**2+(obj.x-p.x)**2<(obj.r+.22)**2){
+     if((obj.s-p.s)**2+(obj.x-p.x)**2<(obj.r+near)**2){
        // Solid: the rider glances off it and, unless already down, crashes (crash.js).
        strike(c,p,obj,obj.r>4?'hut':'rock',dt,[x,s]);
        if(!open)p.x=clamp(p.x,center(p.s)-span(p.s)-11,center(p.s)+span(p.s)+11);   // never pushed past the edge of the course
@@ -320,7 +321,7 @@ export function simulate(c,p,input,dt=stepSize){
  }
  fallen(p,dt);
  if(open&&out)p.line=p.yaw;   // a rider who is down has been turned by the fall: they get up facing that way
- feel(c,p,dt);   // sense of speed and close calls, see feel.js
+ feel(c,p,dt,[x,s]);   // sense of speed and close calls, see feel.js
  p.top=max(p.top,p.speed);
  if(!c.free&&p.next<c.gates.length){
    const gate=c.gates[p.next];
