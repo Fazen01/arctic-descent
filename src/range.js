@@ -53,7 +53,8 @@ void main(){
  float fine=noise(p*.0133);
  float wind=(high-.5)*.11+(grain-.5)*.12+(rough-.5)*.084+(fine-.5)*.07;
  float steep=1.-n.y;
- float stone=smoothstep(.094,.22,steep+wind+(high-.5)*.12+.071*climateMask.z);
+ // Bare rock from about 40 degrees, all rock near 55: the same angles as the near ground (terrain.js).
+ float stone=smoothstep(.234,.426,steep+wind+(high-.5)*.12+.071*climateMask.z);
  // Dither the cover boundary at the scale of a stand of mountain birch.
  float scrub=noise(vec2(p.x*.0028,p.y*.0046));
  float canopy=noise(vec2(p.x*.0012,p.y*.0017));

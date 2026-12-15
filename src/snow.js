@@ -50,6 +50,17 @@ const surface=`#include <color_fragment>
  // 0 on the groomed piste, 1 in the untouched snow beside it.
  float rough=smoothstep(-1.,2.,snowLane.y);
  float rock=clamp((1.-vColor.b)*1.32,0.,1.);
+ if(rock>.002){
+  // Where the ground steepens the snow gives way to rock in patches with a
+  // crisp edge: ledges that hold snow, and banded faces too steep for it.
+  vec4 ledge=texture2D(snowMap,ground*.047+.6,1.);
+  vec4 chip=texture2D(snowMap,ground.yx*.31);
+  vec3 lying=vColor.rgb/vec3(1.-.95*rock*.758,1.-.88*rock*.758,1.-.76*rock*.758);
+  float bare=smoothstep(.46,.54,rock+(ledge.b-.5)*.9+(chip.b-.5)*.22);
+  float bands=.8+.3*chip.b+.25*sin(vViewPosition.y*0.+ground.x*.9+ground.y*.4+ledge.b*9.);
+  diffuseColor.rgb=mix(lying,lying*vec3(.075,.14,.25)*bands,bare)*diffuse;
+  rock=bare;
+ }
  float powder=rough*(1.-rock);
  vec4 fine=texture2D(snowMap,ground*.93);
  vec4 mid=texture2D(snowMap,ground.yx*.23+.31);
@@ -90,9 +101,13 @@ const surface=`#include <color_fragment>
  float cut=min(min(trails,trails2),min(trails3,trails4));
  float etched=(1.-smoothstep(.022,.061+dist*.001,cut))*(1.-smoothstep(5.,40.,dist));
  float ridge=(1.-smoothstep(.002,.047+dist*.001,abs(cut-.08)))*closeup;
+ // Where two pistes meet, the distance across flips from one to the other
+ // between neighbouring points of the ground. Marks drawn from it would
+ // zigzag there, so they fade wherever it does not change at walking pace.
+ float joined=1.-smoothstep(.12,.45,abs(acrossLength-1.));
  // New snow lies over the grooming and softens every mark in it.
- float fresh=snowWeather.x;
- combed*=1.-.72*fresh;etched*=1.-.75*fresh;ridge*=1.-.75*fresh;tone*=1.-.6*fresh;seam*=1.-.6*fresh;
+ float fresh=snowWeather.x,kept=joined*(1.-.75*fresh);
+ combed*=joined*(1.-.72*fresh);etched*=kept;ridge*=kept;tone*=joined*(1.-.6*fresh);seam*=joined*(1.-.6*fresh);
  combed*=1.-.8*etched;
  relief+=across*cos(comb)*combed*.24;
  float grain=(fine.a-.5)*.07*closeup+(mid.b-.5)*.05+(dune.b-.5)*.06;
