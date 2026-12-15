@@ -1,6 +1,6 @@
 # transport agent progress
 
-heartbeat: 2026-12-15T09:02:33Z
+heartbeat: 2026-12-15T09:27:17Z
 
 ## Done
 - Item 1, ride the six real lifts. Covered by `tests/lifts.test.js` and a two-lift ride in `tests/browser.mjs`. After a Free ski run the results panel offers the lifts whose bottom station is at the end of the run, and the runs that start there. The ride follows the real line; at the top a panel offers the runs and lifts that start there. Chairs carry the rider in the air, T-bars and button lifts tow the rider on the snow (balance with left/right, steering out of the track drops the rider, who catches the next bar). Hold tuck to fast-forward (x16 time-lapse), Enter/Space/A to skip.
@@ -21,6 +21,8 @@ heartbeat: 2026-12-15T09:02:33Z
   - Skiers and snowboarders come down the pistes beside a lift while the player rides it (`createBystanders` in `src/riders.js`, `pistesBeside` in `src/lifts.js`).
   - Near a lift's bottom station on the open mountain a notice says that stopping there rides it.
   - A machine collides with other riders at its own width, and loses the speed the collision takes.
+  - Bug fixed: at the start of every run some of the other riders were thrown tens of metres into the air (they were moved sideways onto their line after being put down, so the ground they remembered was at another height). `tests/riders.test.js` now checks nobody gets more than 2.5 m of air.
+  - Snowmobile: the first time a ride reaches the top of Nordalsfjäll it is announced with the time taken (event `'summit'`, `p.vehicle.summit`), and the best time from the foot of each piste is kept per physics mode. Its HUD is titled Snowmobile and shows a ride clock.
 
 ## In progress
 - Polish and checks in my area.
