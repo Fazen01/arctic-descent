@@ -101,7 +101,9 @@ function tileWork(c,a,b,level,landClass){
    const slope=edge<=9?0:step===1?hypot(east,north):hypot(z-elevation(x-3,y),z-elevation(x,y-3))/3;
    const rock=ease(9,24,edge)*ease(.44,.9,slope+.105*sin(.6*x+.32*y)+(cover===60?.19:0));
    const shade=clamp(.055+.02*cos(x*.1-y*.12)+.027*sin(.25*y+.095*x)+slope*.16+(cover===10&&edge>8?.28:0),0,.62);
-   color.set([(.936-shade*.81)*(1-rock*.95),(.976-shade*.47)*(1-rock*.88),1-rock*.76],k*3);
+   // A frozen lake: wind-swept ice shows blue between the drifts.
+   const ice=cover===80?.34+.2*sin(x*.071+y*.043)*cos(y*.057-x*.029):0;
+   color.set([(.936-shade*.81)*(1-rock*.95)*(1-ice*.52),(.976-shade*.47)*(1-rock*.88)*(1-ice*.26),(1-rock*.76)*(1-ice*.04)],k*3);
    low=min(low,z);high=max(high,z);
   }
   edges.forEach((k,e)=>{

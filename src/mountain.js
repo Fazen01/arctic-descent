@@ -7,6 +7,7 @@ import {snowMaterial} from './snow.js';
 import {createTerrain} from './terrain.js';
 import {mark} from './feel.js';
 import {jumpMarkers} from './jumpmarks.js';
+import {createScenery,gradeColors} from './scenery.js';
 // The course being built. Trees, pylons and loose rocks are reported to feel.js so the
 // riding simulation can reward close calls near them.
 let riding=null;
@@ -162,25 +163,30 @@ function valley(c,parent,mat){
  for(const {at,length,rail} of village.lines){
    const b=new Batch();
    for(let i=0;i<length;i+=5){
-    const [x,y]=at(i),[u,v]=at(i+5),h=elevation(x,y),z=elevation(u,v);
+    const [x,y]=at(i);
     if(!c.pieces.some((a,j)=>j%7===0&&(a.x-x)**2+(a.y-y)**2<465**2))continue;
     const q=c.nearest(x,y);if(q&&abs(q[0])<c.span(q[1])+9)continue;
-    const angle=Math.atan2(u-x,v-y);
-    b.box(rail?0x687889:0x8192a5,(x+u)/2,(h+z)/2-.15,(y+v)/2,rail?4.7:8,.65,5.25,0,-angle);
-    if(rail){
-     for(const side of [-.79,.79]){
-       const dx=side*cos(angle),dy=-side*sin(angle);
-       b.line(steel,[x+dx,h+.33,y+dy],[u+dx,z+.33,v+dy],.105);
-     }
-     if(i%35===0){
-       const xx=x+2.6*cos(angle),yy=y-2.6*sin(angle);
-       b.box(metal,xx,h+3.1,yy,.17,7.6,.17);
-       b.line(steel,[xx,h+6.6,yy],[x,h+6.6,y],.061);
-     }
-    }else if(i%10===0)b.box(white,x,h+.23,y,.21,.08,4.1,0,-angle);
+    roadPiece(b,{at,rail},i);
    }
    if(b.pos.length)parent.add(b.mesh(mat));
  }
+}
+// Five metres of the road or the railway, from i metres along its line, lying on the ground.
+function roadPiece(b,{at,rail},i,height=elevation){
+ const [x,y]=at(i),[u,v]=at(i+5),h=height(x,y),z=height(u,v);
+ const angle=Math.atan2(u-x,v-y);
+ b.box(rail?0x687889:0x8192a5,(x+u)/2,(h+z)/2-.15,(y+v)/2,rail?4.7:8,.65,5.25,0,-angle);
+ if(rail){
+  for(const side of [-.79,.79]){
+    const dx=side*cos(angle),dy=-side*sin(angle);
+    b.line(steel,[x+dx,h+.33,y+dy],[u+dx,z+.33,v+dy],.105);
+  }
+  if(i%35===0){
+    const xx=x+2.6*cos(angle),yy=y-2.6*sin(angle);
+    b.box(metal,xx,h+3.1,yy,.17,7.6,.17);
+    b.line(steel,[xx,h+6.6,yy],[x,h+6.6,y],.061);
+  }
+ }else if(i%10===0)b.box(white,x,h+.23,y,.21,.08,4.1,0,-angle);
 }
 function skiTraffic(c,parent,mat){
  // riders.js now puts real, moving riders on the piste (c.traffic); this scenery is only a fallback.
@@ -284,11 +290,12 @@ function finishVillage(b,c,group,rng){
  }
  sign(group,c.trail.base,x,y+6.91,s-4,14,'#112944');
 }
-function liftCars(c,mat,group){
+function liftCars(c,mat,group,everywhere=false){
  const lines=[],rand=seeded(71);
  for(const l of liftLines){
    const b=new Batch(),{length:L,tow}=l;
-   const near=c.pieces.some((a,i)=>i%8===0&&l.pts.some(([x,y])=>(x-a.x)**2+(y-a.y)**2<400**2));
+   // On the open mountain every lift stands; a race builds only the ones near its piste.
+   const near=everywhere||c.pieces.some((a,i)=>i%8===0&&l.pts.some(([x,y])=>(x-a.x)**2+(y-a.y)**2<400**2));
    if(!near)continue;
    const ends=q=>q&&Math.abs(q[0])<15&&(q[1]>c.length-40||q[1]<25);
    const start=ends(c.nearest(...l.at(0)))?34:0;
@@ -391,7 +398,13 @@ export function buildMountain(c,parent){
   `);
  };
  const ground=createTerrain(whole,snow,parent,landClass),traffic=skiTraffic(c,parent,mat);
- valley(c,parent,mat);
+ // On the open mountain the rider can go anywhere, so trees, rocks, buildings, the road and the
+ // markers of every piste come from scenery.js, tile by tile. A race keeps the scenery built
+ // along its own piste.
+ const open=!!whole.open;
+ const drawn=(east,north)=>{const q=whole.nearest(east,north),h=elevation(east,north);return q?whole.height(q[0],q[1],h):h};
+ const scenery=open?createScenery(whole,parent,{material:mat,landClass,height:drawn,Batch,cabin,roadPiece,sign},c.trail.ways??[]):null;
+ if(!open)valley(c,parent,mat);
  for(let start=-36;start<L+100;start+=108){
    const end=start+108,section=new T.Group();parent.add(section);sections.push({section,start,end});
    section.course=c;
@@ -403,9 +416,10 @@ export function buildMountain(c,parent){
    for(let s=max(0,start);s<min(L+6,end);s+=18){
     for(const d of [-1,1]){
       const x=c.center(s)+d*c.span(s),y=c.height(x,s);
-      b.line(0xee4627,[x,y-.26,s],[x,y+1.62,s],.04);
-      b.box(white,x,y+1.12,s,.091,.26,.091);
-      for(let j=0;j<3;j++){
+      // Marker poles in the colour of the piste's grade, the right-hand one with an orange top.
+      b.line(gradeColors[c.trail.grade]??0xee4627,[x,y-.26,s],[x,y+1.62,s],.04);
+      b.box(d>0?0xff8a1f:white,x,y+1.5,s,.091,.26,.091);
+      for(let j=0;j<3&&!open;j++){
        const rr=rand(),xx=x+d*(3+rand()*22),ss=s+rand()*18;
        const [wx,wy]=c.xy(xx,ss);
        const crag=landClass(wx,wy)===60||abs(elevation(wx,wy)-elevation(wx+3,wy-1))>1.3;
@@ -415,7 +429,7 @@ export function buildMountain(c,parent){
        }
       }
     }
-    if(rand()<.22&&c.base(s)<610){
+    if(!open&&rand()<.22&&c.base(s)<610){
       for(let j=0;j<3;j++)birch(b,c,c.center(s)-side*(c.span(s)+3+rand()*13),s+rand()*7,1+rand()*1.7,rand);
     }
     if((s===18||s%216===18)&&s<L-75){
@@ -448,12 +462,12 @@ export function buildMountain(c,parent){
    }
    if(b.pos.length)section.add(b.mesh(mat));
  }
- const lift=liftCars(c,mat,parent);
+ const lift=liftCars(c,mat,parent,open);
  parent.add(jumpMarkers(whole));   // poles beside the natural jumps (jumps.js)
  // s and across place the rider on the course. The ground is drawn around that point.
  return (s,time,eco,across=0)=>{
    const [x,y]=whole.xy(across,s),limit=eco?255:445;
-   lift(x,y,time,limit);ground.update(x,y,limit);traffic(time,s);
+   lift(x,y,time,limit);ground.update(x,y,limit);scenery?.update(x,y,limit);traffic(time,s);
    // On an open course s is not a distance along the piste, so its sections stay switched on.
    for(const {section,start,end} of sections)section.visible=whole!==c||(end>s-15&&start<s+(eco?240:440));
  };
