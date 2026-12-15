@@ -106,6 +106,16 @@ export function gridHeight(sx,sy){
  const [east,north]=extent.local(sx,sy);
  return .1*heights[sy*width+sx]-sample(east,north)[2];
 }
+// The highest point of the detailed elevation data: the summit of Nordalsfjäll
+// (Gátterjohkka). Found once from the data, so it follows a new terrain file.
+let peak=null;
+export function highestPoint(){
+ if(peak)return peak;
+ let k=0;
+ for(let i=1,n=rows*width;i<n;i++)if(heights[i]>heights[k])k=i;
+ const [east,north]=extent.local(k%width,floor(k/width));
+ return peak={east,north,height:elevation(east,north)};
+}
 const ways=new Map(Object.entries(geometry).map(([id,pts])=>[+id,pts]));
 for(const way of osm.pistes)if(!ways.has(way.id))ways.set(way.id,way.points);
 export function route(ids){
