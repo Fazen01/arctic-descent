@@ -165,3 +165,24 @@ test('every kind of weather is fully described and the snow shader takes it',asy
  assert.ok(shader.fragmentShader.includes('uniform vec4 snowWeather')&&shader.fragmentShader.includes('uniform vec4 snowLamp'));
  assert.ok(snowWeather.value.isVector4);
 });
+
+test('snowfall is only drawn when it snows, thins out in Performance mode and streaks with speed',async()=>{
+ const {createSnowfall}=await import('../src/snowfall.js');
+ const scene=new T.Scene(),snowfall=createSnowfall(scene,1000),camera=new T.PerspectiveCamera(58,16/9,.1,700);
+ const uniforms=snowfall.flakes.material.uniforms,still=new T.Vector3(),fast=new T.Vector3(0,-6,-30);
+ assert.equal(scene.children.length,1);
+ assert.equal(snowfall.flakes.visible,false,'nothing before the first snowfall');
+ snowfall.update(3,camera,still,720,0,false);
+ assert.equal(snowfall.flakes.visible,false,'no flakes in other weather');
+ snowfall.update(3,camera,still,720,1,false);
+ assert.ok(snowfall.flakes.visible&&snowfall.flakes.geometry.instanceCount===1000);
+ const drift=uniforms.flow.value.length();
+ assert.ok(drift>.02&&drift<.2,'a standing rider sees flakes drift a few centimetres a frame');
+ snowfall.update(3,camera,fast,720,1,false);
+ assert.ok(uniforms.flow.value.length()>drift*5,'at speed they draw out into streaks');
+ assert.ok(uniforms.flow.value.z>0,'and streak back past the rider');
+ snowfall.update(3,camera,still,720,1,true);
+ assert.ok(snowfall.flakes.geometry.instanceCount<700,'fewer flakes in Performance mode');
+ assert.ok(uniforms.pixel.value>0&&uniforms.pixel.value<.01);
+ for(const source of [snowfall.flakes.material.vertexShader,snowfall.flakes.material.fragmentShader])assert.ok(!/undefined|NaN/.test(source));
+});
