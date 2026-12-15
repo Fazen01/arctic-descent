@@ -51,6 +51,8 @@ export const slideRules={
  stretch:.3,longest:200,   // the moving snow grows this much longer per metre the front has run, up to this
  pile:14,         // m/s the rear closes up on the front once the front has stopped
  nose:4,tongue:.3,// the shape of the front: it lags this far behind `head` in the middle and more toward the edges
+ bend:[120,.12],  // the way out is the outside of the bend the path makes over this many metres, if it turns
+                  // this many radians or more; on a straighter path it is the nearer edge
  aside:25,        // a rider this far beyond the edge of the path is clear of it at once
  passed:15,       // otherwise they are safe once the front has gone this far past them,
  beyond:10,       // or once they are this far below the end of the path
@@ -116,13 +118,23 @@ const slopeAt=(e,n,d=10)=>hypot(elevation(e+d,n)-elevation(e-d,n),elevation(e,n+
 export const steepness=(east,north)=>atan(slopeAt(east,north))*180/PI;   // degrees
 // Metres from the edge of the nearest groomed piste (negative on it), or Infinity when none is near.
 function pisteGap(e,n){const hit=nearestPiste(e,n);return hit?abs(hit.x)-hit.piste.halfWidth:Infinity}
-// Buildings, the road and the railway, as points a slide must stay away from.
+// Buildings, the road and the railway, as points a slide must stay away from, kept in
+// squares of 128 m so a path only looks at the ones near it.
+const square=128;
 let builtPoints=null;
-function built(){
- if(builtPoints)return builtPoints;
- builtPoints=village.houses.map(h=>[h[0],h[1],(h[2]??6)]);
- for(const line of village.lines)for(let s=0;s<=line.length;s+=8)builtPoints.push([...line.at(s),4]);
- return builtPoints;
+function builtNear(e,n,reach){
+ if(!builtPoints){
+   builtPoints=new Map();
+   const put=b=>{const k=floor(b[0]/square)+4096*floor(b[1]/square);if(!builtPoints.has(k))builtPoints.set(k,[]);builtPoints.get(k).push(b)};
+   for(const h of village.houses)put([h[0],h[1],h[2]??6]);
+   for(const line of village.lines)for(let s=0;s<=line.length;s+=8)put([...line.at(s),4]);
+ }
+ const a=floor(e/square),b=floor(n/square);
+ for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){
+   const list=builtPoints.get(i+4096*j);
+   if(list)for(const q of list)if(hypot(q[0]-e,q[1]-n)<reach+q[2])return true;
+ }
+ return false;
 }
 const halfWidth=(size,d)=>min(size.widest,size.crown+size.spread*d);
 // The way down from a point: the steepest way down the real ground, a few metres at a time,
@@ -141,8 +153,7 @@ export function slidePath(east,north,careful=true,size=slideRules.sizes[0]){
     let near=false;
     for(const u of [-1,-.5,.5,1])if(pisteGap(e+ty*u*width,n-tx*u*width)<R.clear){near=true;break}
     if(near){stop='piste';break}
-    for(const b of built())if(hypot(b[0]-e,b[1]-n)<width+b[2]+R.built){blocked=true;break}
-    if(blocked){stop='built';break}
+    if(builtNear(e,n,width+R.built)){blocked=true;stop='built';break}
    }
    path.push({east:e,north:n,width,height});
    level=path.length>back&&path.at(-1-back).height-height<R.runout*40?level+step:0;
@@ -202,7 +213,7 @@ export function escapes(){
     const steep=steepness(e,n);
     if(steep<R.steep[0]||steep>R.steep[1]||pisteGap(e,n)<R.off)continue;
     const quick=slidePath(e,n,false);
-    if(quick.length>=R.shortest&&rush(quick.path,quick.step)>=R.rush)list.push({e,n,steep,drop:quick.drop});
+    if(quick.length>=R.shortest)list.push({e,n,steep,drop:quick.drop,quick});
    }
    // The biggest faces first, each well away from the ones already taken. Big slabs are
    // looked for over the whole area before any small one.
@@ -211,6 +222,8 @@ export function escapes(){
    for(const size of R.sizes)for(const c of list){
     if(taken.length>=R.count[k])break;
     if(found.concat(taken).some(o=>hypot(o.crown[0]-c.e,o.crown[1]-c.n)<R.apart))continue;
+    c.rush??=rush(c.quick.path,c.quick.step);
+    if(c.rush<R.rush)continue;   // not steep enough at the top to get going
     // The slide must come to rest by itself, on the real ground, before anything stops the path:
     // no slide reaches a groomed piste, a building, the road, the railway or the edge of the data.
     const full=slidePath(c.e,c.n,true,size),runs=runLength(full.path,full.step,size);
@@ -291,11 +304,24 @@ export function slidePlace(slide,east,north){
  return {along,across,width,ahead:along-slide.head,in:within,under:within&&slide.state!=='crack'&&along<front&&along>slide.tail};
 }
 
+// The better way out of a slide's path for someone at a place in it (from slidePlace): the
+// side the path bends away from, because the snow follows the bend, or on a straight
+// stretch the nearer edge. side is -1 for the left of the way the slide runs and 1 for the
+// right, metres the distance to that edge and bearing the compass direction straight to it.
+export function wayOut(slide,place){
+ const {path,step}=slide,n=path.length,[ahead,least]=slideRules.bend;
+ const way=i=>{const a=path[clamp(i-2,0,n-1)],b=path[clamp(i+2,0,n-1)];return atan2(b.east-a.east,b.north-a.north)};
+ const i=clamp(round(place.along/step),0,n-1),here=way(i),turn=way(min(n-1,i+round(ahead/step)))-here;
+ const bend=atan2(sin(turn),cos(turn));
+ const side=abs(bend)>=least?-Math.sign(bend):Math.sign(place.across)||1;
+ return {side,metres:max(0,place.width-side*place.across),bearing:here+side*PI/2};
+}
+
 // ---- The escape ----
 // Starts an escape on a run state: the slab cracks above the rider.
 export function startEscape(p,release){
  p.slide=newSlide(release);
- p.escape={release,clock:p.time??0,closest:Infinity,clear:false,verdict:null,how:'',at:0,gap:(release.size??slideRules.sizes[0]).lead};
+ p.escape={release,clock:p.time??0,closest:Infinity,clear:false,verdict:null,how:'',at:0,gap:(release.size??slideRules.sizes[0]).lead,place:null,out:null};
  p.events?.push('slab');
 }
 // Called once per step of the run, after the rider has moved. powder is 0 on a groomed
@@ -312,8 +338,9 @@ export function stepEscape(p,east,north,powder=1){
  if(E.verdict)return p.time-E.at>=R.after[E.verdict];
  const at=slidePlace(slide,east,north);
  E.place=at;
- E.gap=-at.ahead;   // metres from the rider back to the front
- if(at.in&&slide.state==='run')E.closest=min(E.closest,max(0,at.ahead-0));
+ E.out=at.in?wayOut(slide,at):null;
+ E.gap=at.ahead;   // metres from the rider back to the front
+ if(at.in&&slide.state==='run')E.closest=min(E.closest,max(0,at.ahead));
  const decide=(verdict,how)=>{E.verdict=verdict;E.how=how;E.at=p.time;p.events.push(verdict)};
  if(at.under&&p.air<slide.depth){decide('caught','');return false}
  const out=abs(at.across)-at.width;   // metres outside the edge of the path
@@ -326,14 +353,20 @@ export function stepEscape(p,east,north,powder=1){
  else if(out<=0)E.clear=false;
  return false;
 }
-// What the HUD says about the slide during an escape: {text, tone}. tone is 'danger',
-// 'warn' or 'safe'. distance(m) formats metres in the player's units.
+// What the HUD says about the slide during an escape: {text, tone, out}. tone is 'danger',
+// 'warn' or 'safe'. out, while the rider is in the path, is the way out of it as the rider
+// sees it: {metres, arrow} with arrow one of ← ↑ → ↓. distance(m) formats metres in the player's units.
 export function slideStatus(p,distance=m=>round(m)+' m'){
  const E=p.escape,s=p.slide;
  if(!E||!s)return null;
  if(E.verdict==='caught')return {text:'Caught',tone:'danger'};
  if(E.verdict==='escaped')return {text:'Escaped',tone:'safe'};
- if(s.state==='crack')return {text:'The slab is cracking',tone:'warn'};
+ let out=null;
+ if(E.out&&!E.clear){
+   const turn=E.out.bearing-(p.heading??E.out.bearing),to=atan2(sin(turn),cos(turn));
+   out={metres:E.out.metres,arrow:abs(to)<PI/4?'↑':abs(to)>3*PI/4?'↓':to>0?'→':'←'};
+ }
+ if(s.state==='crack')return {text:'The slab is cracking',tone:'warn',out};
  const gap=max(0,E.gap);
- return {text:(E.clear?'Clear · ':'')+'Slide '+distance(gap)+' behind',tone:E.clear?'safe':gap<40?'danger':'warn'};
+ return {text:(E.clear?'Clear · ':'')+'Slide '+distance(gap)+' behind',tone:E.clear?'safe':gap<40?'danger':'warn',out};
 }

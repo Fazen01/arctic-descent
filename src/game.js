@@ -148,7 +148,7 @@ function helpScreen(on=helpOn||(state==='paused'?(c.lift?'lift':p.vehicle?.kind?
  const set=controlsOf(on),penalty=trialOf(settings.trial).penalty;
  helpOn=set.id;helpWith=using;
  const about={
-  ski:'Time trial: carve between each pair of matching flags; a missed gate costs '+penalty+' second'+(penalty>1?'s':'')+'. Free ski: ride anywhere on the mountain, stop at a lift to ride back up. Race: first across the line. Air comes only from the real shape of the mountain.',
+  ski:'Time trial: carve between each pair of matching flags; a missed gate costs '+penalty+' second'+(penalty>1?'s':'')+'. Free ski: ride anywhere on the mountain, stop at a lift to ride back up. Race: first across the line. Off-piste: the summit of Nordalsfjäll, the marked freeride lines, and avalanche escapes, where a slab breaks above you and you ride out to the side of its path. Air comes only from the real shape of the mountain.',
   board:'Rides like skis with one edge at a time: slower from edge to edge, a tighter arc, better in deep snow. Riding switch swaps the toe and heel sides.',
   sled:'No engine: the real slope moves it. Fastest on the groomed pistes, slow in deep snow. In Realistic physics a turn held at full lock tips it over.',
   snowmobile:'Drives anywhere the map reaches, up Nordalsfjäll too. The marked trails (red crosses on poles, orange on the map) are packed and fastest.',
@@ -239,7 +239,7 @@ function results(){
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(c.open?[p.east,p.north]:trailEnd(t),trails)):'';   // from where the rider really stopped
  const result=fled?'<p>'+(fled.verdict==='escaped'?fled.how+'.':'The snow overtook you. Ride out to the side sooner: the map shows which way its path runs.')+'</p>':timed?'<div class="resultTime">'+format(p.time)+'</div>'+(sledBest?'<div class="medal">'+icon('cup')+(oldSled?'New best':'First time down')+'</div>':''):c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
- panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+(sledding?' · '+sled.name:'')+(p.gear==='board'?' · Snowboard':'')+(p.rocket?' · Rocket':'')+(!c.free&&p.level!=='medium'?' · '+trialOf(p.level).name:'')+'</div><h2 id="heading">'+(p.where&&p.where.kind!=='finish'?p.where.name:'Run complete')+'</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+(afoot?button('start','Back on the '+rideOf(settings.gear).name.toLowerCase(),'play'):'')+button('retry',p.vehicle?'Ride again':'Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+ panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+(sledding?' · '+sled.name:'')+(p.gear==='board'?' · Snowboard':'')+(p.rocket?' · Rocket':'')+(!c.free&&p.level!=='medium'?' · '+trialOf(p.level).name:'')+'</div><h2 id="heading">'+(p.where&&p.where.kind!=='finish'?p.where.name:'Run complete')+'</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+(afoot?button('start','Back on the '+rideOf(settings.gear).name.toLowerCase(),'play'):'')+button('retry',fled?'Try again':p.vehicle?'Ride again':'Ski again','retry',!next)+(c.descent?button('offpiste','Off-piste runs','peak'):'')+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 function back(){
  if(page==='loading')return;
@@ -306,6 +306,7 @@ function action(a,el){
    start(true,{at:{east:L.east,north:L.north,heading:L.bearing},foot:afoot});break;
   }
   case 'offpiste':offpisteScreen();break;
+  case 'offTab':offTab=el.dataset.tab;offpisteScreen();focusButton(dialog.querySelector('[data-tab="'+offTab+'"]'));break;
   // An off-piste descent (descents.js) is ridden in Free ski, on skis, a board or the sled.
   case 'descent':racing=false;start(false,{descent:descents()[+el.dataset.index],foot:vehicleOf(settings.gear)?.kind==='snowmobile'});break;
   case 'race':raceScreen();break;
@@ -382,16 +383,23 @@ function start(hop=false,opts={}){
 
 // Off-piste: descents on the open mountain that do not start at the top of a groomed piste
 // (descents.js). Each is ridden in Free ski.
+// It has two lists: the freeride descents (the summit of Nordalsfjäll and the marked freeride
+// lines of the map data) and the avalanche escapes.
+let offTab='lines';
 function offpisteScreen(){
  const ride=vehicleOf(settings.gear)?.kind,all=descents();
  const bar=(d,gold,extra='')=>'<button data-action="descent" data-index="'+all.indexOf(d)+'" class="bar hop'+(gold?' gold':'')+'">'+badge(d.trail)+'<span>'+d.name+'<small>'+d.note+' · '+length(d.length)+' · '+distance(d.drop)+' drop'+extra+'</small></span></button>';
  // How many tries on a slide ended in an escape, with the equipment chosen now.
  const tally=d=>{const t=read('escape-'+slot(d.id,setup()),null);return t?' · escaped '+t.wins+' of '+t.tries:''};
  const runs=all.filter(d=>d.kind!=='avalanche'),slides=all.filter(d=>d.kind==='avalanche');
- panel('offpiste',close+'<h2 id="heading">Off-piste</h2><p>Real descents outside the groomed pistes, ridden in Free ski. No gates and no timer: deep snow, the real shape of the mountain and your own line. The gold dashes on the map show the way down.</p>'+
-  '<div class="stack after">'+runs.map((d,i)=>bar(d,!i)).join('')+'</div>'+
-  (slides.length?'<div class="label" style="margin-top:22px">'+icon('peak')+'Avalanche escape</div><p>A slab breaks away above you in one of the avalanche-prone areas of the resort map and comes down the real fall line. Ride out of its path to the side, or outrun it to where it stops. The map shows its path in red.</p>'+
-  '<div class="stack after">'+slides.map(d=>bar(d,false,tally(d))).join('')+'</div>':'')+
+ if(!slides.length)offTab='lines';
+ const tab=(id,label)=>'<button data-action="offTab" data-tab="'+id+'" aria-pressed="'+(offTab===id)+'">'+label+'</button>';
+ panel('offpiste',close+'<h2 id="heading">Off-piste</h2>'+
+  (slides.length?'<div class="choice" role="group" aria-label="Off-piste">'+tab('lines','Freeride lines')+tab('slides','Avalanche escape')+'</div>':'')+
+  (offTab==='slides'?'<p>A slab breaks away above you in one of the avalanche-prone areas of the resort map and comes down the real fall line. Ride out of its path to the side, or outrun it to where it stops. The map shows its path in red.</p>'+
+   '<div class="stack after">'+slides.map((d,i)=>bar(d,!i,tally(d))).join('')+'</div>':
+   '<p>Real descents outside the groomed pistes, ridden in Free ski: the summit of Nordalsfjäll and the marked freeride lines. No gates and no timer: deep snow, the real shape of the mountain and your own line. The gold dashes on the map show the way down.</p>'+
+   '<div class="stack after">'+runs.map((d,i)=>bar(d,!i)).join('')+'</div>')+
   (ride==='snowmobile'?'<p class="note">These are ridden on skis: the snowmobile stays in the valley.</p>':''));
 }
 // Race setup: piste, number of rivals and their level.
@@ -537,7 +545,7 @@ function minimap(){
 function drawHud(){
  if(p.onLift){liftHud();return}
  const V=p.vehicle,mobile=V?.kind==='snowmobile',sledding=V?.kind==='sled';
- $('time').textContent=mobile||sledding?format(p.time):c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
+ $('time').textContent=mobile||sledding?format(p.time):p.escape?format(p.escape.verdict?p.escape.at:p.time):c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
  // A sled turning too hard lifts its inside runner: say so while there is time to ease off.
  if(sledding&&Math.abs(tipping(p))>.45&&flash<=.1)notice('Tipping · ease off the wheel or brake',.45,'#ffe08a');
  // A sled that has come to rest: say once how to get it going again, on the device in use.
@@ -567,8 +575,9 @@ function drawHud(){
    if($('gates').dataset.value!=='walking'){$('gates').innerHTML=icon('up')+'Pushing the sled';$('gates').dataset.value='walking'}
  }else if(p.escape){
    // An avalanche escape (avalanche.js): how far behind the front of the slide is.
-   const status=slideStatus(p,distance);
-   if($('gates').dataset.value!==status.text){$('gates').innerHTML=icon(status.tone==='safe'?'check':'peak')+status.text;$('gates').dataset.value=status.text}
+   // While the rider is in its path, the second line points the better way out of it.
+   const status=slideStatus(p,distance),out=status.out?'Way out '+status.out.arrow+' '+distance(Math.ceil(status.out.metres/5)*5):'',tag=status.text+out;
+   if($('gates').dataset.value!==tag){$('gates').innerHTML=icon(status.tone==='safe'?'check':'peak')+status.text+(out&&'<small>'+out+'</small>');$('gates').dataset.value=tag}
  }else if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
    $('gates').dataset.value=String(c.free?'free':p.passed);
@@ -629,7 +638,7 @@ function onEvent(e){
  if(e==='boost')rumble(.25,160);
  if(e==='gate')notice(p.streak>=3?p.streak+' in a row':'Gate cleared',.64,'#acffdf');
  if(e==='miss')notice('Missed gate  +'+(c.penalty??2)+' s',1.22,'#ffb094');
- if(e==='powder')notice('Deep snow',.7);
+ if(e==='powder'&&!p.escape)notice('Deep snow',.7);   // an avalanche escape has more urgent news
  if(e==='edge')notice('Edge of the map ahead',1.6,'#ffe08a');
  if(e==='wall')notice('Edge of the map · hold ↓ to back up',2.2,'#ffe08a');
  if(e==='bump'){audio.play('hit');notice('Bump',.7,'#ffb094')}
@@ -646,7 +655,7 @@ function onEvent(e){
  if(e==='slab')notice('Avalanche · ride out of its path',2.6,'#ffb094');
  if(e==='release'){audio.play('hit');rumble(.5,300)}
  if(e==='clear'&&flash<=0)notice('Out of its path · keep clear',1.2,'#acffdf');
- if(e==='caught'){rumble(1,600);notice('Caught by the avalanche',1.7,'#ffb094')}
+ if(e==='caught'){audio.play('hit');rumble(1,600);notice('Caught by the avalanche',1.7,'#ffb094')}
  if(e==='escaped'){audio.play('gate',3);notice(p.escape.how,2.4,'#acffdf')}
  if(e==='natural')notice({roller:'Roller ahead',drop:'Drop ahead',cliff:'Cliff ahead'}[p.called.kind],1.2,p.called.kind==='cliff'?'#ffb094':'#ffe08a');
  if(e==='hit')notice({tree:'Hit a tree',pylon:'Hit a lift pylon',hut:'Hit a cabin',rock:'Hit a rock'}[p.wreck?.what]??'Crash',1.1,'#ffb094');
@@ -886,3 +895,6 @@ function drift(dt){
 window.addEventListener('resize',resize);
 saveSettings();updatePicker();resize();document.fonts.ready.then(fitTitle);
 requestAnimationFrame(frame);
+// The off-piste descents and avalanche paths are read from the terrain, which takes a
+// moment: do it while the menu is up, so the Off-piste menu opens at once.
+(window.requestIdleCallback??(f=>setTimeout(f,1200)))(()=>{try{descents()}catch(error){console.error(error)}});
