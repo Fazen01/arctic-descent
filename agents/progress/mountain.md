@@ -1,6 +1,6 @@
 # mountain agent progress
 
-heartbeat: 2026-12-15T09:42:44Z
+heartbeat: 2026-12-15T13:33:25Z
 
 ## Done
 - Item 1, remove the built jumps. No course has a jump any more. `course()` still returns `bumps` (always empty) and `lip` (always 0). Old times and ghosts are cleared once on first load, flagged by `arctic-2:natural-terrain`; settings are kept.
