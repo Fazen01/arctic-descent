@@ -16,7 +16,7 @@ import {drive,rigValues} from './vehicles.js';
 import {snowmobile,newSnowmobile,trailRadar,trailName,highest,lowestGround} from './snowmobile.js';
 import {sled,newSled,tipping} from './sled.js';
 import {createVehicleView} from './vehicleview.js';
-import {devices,controlList,controlsOf,controlRows,caps,hintHtml,touchButtons} from './controls.js';
+import {devices,controlList,controlsOf,controlRows,caps,hintHtml,airHintHtml,touchButtons} from './controls.js';
 import {descents} from './descents.js';
 import {slideStatus} from './avalanche.js';
 
@@ -68,7 +68,7 @@ let liftView,rate=1,resumeTo='';
 let vehicleView,afoot=false,lastStart={};
 // Other riders on the piste (riders.js) and their models. `watchers` are the riders on the
 // pistes beside a lift, seen from the ride up.
-let traffic=null,ridersView,watchers=null,cued=null,cuedPush=false;
+let traffic=null,ridersView,watchers=null,cued=null,cuedPush=false,hintPage=0;
 // Racing against computer riders (race.js). `racing` is the mode of the next start.
 let racing=false,race=null,lastPlace=0;
 const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
@@ -370,7 +370,7 @@ function start(hop=false,opts={}){
    home.hidden=true;world.hidden=hud.hidden=false;
    $('trailHud').innerHTML=rig?.kind==='snowmobile'?icon('mobile')+rig.name:badge(t)+t.name;   // a snowmobile ride belongs to no piste
    $('gates').dataset.value='';
-   $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML=hintHtml(controlRows(rig?.kind??p.gear,{rocket:!!p.rocket}),device());
+   $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML=hintHtml(controlRows(rig?.kind??p.gear,{rocket:!!p.rocket}),device());hintPage=0;
    touchLabels(rig?.kind??p.gear,{rocket:!!p.rocket});
    drawRiders();vehicleView.update(p,c);drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
    state='ready';previous=performance.now();audio.play('count');
@@ -590,7 +590,9 @@ function drawHud(){
  // On a snowmobile the bar is the climb, from the valley floor to the top of Nordalsfjäll, beside the distance driven.
  $('barFill').style.width=(mobile?clamp((p.ground-lowestGround())/(highest().height-lowestGround()),0,1)*100:c.open?c.progress(p)*100:clamp(p.s/c.trail.length*100,0,100))+'%';
  $('remaining').textContent=mobile?length(p.dist):distance(c.open?c.remaining(p):Math.max(0,c.trail.length-p.s));
- if(p.time>7)$('hint').textContent='';
+ // The hint bar: the riding controls first, then in Free ski on skis or a board what can be done in the air.
+ if(p.time>7&&hintPage<1){hintPage=1;$('hint').innerHTML=c.free&&!p.vehicle&&!p.escape?airHintHtml(controlRows(p.gear,{rocket:!!p.rocket}),device(),p.mode==='realistic'):''}
+ if(p.time>15&&hintPage<2){hintPage=2;$('hint').textContent=''}
  if(p.time>.67)$('count').textContent='';
  minimap();
 }

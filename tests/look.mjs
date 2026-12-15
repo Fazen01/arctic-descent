@@ -39,9 +39,12 @@ try{
   // descent=<text> starts the off-piste descent or avalanche escape whose button holds that text.
   await page.locator('button[data-action="offpiste"]:visible').last().click();
   await page.waitForSelector('#dialog.offpiste',{state:'visible'});
-  // The avalanche escapes are on a tab of their own.
+  // The menu has two lists (freeride lines, avalanche escapes): look in each in turn.
   const wanted=()=>page.locator('button[data-action="descent"]').filter({hasText:opt.descent});
-  if(!await wanted().count())await page.locator('button[data-action="offTab"][data-tab="slides"]').click();
+  for(const tab of await page.locator('#dialog.offpiste [data-tab]').all()){
+   if(await wanted().count())break;
+   await tab.click();
+  }
   console.log((await page.locator('button[data-action="descent"]').allInnerTexts()).map(t=>t.replace(/\s+/g,' ')).join(' | '));
   await wanted().first().click();
  }else await page.locator('button[data-action="start"]:visible').last().click();

@@ -21,9 +21,9 @@ const ease=(a,b,t)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u)};
 const turn=2*PI;
 // Control comes back this long before the rider is fully upright.
 export const stunned=.42;
-// Slower than this, in m/s, running into something is only a bump: the rider stops against
-// it and slides round it without being knocked down.
-export const bump=3;
+// Slower than the mode's bump speed (modes.js), running into something is only a bump: the
+// rider stops against it and steps round it without being knocked down.
+export const bump=p=>modeOf(p.mode).bump;
 export function startCrash(p){
  Object.assign(p,{crash:0,down:0,safe:0,crashes:0,wreck:null});
 }
@@ -94,13 +94,17 @@ export function slide(p,m,fall){
 // put back on its surface, glances off it and, unless already down, crashes.
 // A rider only creeping along (bump) is not knocked down. They side-step along its side at
 // walking pace until they are clear: toward the side they steer to on the open mountain,
-// and toward the piste beside one. Left alone and still held, they try the other way
-// round after a moment, and then for longer each time, so nobody stays wedged between
-// two rocks. `from` is where the rider stood before this step, [x,s].
-const walk=1.4,retry=1.2;   // side-stepping pace in m/s, and the seconds before the first change of side
+// and toward the piste beside one. Where the way round is shut by other rocks they turn
+// back and go round the other way, so nobody stays wedged between two rocks. `from` is where the rider stood before this step, [x,s], and `rocks` every
+// solid thing near them, when that is more than the course's own rocks and cabins.
+const walk=1.4,retry=.3;   // side-stepping pace in m/s, and the seconds a rider with no way on waits before turning back
 const reach=.24;            // the rider is held this far from its surface
-export function strike(c,p,obj,what='rock',dt=1/120,from=null){
- if(p.speed<=bump&&!p.crash){sidestep(c,p,obj,dt,from);return false}
+const ahead=.6;             // a held rider is let go when the snow this far ahead of them is clear
+// How near its surface counts as touching it, in metres: a little more for a rider who is
+// being held against one, so that they stay held from one step to the next.
+export const touch=p=>p.wedge&&p.time-p.wedge.last<.05?.29:.22;
+export function strike(c,p,obj,what='rock',dt=1/120,from=null,rocks=c.obstacles??[obj]){
+ if(p.speed<=bump(p)&&!p.crash){sidestep(c,p,obj,dt,from,rocks);return false}
  let nx=p.x-obj.x,ns=p.s-obj.s;const d=hypot(nx,ns)||1;
  nx/=d;ns/=d;
  const R=obj.r+reach;
@@ -122,11 +126,9 @@ export function strike(c,p,obj,what='rock',dt=1/120,from=null){
  if(c.open)p.line=p.yaw;   // the line the rider holds now runs along the side of it
  return fresh;
 }
-function sidestep(c,p,obj,dt,from){
- const w=p.wedge??={turn:0,steer:0,time:0,wait:retry,last:-9};
- if(p.time-w.last>.4){w.turn=0;w.steer=0;w.time=0;w.wait=retry}   // a new contact
- w.last=p.time;w.time+=dt;
- const rocks=c.obstacles??[obj];
+function sidestep(c,p,obj,dt,from,rocks){
+ const w=p.wedge??={turn:0,steer:0,time:0,last:-9};
+ if(p.time-w.last>.4){w.turn=0;w.steer=0;w.time=0}   // a new contact
  const touching=(x,s,but)=>rocks.find(o=>o!==but&&abs(o.s-s)<o.r+1&&hypot(o.x-x,o.s-s)<o.r+reach-.02);
  // The rider's own crawl into it is taken back: while held, only the side-steps move them.
  // They stand where they stood before this step, clear of every rock there.
@@ -135,6 +137,10 @@ function sidestep(c,p,obj,dt,from){
    const d=hypot(x0-o.x,s0-o.s)||1,k=(o.r+reach)/d;
    x0=o.x+(x0-o.x)*k;s0=o.s+(s0-o.s)*k;
  }
+ // Once the way they are heading is clear of every rock, they are let go and ride on.
+ const vx=sin(p.yaw),vs=cos(p.yaw);
+ if(!touching(x0+vx*ahead,s0+vs*ahead)&&!touching(p.x,p.s))return;
+ w.last=p.time;
  // w.turn is the way round the rider goes, 1 or -1. Going the same way round a neighbouring
  // rock leads away from the first, so one choice carries them past a whole cluster.
  const nx=x0-obj.x,ns=s0-obj.s;
@@ -143,14 +149,19 @@ function sidestep(c,p,obj,dt,from){
  // from the line they hold. With no steering they carry on the way they were heading.
  // Beside a piste the steering belongs to the pull back to it, so they step toward the piste.
  const line=c.open?p.line??p.yaw:0,steer=c.open&&abs(p.turn)>.2?sign(p.turn):0;
- if(steer!==w.steer){w.steer=steer;if(steer){w.turn=toward(steer*cos(line),-steer*sin(line));w.time=0;w.wait=retry}}
- if(!w.turn)w.turn=c.open?toward(sin(p.yaw),cos(p.yaw)):toward(sign(c.center(p.s)-x0)||1,0);
- if(!steer&&w.time>w.wait){w.turn=-w.turn;w.time=0;w.wait=min(12,w.wait*2)}   // no way round: try the other way, for longer
+ if(steer!==w.steer){w.steer=steer;if(steer){w.turn=toward(steer*cos(line),-steer*sin(line));w.time=0}}
+ if(!w.turn)w.turn=c.open?toward(vx,vs):toward(sign(c.center(p.s)-x0)||1,0);
  const round=o=>{const k=w.turn*walk*dt/(hypot(x0-o.x,s0-o.s)||1);return [x0-(s0-o.s)*k,s0+(x0-o.x)*k]};
- // Round this rock, or if that leads into its neighbour, round the neighbour. With no way on, stay.
+ // Beside a piste the course ends 11 m past its edge: no way on there either.
+ const walled=(x,s)=>!c.open&&c.span&&abs(x-c.center(s))>c.span(s)+11;
+ // Round this rock, or if that leads into its neighbour, round the neighbour.
  let to=round(obj);
  const other=touching(...to,obj);
- if(other){to=round(other);if(touching(...to,other))to=[x0,s0]}
- [p.x,p.s]=to;
+ if(other){to=round(other);if(touching(...to,other))to=null}
+ if(to&&walled(...to))to=null;
+ // With no way on, the rider stays, and after a moment turns back to go round the other way.
+ if(to)w.time=0;
+ else if((w.time+=dt)>retry){w.turn=-w.turn;w.time=0}
+ [p.x,p.s]=to??[x0,s0];
  p.speed=modeOf(p.mode).speed[0];
 }
