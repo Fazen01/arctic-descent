@@ -57,7 +57,8 @@ export const modes={
   draft:[0,.0011],deepSteer:.4,
   // A rotation is set in the first moments after take-off. Later the rider can only
   // stay tucked to keep it fast or open up to slow it (open is the share of the rate kept).
-  flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62,spin:8},
+  // hold: on the keys a flip needs jump held as well, so it is never thrown by accident.
+  flip:{rate:5.6,set:6,assist:false,hold:true,window:.3,late:.22,open:.45,clean:.32,sketchy:.62,spin:8},
   friction:.03,deep:.085,drag:.0042,tuckDrag:.0028,
   drive(p,fall,off){
    const flat=1/sqrt(1+fall*fall),v=p.speed;
