@@ -21,6 +21,7 @@
 //  trail     the marked snowmobile trail it is on, or null (snowmobile only)
 //  tipping   seconds a sled has been turning harder than it can stand (sled only)
 //  walking   true while the rider pushes a sled along with the feet (sled only)
+//  summit    the ride time at which it first reached the top of Nordalsfjäll (snowmobile only)
 // Events: 'land', 'heavy', 'slam' (landings), 'hit' (a solid thing at speed), 'bump' (the
 // same, slowly), 'roll' (rolled over on a steep side slope), 'tip' (a sled turned too hard),
 // 'wall' (stopped by the edge of the data), 'finish' (when the rig says the ride is over).

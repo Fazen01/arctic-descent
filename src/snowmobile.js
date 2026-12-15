@@ -6,6 +6,8 @@
 // Pure logic. vehicleview.js draws the machine and trailmarks.js the posts.
 //
 // Controls: tuck is the throttle, brake brakes and, held at a standstill, backs up.
+// Event: 'summit' the first time a ride reaches the highest point of the elevation data,
+// the top of Nordalsfjäll.
 import {snowmobileTrails,covered,elevation,extent} from './earth.js';
 import {newRun} from './ski.js';
 import {mount,drive,G} from './vehicles.js';
@@ -58,15 +60,22 @@ export const snowmobile={
      resist:roll*G*flat+(k.drag+k.deep*off)*v*v+(back?0:V.brake*k.brake)+(1-V.throttle)*(back?0:k.engine)+parked};
  },
  crouch:V=>.25+.3*V.throttle,
- // A snowmobile ride has no finish: it goes on until the rider gets off.
- arrive(c,p){p.where=null;return false}
+ // A snowmobile ride has no finish: it goes on until the rider gets off. The first time it
+ // comes to the highest point of the mountain the ride notes the time (p.vehicle.summit).
+ arrive(c,p){
+   p.where=null;
+   const V=p.vehicle;
+   if(!V.summit&&p.ground>highest().height-trailRules.summit[1]&&hypot(p.east-highest().east,p.north-highest().north)<trailRules.summit[0]){V.summit=p.time;p.events.push('summit')}
+   return false;
+ }
 };
 
 export const trailRules={
  packed:2.5,   // metres from the middle of a marked trail that are fully packed
  width:6,      // and where the deep snow begins
  posts:40,     // metres between marker posts
- aside:3.2     // metres from the middle of the trail to its posts
+ aside:3.2,    // metres from the middle of the trail to its posts
+ summit:[30,6] // the summit is reached within this many metres of the highest point, and of its height
 };
 export const trailName=trail=>trail?.name||trail?.kind||'Snowmobile trail';
 

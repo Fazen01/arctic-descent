@@ -191,7 +191,8 @@ function equipmentScreen(){
  focusButton(dialog.querySelector('.tile[aria-pressed="true"]'));
 }
 function pauseScreen(){
- panel('pause','<div class="label">'+(c.lift?icon('lift'):badge(c.trail))+c.trail.name+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+(c.lift?button('skipLift','Skip to the top','fast'):(p.vehicle?.kind==='snowmobile'?button('getOff','Get off here','flag'):'')+button('retry','Restart run','retry'))+button('settings','Settings','settings')+button('help','Controls','control')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
+ const mobile=p.vehicle?.kind==='snowmobile';
+ panel('pause','<div class="label">'+(c.lift?icon('lift'):mobile?icon('mobile'):badge(c.trail))+(mobile?snowmobile.name:c.trail.name)+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+(c.lift?button('skipLift','Skip to the top','fast'):(mobile?button('getOff','Get off here','flag'):'')+button('retry','Restart run','retry'))+button('settings','Settings','settings')+button('help','Controls','control')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
 }
 function clearInput(){keys.clear();pointers.clear();input.jump=input.swap=false;document.querySelectorAll('[data-key].active').forEach(el=>el.classList.remove('active'))}
 function pause(){
@@ -352,7 +353,7 @@ function start(hop=false,opts={}){
    view.load(c,settings.performance,settings.climate);
    radarPath=makeRadarPath();
    home.hidden=true;world.hidden=hud.hidden=false;
-   $('trailHud').innerHTML=badge(t)+t.name;
+   $('trailHud').innerHTML=rig?.kind==='snowmobile'?icon('mobile')+rig.name:badge(t)+t.name;   // a snowmobile ride belongs to no piste
    $('gates').dataset.value='';
    $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML=hintHtml(controlRows(rig?.kind??p.gear,{rocket:!!p.rocket}),device());
    touchLabels(rig?.kind??p.gear,{rocket:!!p.rocket});
@@ -467,7 +468,7 @@ function getOff(){
  state='parked';audio.update(null);clearInput();audio.play('gate',2);
  const on=p.vehicle.trail,next=hops(junction([p.east,p.north],trails));
  panel('parked','<div class="label">'+icon('up')+distance(p.ground)+' · '+(on?trailName(on):'Off trail')+' · '+length(p.dist)+' driven</div><h2 id="heading">Snowmobile parked</h2>'+
-  '<p>Ski down from here in Free ski, or drive on.</p><div class="stack after">'+button('skiHere','Ski from here','play',true)+next+button('driveOn','Drive on','right')+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+  '<p>'+(p.vehicle.summit?'You reached the summit of Nordalsfjäll in '+format(p.vehicle.summit)+'. ':'')+'Ski down from here in Free ski, or drive on.</p><div class="stack after">'+button('skiHere','Ski from here','play',true)+next+button('driveOn','Drive on','right')+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 function driveOn(){
  if(state!=='parked')return;
@@ -508,7 +509,7 @@ function minimap(){
 function drawHud(){
  if(p.onLift){liftHud();return}
  const V=p.vehicle,mobile=V?.kind==='snowmobile',sledding=V?.kind==='sled';
- $('time').textContent=mobile?'Snowmobile':sledding?format(p.time):c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
+ $('time').textContent=mobile||sledding?format(p.time):c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
  // A sled turning too hard lifts its inside runner: say so while there is time to ease off.
  if(sledding&&Math.abs(tipping(p))>.45&&flash<=.1)notice('Tipping · ease off the wheel or brake',.45,'#ffe08a');
  // A sled that has come to rest: say once how to get it going again, on the device in use.
@@ -599,6 +600,13 @@ function onEvent(e){
  if(e==='bump'){audio.play('hit');notice('Bump',.7,'#ffb094')}
  if(e==='roll'){audio.play('hit');notice('Rolled over',1.3,'#ffb094')}
  if(e==='tip'){audio.play('hit');notice('Tipped over',1.3,'#ffb094')}
+ if(e==='summit'){
+   // The top of Nordalsfjäll by snowmobile: the best time from the foot of each piste is kept, per physics mode.
+   const key='summit-'+c.trail.id+'-'+p.mode,old=read(key,null),best=!lastStart.at&&(!old||p.vehicle.summit<old);
+   if(best)save(key,p.vehicle.summit);
+   audio.play('gate',3);
+   notice('Summit of Nordalsfjäll · '+distance(highest().height)+' · '+format(p.vehicle.summit)+(best&&old?' · New best':''),3.2,'#acffdf');
+ }
  if(e==='natural')notice({roller:'Roller ahead',drop:'Drop ahead',cliff:'Cliff ahead'}[p.called.kind],1.2,p.called.kind==='cliff'?'#ffb094':'#ffe08a');
  if(e==='hit')notice({tree:'Hit a tree',pylon:'Hit a lift pylon',hut:'Hit a cabin',rock:'Hit a rock'}[p.wreck?.what]??'Crash',1.1,'#ffb094');
  if(e==='collide'){audio.play('hit');notice('Collision',1.1,'#ffb094')}

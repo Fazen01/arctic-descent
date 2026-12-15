@@ -169,10 +169,12 @@ test('it drives up Nordalsfjäll to the highest point of the data, on the real g
    const line=way(97207528).line,route=[];
    for(let d=line.length;d>=0;d-=25)route.push(line.at(d));
    route.push(way(1157746441).line.at(way(1157746441).line.length),way(1157746441).line.at(0),[top.east,top.north]);
-   let k=0,steps=0,worst=0;
+   let k=0,steps=0,worst=0,summits=0;
    while(k<route.length&&steps++<120*900){
      const want=Math.atan2(route[k][0]-p.east,route[k][1]-p.north),turn=angleDiff(want,p.heading);
      stepSnowmobile(c,p,{steer:Math.max(-1,Math.min(1,turn*2.5)),tuck:Math.abs(turn)<1.2||p.speed<5});
+     if(p.events.includes('summit')){summits++;assert.ok(!p.vehicle.summit||Math.abs(p.vehicle.summit-p.time)<1e-9)}
+     else if(!summits)assert.equal(p.vehicle.summit,undefined,'not before it is there');
      p.events.length=0;
      if(steps%7===0)worst=Math.max(worst,Math.abs(p.y-p.air-surface(p.east,p.north)));
      if(Math.hypot(route[k][0]-p.east,route[k][1]-p.north)<12)k++;
@@ -181,6 +183,11 @@ test('it drives up Nordalsfjäll to the highest point of the data, on the real g
    assert.ok(p.ground>top.height-3,mode+' height '+p.ground);
    assert.equal(worst,0,'the machine is on the open mountain surface at every step');
    assert.ok(!p.done);
+   // Reaching the top is noted once, with the time it took.
+   assert.equal(summits,1,mode+' summit events');
+   assert.ok(p.vehicle.summit>30&&p.vehicle.summit<=p.time);
+   run(stepSnowmobile,c,p,gas,3);
+   assert.ok(!p.events.includes('summit'));
  }
 });
 test('off the pistes the ground under the snowmobile is the source elevation',()=>{
