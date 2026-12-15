@@ -105,10 +105,12 @@ export function giveWay(r,others){
  for(const o of others){
    if(o===q)continue;
    const ds=o.s-q.s,dx=o.x-q.x;
-   if(ds<-2.5||ds>16+q.speed*.5||abs(dx)>2.8)continue;
+   // The line stays moved over until the other rider is well clear to the side (3.6 m), which
+   // is further than the 3.4 m it moves: a faster rider then holds the gap and goes past.
+   if(ds<-2.5||ds>16+q.speed*.5||abs(dx)>3.6)continue;
    want=(dx>0||(dx===0&&r.index%2)?-1:1)*3.4;
-   // Someone alongside only needs room. Someone ahead and slower needs the brakes as well.
-   if(ds>.5&&ds<8&&q.speed>o.speed-1)brake=true;
+   // Someone alongside only needs room. Someone right ahead and slower needs the brakes as well.
+   if(ds>.5&&ds<8&&abs(dx)<1.9&&q.speed>o.speed-1)brake=true;
  }
  r.dodge=mix(r.dodge,want,want?.06:.012);
  return brake;

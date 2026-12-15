@@ -5,6 +5,7 @@ import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
 import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
 import {startRocket,rocket,boosting,topSpeed} from './rocket.js';
+import {startCarve,carving,bite,bank} from './carve.js';
 import {openMountain} from './offpiste.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
@@ -129,7 +130,7 @@ export function newRun(course,setup={}){
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
   jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
- state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);startGear(state,setup.gear);startRocket(state,setup.rocket);
+ state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);startGear(state,setup.gear);startRocket(state,setup.rocket);startCarve(state);
  course.begin?.(state);   // an open course sets the rider's line and world position
  for(const gate of course.gates)gate.passed=0;
  sample(state);
@@ -170,8 +171,8 @@ export function simulate(c,p,input,dt=stepSize){
  if(out||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=open?0:ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
- p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)));
- p.lean=mix(p.lean,p.turn,1-Math.exp(-dt*m.leanRate));
+ p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m)));   // carve.js: how the edge bites
+ p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
  p.tuck=mix(p.tuck,input.tuck&&!input.brake?1:0,1-Math.exp(-dt*6.5));
  p.brake=mix(p.brake,input.brake&&grounded?1:0,1-Math.exp(-dt*9));
  const swung=m.board&&board(p,m,input,dt,grounded);   // a snowboard: edges, stance and riding switch
@@ -182,8 +183,8 @@ export function simulate(c,p,input,dt=stepSize){
  const line=open?c.follow(p,dt,grounded&&!out):0,yaw=open?angleDiff(p.yaw,line):p.yaw;
  const fall=open?clamp(c.slope(x,s,p.yaw),-1.1,m.slope[1]):clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
  if(open)p.yaw=0;   // the slope is already measured along the skis
- const thrust=p.rocket?rocket(p,m.rocket,boost,dt):0;
- p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust)*dt,m.speed[0],topSpeed(p,m,thrust));
+ const thrust=p.rocket?rocket(p,m.rocket,boost,dt):0,rebound=carving(p,m,dt,grounded,off);   // linked turns give a little back
+ p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust)*dt+rebound,m.speed[0],topSpeed(p,m,thrust));
  if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
  if(open)p.yaw=line+yaw;
  const homestretch=open?0:ease(t.length-65,t.length-10,s);
@@ -195,7 +196,11 @@ export function simulate(c,p,input,dt=stepSize){
    // skid is how far the skis point away from the line of travel, from 0 (carving) to 1 (sideways).
    const limit=(grounded?mix(m.grip,m.gripDeep,off)*edgeHold(p,m):1.5)/max(p.speed,4)*dt;
    const slip=abs(clamp(heading,-1.15,1.15)-yaw);
-   p.skid=mix(p.skid,grounded&&abs(swing)>limit?ease(.2,.9,slip):0,1-Math.exp(-dt*9));
+   // A turn at the limit of grip is still a carve while the skis point close to the way they
+   // travel (m.slip, radians: where a skid starts and where it is complete). Braking in a turn
+   // throws the skis across on purpose, so it skids sooner.
+   const early=.45*p.brake;
+   p.skid=mix(p.skid,grounded&&abs(swing)>limit?ease(m.slip[0]*(1-early),m.slip[1]*(1-early),slip):0,1-Math.exp(-dt*9));
    swing=clamp(swing,-limit,limit);
  }
  if(out)swing=0;   // sliding on the snow: the rider keeps going the way they were thrown
