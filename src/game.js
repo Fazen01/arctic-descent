@@ -521,10 +521,13 @@ function drawHud(){
    notice({keys:'Hold ↑ to push off · ← → turn it round',pad:'Hold RT to push off · stick turns it round',touch:'Hold Push to get going · arrows turn it round'}[device()],2.4);
  }
  if(c.race){
-   const place=race.placeOf(p);
-   if(p.time>=.6&&$('gates').dataset.value!=='race'+place){
-     $('gates').innerHTML=icon('cup')+ordinal(place)+' of '+(race.riders.length+1);
-     $('gates').dataset.value='race'+place;
+   // Position, and the rider to beat: the one just ahead, or the one chasing when in the lead.
+   const rows=race.standings(p),at=rows.findIndex(r=>r.you),place=at+1,other=rows[at?at-1:1];
+   const gap=other&&!p.done&&!other.done?Math.round(Math.abs(other.s-rows[at].s)/2)*2:-1;
+   const tag='race'+place+(gap<0?'':other.name+gap);
+   if(p.time>=.6&&$('gates').dataset.value!==tag){
+     $('gates').innerHTML=icon('cup')+ordinal(place)+' of '+(race.riders.length+1)+(gap<0?'':'<small>'+(at?other.name+' +'+distance(gap):'lead '+distance(gap))+'</small>');
+     $('gates').dataset.value=tag;
    }
    // On the start line everyone is level.
    if(p.time<.6&&$('gates').dataset.value!=='grid'){$('gates').innerHTML=icon('cup')+(race.riders.length+1)+' riders';$('gates').dataset.value='grid'}

@@ -340,3 +340,5 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
 .help .row.keys>span:first-child{font-size:14px;line-height:1.3}
 .help .row.keys>span:last-child{flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:58%}
 #dialog.help{width:min(520px,100%)}
+/* Race: the rider to beat, beside the position */
+#gates small{font:.86em/1 Cond;color:var(--frost);letter-spacing:.04em;margin-left:.25em;white-space:nowrap}
