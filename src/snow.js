@@ -37,6 +37,8 @@ export function snowField(size=256){
 // fresh snow on the piste (0..1), snow blowing over the ground (0..1),
 // darkness (0..1) and the time in seconds.
 export const snowWeather={value:new T.Vector4()};
+// The rider's lamp after dark: where it is (east, south) and the way it points (east, south).
+export const snowLamp={value:new T.Vector4()};
 // Shader chunks, exported so the test can check that they still fit three's Lambert shader.
 const declare='varying vec2 snowGround;\nvarying vec4 snowLane;\n';
 const surface=`#include <color_fragment>
@@ -132,6 +134,13 @@ const shine=`#include <lights_fragment_end>
   totalEmissiveRadiance+=sun*RECIPROCAL_PI*(sheen*lit+crystals*(.25+pow(halfway,5.))*smoothstep(0.,.15,lit));
  }
  #endif
+ if(snowWeather.z>0.){
+  // After dark the rider's lamp throws a pool of warm light on the snow ahead.
+  vec2 reach=ground-snowLamp.xy;
+  float ahead=dot(reach,snowLamp.zw),aside=abs(reach.x*snowLamp.w-reach.y*snowLamp.z);
+  float beam=smoothstep(.4,4.,ahead)*(1.-smoothstep(.16,.66,aside/max(ahead,.01)))/(1.+ahead*ahead*.0045);
+  totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.88,.68)*beam*snowWeather.z*(.36+.6*crystals);
+ }
 `;
 const haze=`
  float fade=smoothstep(fogFar*.52,fogFar*.94,length(vViewPosition));
@@ -144,7 +153,7 @@ export function snowShader(shader){
   return source.replace(mark,text);
  };
  shader.vertexShader='attribute vec4 lane;\n'+declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n snowGround=position.xz;snowLane=lane;');
- let f=declare+'uniform sampler2D snowMap;\nuniform vec4 snowWeather;\n'+shader.fragmentShader;
+ let f=declare+'uniform sampler2D snowMap;\nuniform vec4 snowWeather;\nuniform vec4 snowLamp;\n'+shader.fragmentShader;
  f=swap(f,'#include <color_fragment>',surface);
  f=swap(f,'#include <normal_fragment_maps>',bend);
  f=swap(f,'#include <lights_fragment_end>',shine);
@@ -161,6 +170,6 @@ export function snowMaterial(){
  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
  texture.generateMipmaps=true;texture.anisotropy=4;texture.needsUpdate=true;
  m.addEventListener('dispose',()=>texture.dispose());
- m.onBeforeCompile=shader=>{shader.uniforms.snowMap={value:texture};shader.uniforms.snowWeather=snowWeather;snowShader(shader)};
+ m.onBeforeCompile=shader=>{shader.uniforms.snowMap={value:texture};shader.uniforms.snowWeather=snowWeather;shader.uniforms.snowLamp=snowLamp;snowShader(shader)};
  return m;
 }
