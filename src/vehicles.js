@@ -28,6 +28,7 @@ import {angleDiff,edgeDistance} from './earth.js';
 import {modeOf} from './modes.js';
 import {crash,fallen,strike,stunned} from './crash.js';
 import {feel} from './feel.js';
+import {rocket,boosting} from './rocket.js';
 
 const {abs,sin,cos,tan,atan,atan2,hypot,sqrt,min,max,sign,exp,PI}=Math;
 const clamp=(v,a,b)=>max(a,min(v,b)),mix=(a,b,t)=>a+(b-a)*t;
@@ -39,7 +40,8 @@ export const vehicleRules={
  parked:.05  // slower than this with nothing pushing it, a machine stands still
 };
 // A rig describes one kind of vehicle. rig.fun and rig.realistic hold its numbers for the
-// two physics modes (the fields are explained in snowmobile.js) and rig.force(V,p,k,sine,off)
+// two physics modes (the fields are explained in snowmobile.js), rig.rocket says whether it
+// can carry a rocket pack, and rig.force(V,p,k,sine,off)
 // returns {pull,resist}: the acceleration along the heading from engine and gravity, and
 // the size of everything that only ever opposes the motion (snow, air, brakes).
 export const rigValues=p=>p.vehicle.rig[modeOf(p.mode).id];
@@ -64,6 +66,11 @@ export function drive(c,p,input={},dt=1/120){
  p.time+=dt;p.lock=max(0,p.lock-dt);p.crash=max(0,p.crash-dt);
  const out=p.crash>stunned;
  if(out)input=idle;
+ // A rocket pack (rocket.js) pushes a vehicle whose rig takes one. Tuck and brake together
+ // also fire it, for touch screens, and then neither leans nor brakes.
+ const boost=!!rig.rocket&&boosting(p,input);
+ if(boost&&input.tuck&&input.brake)input={...input,tuck:false,brake:false};
+ const thrust=p.rocket&&rig.rocket?rocket(p,m.rocket,boost,dt):0;
  p.spring*=exp(-dt*8);
  const blend=rate=>1-exp(-dt*rate);
  const grounded=p.air<=.001,x=p.x,s=p.s;
@@ -82,16 +89,23 @@ export function drive(c,p,input={},dt=1/120){
  // The real slope under the machine: along the heading and across it, in drop per metre.
  const fall=clamp(c.slope(x,s,p.yaw,k.span,k.span),-1.6,1.6),flat=1/sqrt(1+fall*fall);
  const cross=clamp(c.slope(x,s,p.yaw+PI/2,k.half,k.half),-1.6,1.6);
+ const was=V.v;
  if(out){
    // Thrown off: the machine comes to rest by itself.
    V.v-=sign(V.v)*min(abs(V.v),(k.wreck??7)*dt);
  }else if(grounded){
    const f=rig.force(V,p,k,fall*flat,off,flat);
-   V.v+=f.pull*dt;
+   V.v+=(f.pull+thrust)*dt;
    // Snow, air and brakes can stop the machine but never push it backward.
    V.v-=sign(V.v)*min(abs(V.v),f.resist*dt);
- }else V.v-=k.drag*V.v*abs(V.v)*dt;
- V.v=clamp(V.v,-(k.reverse||0),k.max);
+ }else{
+   V.v+=(thrust-k.drag*V.v*abs(V.v))*dt;
+   if(thrust)p.vy+=thrust*m.rocket.lift*dt;   // in the air the rocket carries it further
+ }
+ // While it fires the rocket lifts the top speed. Afterwards the extra speed is kept until
+ // drag takes it away, but cannot be added to (as on skis, rocket.js).
+ const lifted=p.rocket?k.max*m.rocket.top:k.max;
+ V.v=clamp(V.v,-(k.reverse||0),thrust>0?lifted:max(k.max,min(was,lifted)));
  // Steering: the front skis set the arc, and the snow holds only so much sideways force.
  let rate=0;
  if(grounded&&!out){

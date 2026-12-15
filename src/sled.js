@@ -6,7 +6,8 @@
 //
 // Controls: left and right turn the wheel, brake digs the brakes in, and tuck leans the
 // rider forward out of the wind. At a standstill tuck pushes off with the feet, uphill too
-// (the rider walks the sled), and the wheel turns the sled round on the spot.
+// (the rider walks the sled), and the wheel turns the sled round on the spot. With the rocket
+// pack on, boost fires it.
 import {mount,drive,G} from './vehicles.js';
 import {newRun} from './ski.js';
 
@@ -29,6 +30,7 @@ const {abs,max,min}=Math;
 //  rollover  cross slope beyond which it rolls over
 export const sled={
  id:'sled',kind:'sled',name:'Steering sled',note:'Sled with a steering wheel and brakes. No engine: it runs down the real slope, best on the groomed pistes',
+ rocket:true,   // the rider can wear the rocket pack (rocket.js)
  fun:{thrust:0,max:28,launch:4.5,reverse:0,roll:[.03,.085],drag:.0034,tuck:.4,deep:.004,brake:8,walk:2.6,push:3.4,climb:.62,pivot:1.9,
    wheelbase:.78,lock:.52,grip:11,gripDeep:8.5,steerRate:7.5,hold:.6,drift:4,rollover:Infinity,
    reach:.16,heavy:10,slam:Infinity,heavyKeep:.9,bump:6,body:.55,span:.8,half:.4,airTurn:.4,lean:.6,wreck:6},
@@ -56,9 +58,9 @@ export const sled={
  arrive:(c,p,arrived)=>arrived
 };
 // A fresh ride from the top of the piste the open course was made for, or from
-// at={east,north,heading}. setup.mode is the physics mode.
+// at={east,north,heading}. setup.mode is the physics mode and setup.rocket straps on the rocket pack.
 export function newSled(c,setup={},at){
- const p=mount(c,newRun(c,{mode:setup.mode}),sled,at);
+ const p=mount(c,newRun(c,{mode:setup.mode,rocket:setup.rocket}),sled,at);
  p.vehicle.push=0;p.vehicle.walking=false;
  return p;
 }

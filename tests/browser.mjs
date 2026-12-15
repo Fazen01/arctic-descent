@@ -70,8 +70,15 @@ try{
  assert.match(await page.locator('.mapData').innerText(),/\d\d:\d\d\.\d\d/);
  // A Hard time trial on a snowboard with the rocket. The choices are made in Settings, the run
  // shows them, and its record is kept apart from the one on skis.
- await key('Escape');await click('settings');
- for(const k of ['gear','rocket','trial'])await page.locator('[data-key="'+k+'"]').click();
+ // The ride and the rocket are chosen in the equipment menu, the level in Settings.
+ const equip=async(...choices)=>{
+  await click('equipment');await visible('#dialog.equipment');
+  for(const [k,v] of choices)await page.locator('#dialog.equipment [data-key="'+k+'"][data-value="'+v+'"]').click();
+  await key('Escape');await page.waitForSelector('#overlay',{state:'hidden'});
+ };
+ await key('Escape');await equip(['gear','board'],['rocket','on']);
+ assert.match(await page.locator('#gear').innerText(),/snowboard \+ rocket/i);
+ await click('settings');await page.locator('[data-key="trial"]').click();
  assert.match(await page.locator('[data-key="trial"]').innerText(),/hard/i);
  await key('Escape');await click('map');await visible('#mapArt');
  await page.locator('.tab',{hasText:/Skimastern\s*Expert/i}).click();await click('trial');
@@ -84,8 +91,9 @@ try{
  await page.waitForSelector('#dialog.results',{timeout:150000});await page.keyboard.up('w');
  assert.match(await page.locator('#dialog.results .label').first().innerText(),/Snowboard.*Rocket.*Hard/i);
  assert.ok(await page.evaluate(()=>localStorage.getItem('arctic-2:pb-1-fun-board-rocket-hard')),'the run has its own record');
- await click('menu');await visible('#home');await click('settings');
- for(const k of ['gear','rocket','trial','trial'])await page.locator('[data-key="'+k+'"]').click();   // back to skis, no rocket, Medium
+ await click('menu');await visible('#home');await equip(['gear','ski'],['rocket','off']);   // back to skis, no rocket
+ await click('settings');
+ for(const k of ['trial','trial'])await page.locator('[data-key="'+k+'"]').click();   // and Medium
  assert.match(await page.locator('[data-key="trial"]').innerText(),/medium/i);
  await key('Escape');await click('map');await visible('#mapArt');
  // Free ski to a lift, ride two lifts and choose a run at the top without returning to the menu.
@@ -123,8 +131,55 @@ try{
  const table=await page.locator('.standings').innerText();
  assert.match(table,/You/i);assert.equal(table.trim().split('\n').length,(rivals+1)*3);
  await click('menu');await visible('#home');
+ // The snowmobile: chosen in the equipment menu, driven off from the foot of the piste,
+ // braked to a stop and parked. The rider then skis on from where it stands.
+ await equip(['gear','snowmobile']);
+ assert.match(await page.locator('#gear').innerText(),/snowmobile/i);
+ await click('start');await page.waitForSelector('#overlay',{state:'hidden'});
+ assert.match(await page.locator('#hint').innerText(),/throttle/i);
+ await page.keyboard.down('w');
+ await page.waitForFunction(()=>parseInt(document.querySelector('#velocity').textContent)>20,null,{timeout:60000});
+ assert.match(await page.locator('#time').innerText(),/snowmobile/i);
+ await pic('snowmobile');
+ await key('Enter');await page.waitForTimeout(300);   // too fast to get off
+ assert.equal(await page.locator('#dialog.parked').count(),0);
+ await page.keyboard.up('w');await page.keyboard.down('s');
+ await page.waitForFunction(()=>parseInt(document.querySelector('#velocity').textContent)<=1,null,{timeout:60000});
+ await page.keyboard.up('s');await key('Enter');await visible('#dialog.parked',30000);
+ await click('skiHere');await page.waitForSelector('#overlay',{state:'hidden'});await page.waitForTimeout(1500);
+ assert.match(await page.locator('#time').innerText(),/free ski/i);
+ await key('Escape');await visible('#dialog.pause');await click('menu');await visible('#home');
+ // The steering sled, steered down the short Skimastern piste to its finish. The page is
+ // opened with #debug so the test can read where the sled is and turn the wheel.
+ await page.goto(pathToFileURL(resolve('index.html')).href+'#debug');await page.reload();
+ await page.evaluate(()=>document.fonts.ready);
+ for(let i=0;i<40&&!/Skimastern/i.test(await page.locator('#trail').innerText());i++)await click('next');
+ await equip(['gear','sled'],['physics','fun'],['rocket','off']);
+ await click('start');await page.waitForSelector('#overlay',{state:'hidden'});
+ assert.match(await page.locator('#hint').innerText(),/steer[\s\S]*brake/i);
+ await page.evaluate(()=>{
+  // Turn the wheel toward a point ahead on the middle of the piste.
+  const press=(code,down)=>window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code}));
+  let held=0;
+  window.sledPilot=setInterval(()=>{
+   const {p,c}=window.arcticDebug;
+   if(!p?.vehicle||!c?.guide||p.done){if(held)press(held>0?'ArrowRight':'ArrowLeft',false);held=0;return}
+   const g=c.guide,q=g.nearest(p.east,p.north),s=q?q[1]:0,[te,tn]=g.xy(0,Math.min(c.trail.length+20,s+12+p.speed*1.2));
+   const turn=Math.atan2(te-p.east,tn-p.north)-p.heading,want=Math.sin(turn)>.07?1:Math.sin(turn)<-.07?-1:0;
+   if(want!==held){if(held)press(held>0?'ArrowRight':'ArrowLeft',false);if(want)press(want>0?'ArrowRight':'ArrowLeft',true);held=want}
+  },20);
+ });
+ await page.keyboard.down('w');await page.waitForTimeout(3000);await pic('sled');
+ assert.match(await page.locator('#time').innerText(),/\d\d:\d\d\.\d\d/);
+ await page.waitForSelector('#dialog.results',{timeout:180000});await page.keyboard.up('w');
+ await page.evaluate(()=>clearInterval(window.sledPilot));
+ await pic('sledResults');
+ assert.match(await page.locator('#dialog.results .label').first().innerText(),/Steering sled/i);
+ assert.match(await page.locator('#dialog.results').innerText(),/first time down|new best/i);
+ assert.ok(await page.evaluate(()=>Number(localStorage.getItem('arctic-2:sled-1-fun'))>5),'the sled descent has its own best time');
+ await click('menu');await visible('#home');await equip(['gear','ski']);
  assert.equal(errors.length,0);
- console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, lift ride and race checks.');
+ console.log('Passed offline menu, controls, free ski, pause, restart, race, results, replay ghost, record, snowboard, rocket, equipment, lift ride, race, snowmobile and sled checks.');
 }finally{
  console.log('Browser errors:',errors.length,errors.slice(0,2));await browser.close();
 }

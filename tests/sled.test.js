@@ -15,7 +15,7 @@ const lean={tuck:true,steer:0},sit={steer:0},stop={brake:true,steer:0};
 const deg=a=>Math.tan(a*Math.PI/180);
 // A sled on a made-up field, pointing along s. `down` is the fall per metre along s.
 const hill=(down,o)=>field((x,s)=>500-s*down,o);
-const onField=(c,mode,speed=0)=>{const p=mount(c,newRun(c,{mode}),sled);p.vehicle.v=p.speed=speed;return p};
+const onField=(c,mode,speed=0,rocket=false)=>{const p=mount(c,newRun(c,{mode,rocket}),sled);p.vehicle.v=p.speed=speed;return p};
 const kmh=v=>v*3.6;
 // Steers a sled down the piste an open course was made for: toward a point ahead on its middle line.
 function pilot(c,p){
@@ -191,5 +191,29 @@ test('it takes off where the ground drops away, and a big drop throws the rider 
    assert.ok(p.airtime>.4&&p.airs===1,mode+' flew for '+p.airtime+' s');
    if(mode==='fun')assert.ok(events.includes('land')&&!events.includes('slam'));
    else assert.ok(events.includes('slam')&&p.crashes===1,'Realistic: '+[...new Set(events)]);
+ }
+});
+test('the rocket pack pushes a sled too: faster while it burns, and the tank runs down',()=>{
+ for(const mode of modes){
+   const c=hill(0),plain=onField(c,mode);
+   assert.equal(plain.rocket,null);
+   run(stepSled,c,plain,{boost:true,steer:0},2);
+   assert.equal(plain.speed,0,'no rocket, no thrust');
+   const t=trails.find(t=>t.name==='Smygarn'),open=openCourse(t),p=newSled(open,{mode,rocket:true}),q=newSled(openCourse(t),{mode});
+   assert.ok(p.rocket&&p.rocket.fuel===1&&!q.rocket);
+   const d=hill(0),r=onField(d,mode,0,true);
+   const events=run(stepSled,d,r,{boost:true,steer:0},1.2);
+   assert.ok(events.includes('boost'),mode+': '+[...new Set(events)]);
+   assert.ok(r.speed>6&&r.rocket.fuel<.7,mode+' thrust on the flat: '+kmh(r.speed)+' km/h, fuel '+r.rocket.fuel);
+   // Downhill the rocket takes it past its usual top speed, and no further than the rocket allows.
+   const e=hill(deg(18)),u=onField(e,mode,3,true);
+   run(stepSled,e,u,lean,30);
+   const usual=u.speed;
+   run(stepSled,e,u,{tuck:true,boost:true,steer:0},1.5);
+   assert.ok(u.speed>usual+1&&u.speed<=sled[mode].max*1.31,mode+': '+kmh(usual)+' to '+kmh(u.speed));
+   // Tuck and brake together fire it on a touch screen, without braking.
+   const f=hill(0),w=onField(f,mode,0,true);
+   run(stepSled,f,w,{tuck:true,brake:true,steer:0},1);
+   assert.ok(w.speed>4&&w.vehicle.brake<.01);
  }
 });

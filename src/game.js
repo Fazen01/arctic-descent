@@ -1,5 +1,5 @@
 import {trails,levels,course,openCourse,newRun,simulate,stepSize,format,clamp,mix,measureTrails,goldTime} from './ski.js';
-import {modeOf,slot,trialLevels,trialOf} from './modes.js';
+import {modeOf,modeList,slot,trialLevels,trialOf} from './modes.js';
 import {gearOf,gearList} from './board.js';
 import {loadTerrain,route,elevation} from './earth.js';
 import nativeGrid from '../assets/terrain.bin';
@@ -44,6 +44,10 @@ const vehicles={sled,snowmobile};
 const rides=[...gearList,...Object.values(vehicles)];
 const rideOf=id=>rides.find(r=>r.id===id)??rides[0];
 const vehicleOf=id=>vehicles[id]??null;
+// The picture of each ride in the equipment menu (symbols in shell.html), and what it can carry.
+const rideIcons={ski:'ski',board:'board',sled:'sled',snowmobile:'mobile'};
+const shortName=r=>({sled:'Sled'})[r.id]??r.name;
+const rocketFits=ride=>ride.id!=='snowmobile';   // the snowmobile has an engine of its own
 const weather=['Trail default','Clear sky','Low sun','Snowfall','Aurora'];
 const views=['Chase','Wide','First person'];
 const audio=audioEngine(settings);
@@ -80,6 +84,8 @@ function saveSettings(){
 function updatePicker(){
  const t=trails[selected];
  $('trail').innerHTML=badge(t)+'<span><small>'+(vehicleOf(settings.gear)?.name??(free?'Free ski':'Time trial'))+'</small>'+t.name+'</span>';
+ // The chip beside it shows what the rider has chosen in the equipment menu.
+ $('gear').innerHTML=icon(rideIcons[rideOf(settings.gear).id])+'<span><small>Equipment</small>'+equipped()+'</span>';
  save('selected',selected);save('free',free);
 }
 function pick(index){selected=(index+trails.length)%trails.length;updatePicker()}
@@ -137,9 +143,31 @@ function settingsScreen(){
  panel('settings',close+'<h2 id="heading">Settings</h2>'+
  [['sound','Game sound'],['music','Music'],['ghost','Personal best ghost']].map(([k,label])=>row(label,toggle(k,settings[k]?'On':'Off',settings[k]))).join('')+
  row('Camera',toggle('view',views[settings.view]))+row('Conditions',toggle('climate',weather[settings.climate]))+row('Units',toggle('metric',settings.metric?'Metric':'Imperial'))+
- row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+row('Physics',toggle('physics',modeOf(settings.physics).name))+row('Ride',toggle('gear',rideOf(settings.gear).name))+row('Rocket boost',toggle('rocket',settings.rocket?'On':'Off',settings.rocket))+row('Time trial',toggle('trial',trialOf(settings.trial).name))+
- '<p class="note">'+modeOf(settings.physics).note+'. '+rideOf(settings.gear).note+'. Time trial: '+trialOf(settings.trial).note+'. Records are kept apart for each of these choices. A change applies from the next run.</p>'+
+ row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+row('Time trial',toggle('trial',trialOf(settings.trial).name))+
+ row('Equipment','<button data-action="equipment">'+equipped()+icon('right')+'</button>')+
+ '<p class="note">Time trial: '+trialOf(settings.trial).note+'. Records are kept apart for each level and each choice of equipment. A change applies from the next run.</p>'+
  '<div class="stack after">'+button('back','Done','check',true)+'</div>');
+}
+// What the rider has chosen, in a few words.
+function equipped(){
+ const ride=rideOf(settings.gear);
+  return shortName(ride)+(rocketFits(ride)&&settings.rocket?' + rocket':'')+' · '+modeOf(settings.physics).name;
+}
+// The equipment menu: what to ride, the rocket on or off, and the physics mode.
+// `equipFrom` is the panel it was opened from, to go back to.
+let equipFrom='';
+function equipmentScreen(){
+ const ride=rideOf(settings.gear),veh=vehicleOf(settings.gear),fits=rocketFits(ride);
+ const pick=(key,value,label,on,off=false)=>'<button data-action="equip" data-key="'+key+'" data-value="'+value+'" aria-pressed="'+on+'"'+(off?' disabled':'')+'>'+label+'</button>';
+ const tile=r=>'<button class="tile" data-action="equip" data-key="gear" data-value="'+r.id+'" aria-pressed="'+(r===ride)+'">'+icon(rideIcons[r.id])+'<b>'+r.name+'</b></button>';
+ panel('equipment',close+'<h2 id="heading">Equipment</h2>'+
+  '<div class="tiles" role="group" aria-label="Ride">'+rides.map(tile).join('')+'</div>'+
+  '<p class="note">'+ride.note+'.'+(veh?' Start run rides it on the open mountain, from the '+(veh.kind==='sled'?'top':'foot')+' of the chosen piste. Time trials need skis or a snowboard, and races are ridden on skis.':'')+'</p>'+
+  row('Rocket boost','<span class="choice" role="group" aria-label="Rocket boost">'+pick('rocket','off','Off',!fits||!settings.rocket,!fits)+pick('rocket','on','On',fits&&!!settings.rocket,!fits)+'</span>')+
+  row('Physics','<span class="choice" role="group" aria-label="Physics">'+modeList.map(m=>pick('physics',m.id,m.name,m.id===modeOf(settings.physics).id)).join('')+'</span>')+
+  '<p class="note">'+modeOf(settings.physics).note+'. '+(!fits?'The snowmobile has its own engine, so it carries no rocket':settings.rocket?'Rocket: hold Shift or B for a burst of thrust':'The rocket is off')+'. Records are kept apart for each choice. A change applies from the next run.</p>'+
+  '<div class="stack after">'+button('back','Done','check',true)+'</div>');
+ focusButton(dialog.querySelector('.tile[aria-pressed="true"]'));
 }
 function pauseScreen(){
  panel('pause','<div class="label">'+(c.lift?icon('lift'):badge(c.trail))+c.trail.name+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+(c.lift?button('skipLift','Skip to the top','fast'):(p.vehicle?.kind==='snowmobile'?button('getOff','Get off here','flag'):'')+button('retry','Restart run','retry'))+button('settings','Settings','settings')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
@@ -174,7 +202,7 @@ function results(){
  const scoreKey='score-'+key,bestScore=c.free&&!sledding?Math.max(p.score,read(scoreKey,0)):0;
  if(c.free&&!sledding&&p.score>read(scoreKey,0))save(scoreKey,p.score);
  // A sled ride from the top of a piste to its finish is timed, and the best time kept for each piste and physics mode.
- const sledKey='sled-'+t.id+'-'+p.mode,timed=sledding&&p.where?.kind==='finish'&&!lastStart.at,oldSled=sledding?read(sledKey,null):null;
+ const sledKey='sled-'+t.id+'-'+p.mode+(p.rocket?'-rocket':''),timed=sledding&&p.where?.kind==='finish'&&!lastStart.at,oldSled=sledding?read(sledKey,null):null;
  const sledBest=timed&&(!oldSled||p.time<oldSled);
  if(sledBest)persisted=save(sledKey,p.time);
  const stats=sledding?[['Time',format(p.time)],['Best time',sledBest?format(p.time):oldSled?format(oldSled):'—'],['Distance',length(p.dist)],['Top speed',showSpeed(p.top)+' '+unit()],['Air time',p.airtime.toFixed(1)+' s'],['Spills',p.crashes]]:
@@ -187,6 +215,7 @@ function results(){
 function back(){
  if(page==='loading')return;
  if(page==='credits'){pickerScreen();return}
+ if(page==='equipment'&&equipFrom==='settings'){settingsScreen();focusButton(dialog.querySelector('[data-action="equipment"]'));return}
  if(page==='pause'){resume();return}
  if(page==='parked'){driveOn();return}
  if(page==='results'||page==='error'||page==='junction'){main();return}
@@ -212,10 +241,19 @@ function action(a,el){
   case 'free':case 'trial':free=a==='free';updatePicker();refreshMap();break;
   case 'camera':settings.view=(settings.view+1)%3;saveSettings();view.resetCamera();notice(views[settings.view]);break;
   case 'settings':settingsScreen();break;
+  case 'equipment':equipFrom=page==='settings'?'settings':'';equipmentScreen();break;
+  case 'equip':{
+   // A choice in the equipment menu: the ride, the rocket or the physics mode.
+   const key=el.dataset.key,value=el.dataset.value;
+   if(key==='gear')settings.gear=rideOf(value).id;
+   if(key==='rocket')settings.rocket=value==='on';
+   if(key==='physics')settings.physics=modeOf(value).id;
+   saveSettings();updatePicker();equipmentScreen();
+   focusButton(dialog.querySelector('[data-key="'+key+'"][data-value="'+value+'"]'));break;
+  }
   case 'option':{
-   const key=el.dataset.key;settings[key]=key==='view'?(settings.view+1)%3:key==='climate'?(settings.climate+1)%weather.length:key==='physics'?(settings.physics==='realistic'?'fun':'realistic'):key==='gear'?rides[(rides.indexOf(rideOf(settings.gear))+1)%rides.length].id:key==='trial'?trialLevels[(trialLevels.indexOf(trialOf(settings.trial))+1)%trialLevels.length].id:!settings[key];
+   const key=el.dataset.key;settings[key]=key==='view'?(settings.view+1)%3:key==='climate'?(settings.climate+1)%weather.length:key==='trial'?trialLevels[(trialLevels.indexOf(trialOf(settings.trial))+1)%trialLevels.length].id:!settings[key];
    saveSettings();
-   if(key==='gear')updatePicker();
    if(key==='performance'&&view)view.quality(settings.performance);
    if(key==='view'&&view)view.resetCamera();
    if(key==='climate'&&view)view.weather(settings.climate);
@@ -285,7 +323,7 @@ function start(hop=false,opts={}){
    $('trailHud').innerHTML=badge(t)+t.name;
    $('gates').dataset.value='';
    $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML=rig?.kind==='snowmobile'?'<kbd>←</kbd><kbd>→</kbd> Steer <kbd>↑</kbd> Throttle <kbd>↓</kbd> Brake, hold to reverse <kbd>Enter</kbd> Get off':
-     rig?.kind==='sled'?'<kbd>←</kbd><kbd>→</kbd> Steer <kbd>↑</kbd> Lean forward, push off when slow <kbd>↓</kbd> Brake':
+     rig?.kind==='sled'?'<kbd>←</kbd><kbd>→</kbd> Steer <kbd>↑</kbd> Lean forward, push off when slow <kbd>↓</kbd> Brake'+(p.rocket?' <kbd>Shift</kbd> Rocket':''):
      '<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump'+(p.gear==='board'?' <kbd>X</kbd> Switch':'')+(p.rocket?' <kbd>Shift</kbd> Rocket':'');
    drawRiders();vehicleView.update(p,c);drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
    state='ready';previous=performance.now();audio.play('count');
@@ -558,6 +596,10 @@ function keyAction(code,repeated=false){
     let k=list.indexOf(document.activeElement);
     focusButton(list[(k+(code==='ArrowDown'?1:-1)+list.length)%list.length]);
     document.activeElement?.scrollIntoView?.({block:'nearest'});
+  }else if(page==='equipment'&&(code==='ArrowLeft'||code==='ArrowRight')){
+    // Left and right step through the choices of the row in focus.
+    const group=document.activeElement?.closest('.tiles,.choice'),list=group?Array.from(group.querySelectorAll('button:not(:disabled)')):[];
+    if(list.length)focusButton(list[(list.indexOf(document.activeElement)+(code==='ArrowRight'?1:-1)+list.length)%list.length]);
   }else if(page==='race'&&(code==='ArrowLeft'||code==='ArrowRight')){
     pick(selected+(code==='ArrowRight'?1:-1));raceScreen();
   }else if(page==='map'&&(code==='ArrowLeft'||code==='ArrowRight')){
@@ -568,6 +610,7 @@ function keyAction(code,repeated=false){
  if(state==='menu'){
   if(code==='ArrowRight')action('next');
   if(code==='ArrowLeft')action('prev');
+  if(code==='KeyE'){action('equipment');return}
   if(code==='ArrowDown'||code==='ArrowUp'){
     const bars=$('menu').children.length;
     menuIndex=(menuIndex+bars+(code==='ArrowDown'?1:-1))%bars;focusButton($('menu').children[menuIndex]);
@@ -605,7 +648,7 @@ function gamepad(){
  if(b[9]&&!pad.buttons[9])keyAction('Escape');
  if(b[0]&&!pad.buttons[0])keyAction(page||state==='menu'?'Enter':'Space');
  if(b[1]&&!pad.buttons[1])keyAction('Escape');
- if(b[3]&&!pad.buttons[3])keyAction('KeyC');
+ if(b[3]&&!pad.buttons[3])keyAction(state==='menu'&&!page?'KeyE':'KeyC');   // Y or triangle: equipment in the menu, camera on the slope
  if(b[2]&&!pad.buttons[2])keyAction('KeyX');
  if(state==='menu'||page){
   if((y>.58&&pad.y<=.58)||(b[13]&&!pad.buttons[13]))keyAction('ArrowDown');
