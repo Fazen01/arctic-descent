@@ -25,6 +25,8 @@ const onSnow=[
  {does:'Tuck for speed',hint:'Tuck',keys:'↑ / W',pad:'RT / D-pad_↑',touch:'Tuck',button:['ArrowUp','Tuck']},
  {does:'Brake',hint:'Brake',keys:'↓ / S',pad:'LT / D-pad_↓',touch:'Brake',button:['ArrowDown','Brake']},
  {does:'Jump',hint:'Jump',keys:'Space',pad:'A',touch:'Jump',button:['Space','Jump']},
+ {does:'Open Explore during Free ski',keys:'T',pad:'Pause_→_Explore',touch:'Map'},
+ {does:'Board a nearby lift during Free ski',keys:'Enter',pad:'Select',touch:'Ride_lift'},
  {does:'Front flip / backflip, in the air. In Realistic physics, hold Jump as well',air:'Flip',hold:true,keys:'↑ ↓',pad:'Right_stick_↑ ↓',touch:'Tuck Brake'},
  {does:'Side flip, in the air',air:'Side flip',keys:'Q E',pad:'LB RB / Right_stick_← →',touch:'Jump_+_‹ ›'},
  {does:'Grab, in the air: hold it. Steering left or right as the hand goes down picks the grab',air:'Grab',keys:'G',pad:'LB_+_RB',touch:'Grab',button:['KeyG','Grab']}

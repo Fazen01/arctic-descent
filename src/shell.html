@@ -66,7 +66,7 @@
 </section>
 <nav id="menu" class="stack" aria-label="Main menu">
  <button class="bar gold" data-action="start"><i data-icon="play"></i><span>Start run</span><b class="stripes"></b></button>
- <button class="bar" data-action="map"><i data-icon="map"></i><span>Trail map</span></button>
+ <div class="pair"><button class="bar" data-action="explore"><i data-icon="peak"></i><span>Explore</span></button><button class="bar" data-action="map"><i data-icon="map"></i><span>Trail map</span></button></div>
  <div class="pair"><button class="bar" data-action="race"><i data-icon="cup"></i><span>Race</span></button><button class="bar" data-action="offpiste"><i data-icon="peak"></i><span>Off-piste</span></button></div>
  <button class="bar" data-action="help"><i data-icon="control"></i><span>How to play</span></button>
 </nav>
@@ -84,11 +84,12 @@
  <div class="hudtop">
   <div class="panel clock"><div id="trailHud"></div><div id="time"></div><div id="gates"></div></div>
   <div class="progress"><div id="barFill"></div><i data-icon="flag"></i></div>
-  <div class="tools"><button class="round" data-action="camera" aria-label="Change camera" title="Camera (C)"><i data-icon="cam"></i></button><button class="round" data-action="pause" aria-label="Pause" title="Pause (Esc)"><i data-icon="pause"></i></button></div>
+  <div class="tools"><button id="travelButton" class="round" data-action="explore" aria-label="Explore mountain" title="Explore mountain (T)" hidden><i data-icon="map"></i></button><button class="round" data-action="camera" aria-label="Change camera" title="Camera (C)"><i data-icon="cam"></i></button><button class="round" data-action="pause" aria-label="Pause" title="Pause (Esc)"><i data-icon="pause"></i></button></div>
  </div>
  <div id="speed"><div><span id="velocity">0</span> <small id="units">km/h</small></div><div class="meter"><div></div></div></div>
  <div class="radar"><div id="altitude"></div><canvas id="route" width="216" height="420"></canvas><div id="remaining"></div></div>
  <div id="notice"></div><div id="count"></div><div id="hint"></div>
+ <button class="bar gold" hidden id="boardHere" data-action="boardHere"></button>
  <div id="touch">
   <div><button data-key="ArrowLeft" aria-label="Left"><i data-icon="left"></i></button><button data-key="ArrowRight" aria-label="Right"><i data-icon="right"></i></button></div>
   <div><button data-key="ArrowDown">Brake</button><button data-key="Space">Jump</button><button data-key="ArrowUp">Tuck</button><button data-key="KeyG" class="extra" hidden>Grab</button><button data-key="KeyX" class="extra" hidden>Spin</button><button data-key="ShiftLeft" class="extra" hidden>Rocket</button></div>

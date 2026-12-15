@@ -145,6 +145,9 @@ export function openMountain(guide,descent=null){
      }
      return false;
    }
+   // Explore stays on the same terrain across piste junctions and lift
+   // stations. Reaching the DEM boundary still ends the ride.
+   if(p.exploring&&edge>=openRules.edge){p.where=null;return false}
    let where=null;
    const finish=inFinish(east,north,p.x,p.s,p.toGo);
    if(!finish)p.leavingFinish=false;
@@ -163,7 +166,7 @@ export function openMountain(guide,descent=null){
    p.leavingFinish=false;
    p.line=p.yaw=angleDiff(descent?.heading??guide.bearing(0),axis);
    Object.assign(p,{dist:0,steep:0,where:null,warned:false,called:null,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
-   if(descent?.slide)startEscape(p,descent.slide);   // the slab cracks above the rider
+   if(descent?.kind==='avalanche'&&descent.slide)startEscape(p,descent.slide);
  }
  // Put the rider anywhere on the mountain, for example at the top of a lift.
  // heading is in radians clockwise from north.
@@ -225,7 +228,7 @@ export function radar(c,g,p,w=216,h=420){
  g.clearRect(0,0,w,h);g.lineCap=g.lineJoin='round';
  for(const l of groomed)if(near(l.box))stroke(l.pts,'#b9deff49',30*scale+4);
  // The run's own line is gold: the piste it started on, or the freeride lines of a descent.
- const own=c.trail.marked??c.trail.ways;
+ const own=p.exploring?[]:c.trail.marked??c.trail.ways;
  for(const l of freeride)if(near(l.box)){
    if(own.includes(l.piste.id))stroke(l.pts,'#ffbf36',3.5,[7,7]);else stroke(l.pts,'#ffe7a070',2.5,[3,9]);
  }
@@ -270,7 +273,7 @@ export function radar(c,g,p,w=216,h=420){
  // The finish of the piste the run started on. When it is off the map a marker on the rim points to it.
  // An avalanche escape has no finish: getting clear of the slide is the aim.
  let [fx,fy]=to(...c.finish);
- if(!p.escape){
+ if(!p.escape&&!p.exploring){
  const inside=fx>12&&fx<w-12&&fy>12&&fy<h-12;
  if(!inside){
    const k=min((fx<cx?cx-12:w-12-cx)/max(1e-3,abs(fx-cx)),(fy<cy?cy-12:h-12-cy)/max(1e-3,abs(fy-cy)));

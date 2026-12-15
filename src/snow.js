@@ -3,6 +3,7 @@ import {seeded} from './ski.js';
 import {occlusionGLSL} from './sun.js';
 import {settlementGLSL} from './access.js';
 import {iceGLSL} from './ice.js';
+import {cragsGLSL} from './crags.js';
 
 // One tileable texture drives every snow detail. Red and green hold the slope
 // of a smooth drift field, blue its height and alpha loose grain for sparkle.
@@ -52,24 +53,22 @@ const surface=`#include <color_fragment>
  float north=snowLane.z;
  // 0 on the groomed piste, 1 in the untouched snow beside it.
  float rough=smoothstep(-2.2,2.8,snowLane.y);
- float rock=clamp((1.-vColor.b)*1.32,0.,1.);
- if(rock>.002){
-  // Where the ground steepens the snow gives way to rock in patches with a
-  // crisp edge: ledges that hold snow, and banded faces too steep for it.
-  vec4 ledge=texture2D(snowMap,ground*.047+.6,1.);
-  vec4 chip=texture2D(snowMap,ground.yx*.31);
-  vec3 lying=vColor.rgb/vec3(1.-.95*rock*.758,1.-.88*rock*.758,1.-.76*rock*.758);
-  float bare=smoothstep(.46,.54,rock+(ledge.b-.5)*.9+(chip.b-.5)*.22);
-  float bands=.8+.3*chip.b+.25*sin(vViewPosition.y*0.+ground.x*.9+ground.y*.4+ledge.b*9.);
-  diffuseColor.rgb=mix(lying,lying*vec3(.075,.14,.25)*bands,bare)*diffuse;
-  rock=bare;
- }
+ vec2 rockFace=bedrock(snowGround,1.-vColor.b);
+ float rock=rockFace.x*smoothstep(.055,.15,1.-vColor.b);
+ diffuseColor.rgb=mix(vec3(vColor.rg,1.),vec3(.068,.087,.124)*rockFace.y,rock)*diffuse;
  float powder=rough*(1.-rock);
  vec4 fine=texture2D(snowMap,ground*.93);
  vec4 mid=texture2D(snowMap,ground.yx*.23+.31);
  vec4 wind=texture2D(snowMap,vec2(ground.x*.035+ground.y*.01,ground.y*.11-ground.x*.03));
  vec4 dune=texture2D(snowMap,ground*.021+.37,2.);
  vec4 bank=texture2D(snowMap,ground.yx*.0043+.11);
+ // Scanned powder at two scales. Offset and rotate the second pass with
+ // the underlying wind field so it never traces a repeating grid.
+ vec2 scarp=ground+vec2(.74,-.39)*(bank.b-.5);
+ vec2 ripples=texture2D(snowNormal,scarp*.48).rg*2.-1.;
+ vec2 folds=texture2D(snowNormal,vec2(.037*ground.x+.016*ground.y,-.034*ground.x+.078*ground.y)+dune.b*.044,-.4).rg*2.-1.;
+ vec2 hollows=texture2D(snowNormal,ground*.012+bank.b*.048,-.55).rg*2.-1.;
+ vec2 scuffs=ripples*.19+folds*.42+hollows*.47;
  // Let the blown snow cross the grooming line in soft, uneven scallops.
  float broken=(dune.b-.5)*5.+(wind.b-.5)*1.8+(mid.b-.5)*.8;
  rough=smoothstep(-2.2,2.8,snowLane.y+broken);
@@ -91,6 +90,7 @@ const surface=`#include <color_fragment>
  vec4 gust=texture2D(snowMap,vec2(ground.x*.037+ground.y*.101,ground.y*.24-ground.x*.64)+.031*mid.b);
  float crust=smoothstep(.33,.68,.52*bank.b+.29*wind.b+.19*gust.b);
  relief+=(gust.rg*2.-1.)*(.06+.075*powder)*crust;
+ relief+=scuffs*(.13+.39*powder);
  // Corduroy: the groomer combs ridges along the piste, a hand's width apart.
  vec2 dxg=dFdx(ground),dyg=dFdy(ground);
  float det=dxg.x*dyg.y-dxg.y*dyg.x;
@@ -198,6 +198,13 @@ const expose=`
  float textureLight=scoured*.22+(chips-.11)*.082+(fine.b-.5)*.13;
  textureLight+=(1.-rough)*(-.086*etched+.067*ridge+.054*combed*sin(comb));
  outgoingLight*=1.+textureLight*(1.-rock)*(1.-smoothstep(10.,48.,dist));
+ float driftLight=clamp(dot(scuffs,vec2(.62,-.48))-.19*lip+.12*(wind.b-.5),-.24,.19);
+ outgoingLight*=1.+driftLight*(.32+.68*powder);
+ vec2 baseUv=(ground-shadeCenter+(wind.rg-.5)*1.8)/896.+.5;
+ float foot=texture2D(rockShade,baseUv).r;
+ float lee=texture2D(rockShade,baseUv+sunlight.xz*.0036).r;
+ float toe=clamp(foot+.55*lee+.26*(dune.b-.48)*smoothstep(.0,.13,foot),0.,1.);
+ outgoingLight*=1.-vec3(.68,.57,.45)*toe*(1.-smoothstep(245.,354.,dist));
  outgoingLight+=vec3(.86,.95,1.)*crystals;
  outgoingLight=frozenLake(outgoingLight,snowGround,alpine);
  #include <opaque_fragment>
@@ -213,7 +220,7 @@ export function snowShader(shader){
   return source.replace(mark,text);
  };
  shader.vertexShader='attribute vec4 lane;\n'+declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n snowGround=position;snowLane=lane;');
- let f='#define CLOSE_SNOW\n'+declare+occlusionGLSL+settlementGLSL+iceGLSL+'uniform sampler2D snowMap;\nuniform vec4 snowWeather;\nuniform vec4 snowLamp;\n'+shader.fragmentShader;
+ let f='#define CLOSE_SNOW\n'+declare+occlusionGLSL+settlementGLSL+iceGLSL+cragsGLSL+'uniform sampler2D snowMap,snowNormal,rockShade;\nuniform vec2 shadeCenter;\nuniform vec4 snowWeather;\nuniform vec4 snowLamp;\n'+shader.fragmentShader;
  f=swap(f,'#include <color_fragment>',surface);
  f=swap(f,'#include <normal_fragment_maps>',bend);
  f=swap(f,'#include <lights_fragment_end>',shine);
@@ -226,6 +233,27 @@ export function snowShader(shader){
 // edge, the distance along it and whether it is the course being raced.
 export function snowMaterial(shadows){
  const m=new T.MeshLambertMaterial({vertexColors:true,transparent:true});
+ // Ground contact stays visible outside the skier's 52 m shadow camera.
+ // Stamp only the neighbouring tiles, refreshing on travel, never per frame.
+ const width=896,mask=new Uint8Array(width*width),center=new T.Vector2();
+ const shade=new T.DataTexture(mask,width,width,T.RedFormat);
+ shade.magFilter=shade.minFilter=T.LinearFilter;shade.needsUpdate=true;
+ m.addEventListener('dispose',()=>shade.dispose());
+ m.contacts=(east,north,tiles)=>{
+   center.set(Math.round(east),-Math.round(north));mask.fill(0);
+   for(const tile of tiles.values())for(const r of tile.outcrops??[]){
+     const x=r.east-center.x+width/2,y=-r.north-center.y+width/2;
+     const a=Math.sin(r.turn),b=Math.cos(r.turn),radius=r.size*2.35;
+     for(let j=Math.max(0,Math.floor(y-radius));j<Math.min(width,y+radius);j++)
+     for(let i=Math.max(0,Math.floor(x-radius));i<Math.min(width,x+radius);i++){
+       const dx=i+.5-x,dy=j+.5-y;
+       const u=(dx*b-dy*a)/r.size,v=(dx*a+dy*b)/r.size;
+       const weight=Math.exp(-.62*u*u-1.15*v*v);
+       mask[j*width+i]=Math.max(mask[j*width+i],Math.round(weight*250));
+     }
+   }
+   shade.needsUpdate=true;
+ };
  const texture=new T.DataTexture(snowField(256),256,256,T.RGBAFormat);
  texture.wrapS=texture.wrapT=T.RepeatWrapping;
  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
@@ -233,6 +261,7 @@ export function snowMaterial(shadows){
  m.addEventListener('dispose',()=>texture.dispose());
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,shadows?.uniforms);
+  shader.uniforms.rockShade={value:shade};shader.uniforms.shadeCenter={value:center};
   shader.uniforms.snowMap={value:texture};shader.uniforms.snowWeather=snowWeather;shader.uniforms.snowLamp=snowLamp;snowShader(shader);
  };
  return m;

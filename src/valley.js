@@ -4,6 +4,8 @@
 import * as T from 'three';
 import {village,covered,elevation} from './earth.js';
 import {face,buildings,drawBuilding,galleries} from './resort.js';
+import {clearOf} from './scenery.js';
+import {openWood} from './landscape.js';
 
 export function valleyGeometry(height){
  const b={pos:[],norm:[],col:[],idx:[]};
@@ -73,9 +75,9 @@ export function distantValley(scene,uniforms,height,landClass,shadows){
  const rand=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
  for(let y=-2300;y<4400;y+=10)for(let x=-4400;x<4400;x+=10){
     const e=x+rand()*10,n=y+rand()*10,code=landClass(e,n);
-    if(code!==10&&code!==20)continue;
+    if(code!==10&&code!==openWood)continue;
     const ground=height(e,n),h=(code===10?1:.6)*(2.1+rand()*4);
-    if(ground>790||rand()<.16)continue;
+    if(ground>790||rand()<(code===openWood?.65:.16)||!clearOf(e,n,4))continue;
     xyz.push(e,ground+h*.28,-n);
     sizes.push(h);
  }

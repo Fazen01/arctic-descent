@@ -1,7 +1,7 @@
 import {build} from 'esbuild';
 import {readFileSync as read, writeFileSync as write} from 'node:fs';
 
-const game = await build({entryPoints:['src/game.js'],bundle:true,format:'iife',target:'es2020',minify:true,write:false,loader:{'.png':'dataurl','.bin':'binary'}});
+const game = await build({entryPoints:['src/game.js'],bundle:true,format:'iife',target:'es2020',minify:true,write:false,loader:{'.png':'dataurl','.jpg':'dataurl','.bin':'binary'}});
 const fonts = [
   ['anton',400,'normal','Title'],
   ['barlow-condensed',800,'italic','Race'],

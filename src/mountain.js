@@ -344,6 +344,42 @@ function sign(group,text,x,y,s,w,color,banner=false){
  mesh.position.set(east,y,-north);mesh.rotation.y=-group.course.bearing(s);group.add(mesh);
 }
 
+function stoneMaterial(shadows){
+ const material=new T.MeshLambertMaterial({vertexColors:true});
+ material.onBeforeCompile=shader=>{
+  const {slabColor,slabNormal,snowNormal}=shadows.uniforms;
+  Object.assign(shader.uniforms,{slabColor,slabNormal,snowNormal});
+  shader.vertexShader='varying vec3 rockSite;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   rockSite=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+  `);
+  shader.fragmentShader='varying vec3 rockSite; uniform sampler2D slabColor, slabNormal, snowNormal;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   vec3 face=normalize(cross(dFdx(rockSite),dFdy(rockSite)));
+   vec3 axes=pow(abs(face),vec3(3.));
+   axes/=max(.001,axes.x+axes.y+axes.z);
+   vec3 p=rockSite*.37;
+   vec3 albedo=axes.x*texture2D(slabColor,p.zy).rgb+axes.y*texture2D(slabColor,p.xz).rgb+axes.z*texture2D(slabColor,p.xy).rgb;
+   vec3 cracks=axes.x*texture2D(slabNormal,p.zy).rgb+axes.y*texture2D(slabNormal,p.xz).rgb+axes.z*texture2D(slabNormal,p.xy).rgb;
+   cracks=cracks*2.-1.;
+   float minerals=dot(albedo,vec3(.26,.64,.1));
+   float cover=vColor.b+.16*face.y+.46*(minerals-.47)+.32*cracks.y;
+   float dark=1.-smoothstep(.48,.62,cover);
+   float relief=clamp(.07+minerals*1.94+.41*cracks.x,.26,2.);
+   vec2 grains=texture2D(snowNormal,p.xz).rg*2.-1.;
+   diffuseColor.rgb=mix(vec3(.57,.71,.88)*(.98+.19*grains.y),vec3(.063,.074,.091)*relief,dark);
+  `).replace('#include <normal_fragment_maps>',`
+   #include <normal_fragment_maps>
+   vec3 facet=mat3(viewMatrix)*face;
+   normal=normalize(mix(normal,facet,dark*.48)+dark*(viewMatrix[0].xyz*cracks.x+viewMatrix[1].xyz*cracks.y)*.83);
+  `).replace('#include <fog_fragment>',`
+   float fade=smoothstep(fogFar*.53,fogFar*.93,length(vViewPosition));
+   if(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005838))))<fade)discard;
+   gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,.42*fade);
+  `);
+ };
+ return material;
+}
 export function buildMountain(c,parent,shadows){
  riding=c;
  // An open course (off-piste Free ski, offpiste.js) has no piste of its own. Its ground is
@@ -371,7 +407,7 @@ export function buildMountain(c,parent,shadows){
  // along its own piste.
  const open=!!whole.open;
  const drawn=(east,north)=>{const q=whole.nearest(east,north),h=elevation(east,north);return q?whole.height(q[0],q[1],h):h};
- const scenery=open?createScenery(whole,parent,{material:mat,landClass,height:drawn,Batch,cabin,roadPiece,sign,plaque},c.trail.ways??[]):null;
+ const scenery=open?createScenery(whole,parent,{material:mat,rockMaterial:stoneMaterial(shadows),contacts:snow.contacts,landClass,height:drawn,Batch,cabin,roadPiece,sign,plaque},c.trail.ways??[]):null;
  if(!open)valley(c,parent,mat);
  for(let start=-36;start<L+100;start+=108){
    const end=start+108,section=new T.Group();parent.add(section);sections.push({section,start,end});
@@ -467,6 +503,11 @@ export function createSky(){
     col+=mix(vec3(.53,.69,.79),vec3(1.,.51,.19),low)*(.39*exp(-radius*7.)+.64*exp(-radius*30.));
     col=mix(col,vec3(1.22,1.12,.96),1.-smoothstep(.012,.014,radius));
     col=mix(vec3(.71,.81,.94),col,smoothstep(-.06,.067,n.y));
+      // The clear Arctic horizon is much paler than the sky overhead.
+      if(climate==0.){
+        float haze=1.-smoothstep(.0,.36,n.y);
+        col=mix(col*vec3(1.,.86,.97),vec3(.53,.69,.88),.12+.32*haze);
+      }
     float facing=max(1.-radius*radius*.5,0.);
     if(climate==1.){
       // Low sun: gold along the horizon toward the sun, deepening to violet overhead.

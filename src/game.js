@@ -1,7 +1,8 @@
 import {trails,levels,course,openCourse,newRun,simulate,stepSize,format,clamp,mix,measureTrails,goldTime} from './ski.js';
 import {modeOf,modeList,slot,trialLevels,trialOf} from './modes.js';
 import {gearOf,gearList} from './board.js';
-import {loadTerrain,route,elevation} from './earth.js';
+import {loadTerrain,route,elevation,nearestPiste} from './earth.js';
+import {travelMap,dropPoint,liftDirection,boardingDistance,stationOrder} from './explore.js';
 import nativeGrid from '../assets/terrain.bin';
 import {createView} from './view.js';
 import {createOverview} from './overview.js';
@@ -66,6 +67,7 @@ let liftView,rate=1,resumeTo='';
 // The machine the player rides (vehicleview.js). `afoot` is true while a rider who chose a vehicle
 // is on skis or a board, after getting off it. `lastStart` is how the present run was started.
 let vehicleView,afoot=false,lastStart={};
+let exploring=false,travelPin,travel;
 // Other riders on the piste (riders.js) and their models. `watchers` are the riders on the
 // pistes beside a lift, seen from the ride up.
 let traffic=null,ridersView,watchers=null,cued=null,cuedPush=false,hintPage=0;
@@ -108,6 +110,47 @@ function dismiss(){
  overlay.hidden=true;page='';home.inert=false;hud.inert=false;
  if(state==='menu'&&lastFocus?.isConnected)focusButton(lastFocus);
 }
+function canTravel(){return c?.open&&!p.vehicle&&!p.escape}
+const travelHint=()=>({keys:'Press T',pad:'Use the pause menu',touch:'Tap the map button'}[device()]);
+function exploreScreen(){
+ if(state==='race'||state==='ready'||state==='lift')pause();
+ const rider=state==='paused'&&canTravel()?p:null;
+ const summit=descents().find(d=>d.kind==='summit');
+ const presets=[{east:summit.start[0],north:summit.start[1],heading:summit.heading},
+   dropPoint(...route(trails[6].ways).at(20)),dropPoint(...route(trails[0].ways).at(0))];
+ const preset=(name,i)=>'<button data-action="preset" data-index="'+i+'">'+name+'</button>';
+ const station=(l,i)=>'<button data-action="travelLift" data-index="'+i+'"><b>'+(i+1)+'</b>'+l.name+'<small>'+distance(liftHeights(l).top)+'</small></button>';
+ panel('explore',close+'<h2 id="heading">Explore the mountain</h2><div class="journey">'+
+   '<div><div class="chart"><canvas id="travelMap" aria-label="Select a starting point on the terrain"></canvas><button data-action="zoom" id="zoom"></button></div>'+
+   '<div class="pins">'+['Nordalsfjäll','Riksgränsfjället','Smygarn'].map(preset).join('')+'</div></div>'+
+   '<div class="destinations"><div class="label" id="pinHeight" aria-live="polite"></div>'+
+   button('travelPin',settings.gear==='board'?'Ride from pin':'Ski from pin','play',true)+
+   '<p>Pick a spot or select a numbered lift. Ski across pistes and past finishes. '+travelHint()+' to return here.</p>'+
+   '<div class="label">'+icon('lift')+' Ride a lift</div><div class="stations">'+stationOrder.map(station).join('')+'</div>'+
+   (rider?button('keepSkiing',p.exploring?'Resume skiing':'Explore from here','ski'):'')+
+   '</div></div>');
+ travel=travelMap($('travelMap'),rider,presets,(pin,wide)=>{
+   travelPin=pin;
+   $('zoom').textContent=wide?'Resort view':'Full area';
+   $('pinHeight').textContent=pin?'Start · '+distance(elevation(pin.east,pin.north))+' elevation':'Pick open ground inside the map';
+   const go=dialog.querySelector('[data-action="travelPin"]');
+   go.disabled=!pin;delete go.dataset.lift;
+   go.innerHTML=icon('play')+'<span>'+(settings.gear==='board'?'Ride':'Ski')+' from pin</span>';
+   dialog.querySelectorAll('.pins button').forEach((el,i)=>el.setAttribute('aria-pressed',presets[i]===pin));
+ },i=>{
+   const row=dialog.querySelectorAll('.stations button')[i];
+   row.focus();row.scrollIntoView({block:'nearest'});
+   $('pinHeight').textContent='Lift '+(i+1)+' · '+stationOrder[i].name;
+   travelPin=null;
+   const go=dialog.querySelector('[data-action="travelPin"]');
+   go.disabled=false;go.innerHTML=icon('lift')+'<span>Ride lift '+(i+1)+'</span>';
+   go.dataset.lift=i;
+ });
+}
+function travelLift(lift){
+ exploring=free=true;racing=false;afoot=!!vehicleOf(settings.gear);
+ updatePicker();boardLift(lift);
+}
 function pickerScreen(){
  modeIndex=selected;
  panel('map',close+'<h2 id="heading">Trail map</h2><div class="mapBody"><div><div id="mapArt"><img id="pistes" alt="Riksgränsen and Katterjåkk ski area"><svg viewBox="0 0 1283 825" aria-label="Choose a highlighted trail"><g class="paths"></g></svg></div><div class="mapData"></div></div><div class="mapControls"><div class="trails"></div><div class="choice"><button data-action="trial">Time trial</button><button data-action="free">Free ski</button></div><p id="modeHelp"></p>'+button('start','Start run','play',true)+'</div></div>');
@@ -149,7 +192,7 @@ function helpScreen(on=helpOn||(state==='paused'?(c.lift?'lift':p.vehicle?.kind?
  const set=controlsOf(on),penalty=trialOf(settings.trial).penalty;
  helpOn=set.id;helpWith=using;
  const about={
-  ski:'Time trial: carve between each pair of matching flags; a missed gate costs '+penalty+' second'+(penalty>1?'s':'')+'. Free ski: ride anywhere on the mountain, stop at a lift to ride back up. Race: first across the line. Off-piste: the summit of Nordalsfjäll, the marked freeride lines, and avalanche escapes, where a slab breaks above you and you ride out to the side of its path. Air comes only from the real shape of the mountain.',
+  ski:'In Time trial, a missed gate costs '+penalty+' second'+(penalty>1?'s':'')+'. Race to finish first or choose Free ski to ride anywhere. Explore keeps you skiing past finishes. Avalanche Escape is the only mode with slides.',
   board:'Rides like skis with one edge at a time: slower from edge to edge, a tighter arc, better in deep snow. Riding switch swaps the toe and heel sides.',
   sled:'No engine: the real slope moves it. Fastest on the groomed pistes, slow in deep snow. In Realistic physics a turn held at full lock tips it over.',
   snowmobile:'Drives anywhere the map reaches, up Nordalsfjäll too. The marked trails (red crosses on poles, orange on the map) are packed and fastest.',
@@ -198,6 +241,8 @@ function equipmentScreen(){
 function pauseScreen(){
  const mobile=p.vehicle?.kind==='snowmobile';
  panel('pause','<div class="label">'+(c.lift?icon('lift'):mobile?icon('mobile'):badge(c.trail))+(mobile?snowmobile.name:c.trail.name)+'</div><h2 id="heading">Paused</h2><div class="stack">'+button('resume','Resume','play',true)+(c.lift?button('skipLift','Skip to the top','fast'):(mobile?button('getOff','Get off here','flag'):'')+button('retry','Restart run','retry'))+button('settings','Settings','settings')+button('help','Controls','control')+button('map','Trail map','map')+button('menu','Main menu','home')+'</div>');
+ if(canTravel()||p.onLift)dialog.querySelector('[data-action="resume"]').insertAdjacentHTML('afterend',button('explore','Explore','map'));
+ if(p.exploring)dialog.querySelector('.label').innerHTML=icon('peak')+'Explore';
 }
 function clearInput(){keys.clear();pointers.clear();input.jump=input.swap=false;document.querySelectorAll('[data-key].active').forEach(el=>el.classList.remove('active'))}
 function pause(){
@@ -210,6 +255,7 @@ function resume(){
  state=resumeTo||(goTime>0?'ready':'race');dismiss();previous=performance.now();audio.open();
 }
 function main(){
+ exploring=false;
  state='menu';dismiss();hud.hidden=world.hidden=true;home.hidden=false;
  audio.update(null);updatePicker();clearInput();menuIndex=0;fitTitle();
 }
@@ -245,6 +291,7 @@ function results(){
 }
 function back(){
  if(page==='loading')return;
+ if((page==='explore'||page==='localLifts')&&state==='paused'){resume();return}
  if(page==='credits'){pickerScreen();return}
  if(page==='equipment'&&equipFrom==='settings'){settingsScreen();focusButton(dialog.querySelector('[data-action="equipment"]'));return}
  if(page==='pause'){resume();return}
@@ -268,8 +315,35 @@ function action(a,el){
   case 'helpOn':helpScreen(el.dataset.on);focusButton(dialog.querySelector('[data-on="'+el.dataset.on+'"]'));break;
   case 'helpWith':helpScreen(helpOn,el.dataset.with);focusButton(dialog.querySelector('[data-with="'+el.dataset.with+'"]'));break;
   case 'map':pickerScreen();break;
+  case 'explore':exploreScreen();break;
+  case 'zoom':travel.zoom();break;
+  case 'preset':travel.preset(+el.dataset.index);break;
+  case 'travelLift':travelLift(stationOrder[+el.dataset.index]);break;
+  case 'travelPin':{
+   if(el.dataset.lift!==undefined){travelLift(stationOrder[+el.dataset.lift]);break}
+   if(!travelPin)break;
+   const near=trailsFrom([travelPin.east,travelPin.north],trails,5000)[0];
+   free=true;racing=false;pick(near?.index??selected);
+   start(true,{explore:true,at:travelPin,foot:true});break;
+  }
+  case 'keepSkiing':
+   exploring=p.exploring=true;lastStart={...lastStart,explore:true};resume();break;
+  case 'boardHere':{
+   if(!canTravel()||!['ready','race'].includes(state))break;
+   const {lift,metres}=liftDirection(p);
+   if(metres<=boardingDistance){
+     const choices=lifts.filter(l=>Math.hypot(l.bottom[0]-p.east,l.bottom[1]-p.north)<=boardingDistance);
+     if(choices.length===1)travelLift(lift);
+     else{
+       pause();
+       panel('localLifts',close+'<h2 id="heading">Choose a lift</h2><div class="stack">'+choices.map(l=>
+         '<button data-action="travelLift" data-index="'+stationOrder.indexOf(l)+'" class="bar'+(lift===l?' gold':'')+'">'+icon('lift')+'<span>'+l.name+'</span></button>').join('')+button('resume','Keep skiing','ski')+'</div>');
+     }
+   }
+   break;
+  }
   case 'mapView':show3D=!show3D;refreshMap();break;
-  case 'credits':panel('credits',close+'<h2 id="heading">The terrain</h2><p>The slopes use a 2 m elevation grid. Distant ridges use a coarser 32 m grid. Heights are approximate, with smoothing on the pistes and turns. Gates, rocks, trees and buildings are stylized. There are no built jumps.</p><p>Routes, lifts and valley features © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> under the ODbL. Blåbärsbacken uses connected blue segments identified from the resort map.</p><p>Porter, Claire, et al., 2023, <a target="_blank" rel="noopener" href="https://doi.org/10.7910/DVN/3VDC4W">ArcticDEM, Version 4.1</a>, Harvard Dataverse, V1. Accessed 14 December 2026. Height correction from Lantmäteriet SWEN17_RH2000.</p><p>DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.</p><p>Land cover adapted from <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022), WorldCover 2021 v200</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p><div class="stack after">'+button('back','Trail map','map',true)+'</div>');break;
+  case 'credits':panel('credits',close+'<h2 id="heading">The terrain</h2><p>The slopes use a 2 m elevation grid. The eastern massif uses a 4 m height grid. More distant ridges use 32 m and 112 m samples. Heights are approximate, with smoothing on the pistes and turns. Individual rocks and birches are estimated from slope, land cover and mapped outlines. There are no built jumps.</p><p>Routes, lifts and valley features © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> under the ODbL. Blåbärsbacken uses connected blue segments identified from the resort map.</p><p>Porter, Claire, et al., 2023, <a target="_blank" rel="noopener" href="https://doi.org/10.7910/DVN/3VDC4W">ArcticDEM, Version 4.1</a>, Harvard Dataverse, V1. Accessed 14–15 December 2026. Height correction from Lantmäteriet SWEN17_RH2000.</p><p>DEMs provided by the Polar Geospatial Center under NSF-OPP awards 1043681, 1559691, 1542736, 1810976, and 2129685.</p><p>Land cover adapted from <a target="_blank" rel="noopener" href="https://doi.org/10.5281/zenodo.7254221">Zanaga et al. (2022), WorldCover 2021 v200</a> · <a target="_blank" rel="noopener" href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. © ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium.</p><p>Snow and rock materials by Poly Haven, CC0 · <a target="_blank" rel="noopener" href="https://polyhaven.com/a/snow_02">Snow 02</a> · <a target="_blank" rel="noopener" href="https://polyhaven.com/a/rock_3">Rock 3</a></p><div class="stack after">'+button('back','Trail map','map',true)+'</div>');break;
   case 'choose':modeIndex=+el.dataset.index;pick(modeIndex);refreshMap();break;
   case 'free':case 'trial':free=a==='free';updatePicker();refreshMap();break;
   case 'camera':settings.view=(settings.view+1)%3;saveSettings();view.resetCamera();notice(views[settings.view]);break;
@@ -305,9 +379,10 @@ function action(a,el){
    const L=p.onLift,near=trailsFrom([L.east,L.north],trails,2500)[0];
    if(near)pick(near.index);
    free=true;racing=false;updatePicker();
-   start(true,{at:{east:L.east,north:L.north,heading:L.bearing},foot:afoot});break;
+   const at=dropPoint(L.east,L.north)??{east:L.east,north:L.north,heading:L.bearing+Math.PI};
+   start(true,{at,foot:afoot,explore:exploring});break;
   }
-  case 'offpiste':offpisteScreen();break;
+  case 'offpiste':if(state==='menu')offTab='lines';offpisteScreen();break;
   case 'offTab':offTab=el.dataset.tab;offpisteScreen();focusButton(dialog.querySelector('[data-tab="'+offTab+'"]'));break;
   // An off-piste descent (descents.js) is ridden in Free ski, on skis, a board or the sled.
   case 'descent':racing=false;start(false,{descent:descents()[+el.dataset.index],foot:vehicleOf(settings.gear)?.kind==='snowmobile'});break;
@@ -321,7 +396,7 @@ function action(a,el){
    saveSettings();raceScreen();focusButton(dialog.querySelector('[data-key="'+key+'"]'));break;
   }
   case 'lift':if(p?.vehicle?.kind==='snowmobile')afoot=true;boardLift(lifts[+el.dataset.index]);break;   // the snowmobile stays behind
-  case 'goto':{const foot=afoot||p?.vehicle?.kind==='snowmobile';pick(+el.dataset.index);free=true;racing=false;updatePicker();start(true,{foot});break}
+  case 'goto':{const foot=afoot||p?.vehicle?.kind==='snowmobile';pick(+el.dataset.index);free=true;racing=false;updatePicker();start(true,{foot,explore:exploring});break}
   case 'skipLift':if(state==='paused')resume();if(state==='lift')skipLift(p);break;
   case 'menu':main();break;
   case 'pause':pause();break;
@@ -336,8 +411,13 @@ function start(hop=false,opts={}){
  state='loading';clearInput();audio.play('start');liftView?.hide();
  const d=opts.descent??null,t=d?d.trail:trails[selected],rig=racing||opts.foot?null:vehicleOf(settings.gear),roam=free||!!d;
  const open=()=>d?openCourse(trails[d.guide],d):openCourse(t);
+ exploring=!!opts.explore&&roam&&!racing&&!rig&&d?.kind!=='avalanche';
  lastStart=opts;afoot=!!opts.foot&&!!vehicleOf(settings.gear);
  panel('loading','<div class="label">'+badge(t)+(t.legs?"Full descent":d?(d.kind==='avalanche'?'Avalanche escape · '+d.slide.area.name:'Off-piste · to '+t.base):t.base)+'</div><h2 id="heading">'+t.name+'</h2><p>Preparing the slope…</p>');
+ if(exploring){
+   $('heading').textContent='Explore';
+   dialog.querySelector('.label').innerHTML=icon('peak')+'Riksgränsen · Katterjåkk';
+ }
  requestAnimationFrame(()=>requestAnimationFrame(()=>{
   try{
    if(!view)view=createView(world);
@@ -362,12 +442,13 @@ function start(hop=false,opts={}){
    if(c.open)traffic=c.traffic=withNeighbours(traffic,pistesBeside(t,trails,settings.performance?1:2),{mode:settings.physics,ground:surface,count:settings.performance?2:3});
    c.movers=traffic.movers;
    p=rig?(rig.kind==='sled'?newSled(c,setup(),opts.at):newSnowmobile(c,setup())):newRun(c,setup());
+   p.exploring=exploring;
    if(opts.at&&c.open&&!rig)c.place(p,opts.at.east,opts.at.north,opts.at.heading,2);
    record=racing||rig?null:read('ghost-'+slot(t.id,p),null);savedBest=racing||rig?null:read('pb-'+slot(t.id,p),null);
    vehicleView??=createVehicleView(view);view.onCamera=aimCamera;
    if(racing){p.x=race.playerSlot;p.y=p.ground=c.height(p.x,p.s);lastPlace=0}
    goTime=hop||rig?.84:2.55;acc=elapsed=flash=frames=frameSum=0;
-   view.load(c,settings.performance,settings.climate);
+   view.load(c,settings.performance,settings.climate,exploring);
    radarPath=makeRadarPath();
    home.hidden=true;world.hidden=hud.hidden=false;
    $('trailHud').innerHTML=rig?.kind==='snowmobile'?icon('mobile')+rig.name:badge(t)+t.name;   // a snowmobile ride belongs to no piste
@@ -463,7 +544,7 @@ function boardLift(lift){
    ridersView??=createRidersView(view.scene);
    watchers=createBystanders(pistesBeside(lift,trails),{ground:elevation,count:settings.performance?2:4});
    goTime=acc=flash=0;rate=1;
-   view.load(c,settings.performance,settings.climate);
+   view.load(c,settings.performance,settings.climate,exploring);
    radarPath=makeRadarPath();
    home.hidden=true;world.hidden=hud.hidden=false;
    $('trailHud').innerHTML=icon('lift')+lift.name;
@@ -545,6 +626,9 @@ function minimap(){
  dot(...coords(L),9,'white');dot(...coords(p.s,p.x),15,'#0c2940');dot(...coords(p.s,p.x),11,'#ffb833');
 }
 function drawHud(){
+ hud.classList.toggle('exploring',!!p.exploring);
+ $('travelButton').hidden=!canTravel()&&!p.onLift;
+ $('boardHere').hidden=true;
  if(p.onLift){liftHud();return}
  const V=p.vehicle,mobile=V?.kind==='snowmobile',sledding=V?.kind==='sled';
  $('time').textContent=mobile||sledding?format(p.time):p.escape?format(p.escape.verdict?p.escape.at:p.time):c.free?(p.score?p.score+' pts':'Free ski'):format(p.time+p.penalty);
@@ -569,6 +653,14 @@ function drawHud(){
    // Say so when the player gains or loses a place, once the start has shaken out.
    if(lastPlace&&place!==lastPlace&&p.time>4&&!p.done)notice(place<lastPlace?'Up to '+ordinal(place):'Down to '+ordinal(place),.9,place<lastPlace?'#acffdf':'#ffb094');
    lastPlace=place;
+ }else if(p.exploring){
+   const hit=nearestPiste(p.east,p.north);
+   const trail=hit&&Math.abs(hit.x)<=hit.halfWidth?hit.piste.name:null;
+   $('trailHud').textContent=trail||'Off-piste';
+   $('time').textContent='Explore';
+   const {lift,arrow,metres}=liftDirection(p);
+   const label=arrow+' '+lift.name+' · '+distance(metres);
+   if($('gates').dataset.value!==label){$('gates').textContent=label;$('gates').dataset.value=label}
  }else if(mobile){
    // On a marked trail the HUD names it, as the signs do.
    const where=V.reverse?'Reverse':V.trail?trailName(V.trail):'Off trail';
@@ -591,7 +683,17 @@ function drawHud(){
  // On the open mountain the bar and the distance count down to the finish of the piste the run started on.
  // On a snowmobile the bar is the climb, from the valley floor to the top of Nordalsfjäll, beside the distance driven.
  $('barFill').style.width=(mobile?clamp((p.ground-lowestGround())/(highest().height-lowestGround()),0,1)*100:c.open?c.progress(p)*100:clamp(p.s/c.trail.length*100,0,100))+'%';
- $('remaining').textContent=mobile?length(p.dist):distance(c.open?c.remaining(p):Math.max(0,c.trail.length-p.s));
+ $('remaining').textContent=mobile||p.exploring?length(p.dist):distance(c.open?c.remaining(p):Math.max(0,c.trail.length-p.s));
+ if(canTravel()){
+   const {metres,lift}=liftDirection(p);
+   if(metres<=boardingDistance){
+     const board=$('boardHere');board.hidden=false;
+     if(board.dataset.name!==lift.name){
+       board.dataset.name=lift.name;
+       board.innerHTML=icon('lift')+'<span>Ride '+lift.name+({keys:' · Enter',pad:' · Select',touch:''}[device()])+'</span>';
+     }
+   }
+ }
  // The hint bar: the riding controls first, then in Free ski on skis or a board what can be done in the air.
  if(p.time>7&&hintPage<1){hintPage=1;$('hint').innerHTML=c.free&&!p.vehicle&&!p.escape?airHintHtml(controlRows(p.gear,{rocket:!!p.rocket}),device(),p.mode==='realistic'):''}
  if(p.time>15&&hintPage<2){hintPage=2;$('hint').textContent=''}
@@ -708,6 +810,11 @@ function keyAction(code,repeated=false){
  }
  if(code==='KeyM'){action('audio');return}
  if(code==='KeyF'&&document.fullscreenEnabled){action('expand');return}
+ if(code==='KeyT'&&!repeated){
+   if(page==='explore'){back();return}
+   if(!page&&(state==='menu'||state==='lift'||(['ready','race'].includes(state)&&canTravel())))action('explore');
+   return;
+ }
  if(page){
   if(code==='Escape'){back();return}
   if(page==='pause'&&code==='KeyR'&&!c.lift){start(false,lastStart);return}
@@ -748,6 +855,7 @@ function keyAction(code,repeated=false){
    return;
  }
  if(state==='ready'||state==='race'){
+   if(state==='race'&&code==='Enter'&&!repeated&&!$('boardHere').hidden){action('boardHere');return}
    if(code==='Escape'||code==='KeyP'){pause();return}
    if(code==='KeyR'){start(false,lastStart);return}
    if(code==='KeyC'){action('camera');return}
@@ -774,6 +882,9 @@ function gamepad(){
  if(b[1]&&!pad.buttons[1])keyAction('Escape');
  if(b[3]&&!pad.buttons[3])keyAction(state==='menu'&&!page?'KeyE':'KeyC');   // Y or triangle: equipment in the menu, camera on the slope
  if(b[2]&&!pad.buttons[2])keyAction('KeyX');
+ if(!page&&b[8]&&!pad.buttons[8]&&(state==='race'||state==='ready'||state==='lift')){
+   if($('boardHere').hidden)keyAction('KeyT');else action('boardHere');
+ }
  if(state==='menu'||page){
   if((y>.58&&pad.y<=.58)||(b[13]&&!pad.buttons[13]))keyAction('ArrowDown');
   if((y<-.58&&pad.y>=-.58)||(b[12]&&!pad.buttons[12]))keyAction('ArrowUp');
@@ -826,7 +937,7 @@ function drawRiders(){
 // On the open mountain, coming near the bottom station of a lift: say once that stopping
 // there (or parking the snowmobile) is how to ride it.
 function liftCue(){
- if(!c.open||p.done||p.dist<150||p.east===undefined)return;
+ if(!c.open||p.done||p.exploring||p.escape||p.dist<150||p.east===undefined)return;
  const near=lifts.find(lift=>Math.hypot(p.east-lift.bottom[0],p.north-lift.bottom[1])<95)??null;
  if(near===cued)return;
  cued=near;

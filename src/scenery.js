@@ -12,6 +12,7 @@ import {mark} from './feel.js';
 import {buildings,perimeter,registerBuilding} from './resort.js';
 import {seeded,ease,mix} from './ski.js';
 import {streets} from './access.js';
+import {cliff,openWood} from './landscape.js';
 
 export const sceneryTile=128;
 const {floor,abs,sin,cos,hypot,min,max,atan2,PI}=Math;
@@ -61,15 +62,25 @@ export function sceneryIn(i,j,landClass,height=elevation){
    if(covered(east,north,6))each(east,north,r,q,landClass(east,north));
   }
  };
- const steepness=(e,n)=>hypot(height(e+2,n)-height(e-2,n),height(e,n+2)-height(e,n-2))/4;
+ // OSM 971349353 marks the cliff edge on the village side. Keep its
+ // surveyed trace. Only the exposed height and fissures are illustrative.
+ if(i===tileOf(cliff.pts[0][0])&&j===tileOf(cliff.pts[0][1])){
+   for(let s=1;s<cliff.length;s+=3.5){
+     const [east,north]=cliff.at(s),[x,y]=cliff.at(s+1);
+     if(!clearOf(east,north,5)||landClass(east,north)===80)continue;
+     rocks.push({east,north,height:height(east,north),turn:atan2(y-north,x-east),size:2.6+.58*sin(s*4),
+       solid:true,slope:.32,burial:.22+.12*cos(s*3),mapped:true});
+   }
+ }
  // Mountain birch: where trees are mapped, thinning out at the edge of a stand, shorter toward the tree line.
  scan(12,(east,north,r,q,cover)=>{
-  if(cover===80)return;
+  if(cover===80||cover===70||cover===60||cover===50)return;
   const edge=cover!==10&&r<.22&&(landClass(east+10,north)===10||landClass(east-10,north)===10||landClass(east,north+10)===10||landClass(east,north-10)===10);
-  if(!(cover===10&&r<.93)&&!edge)return;
+  if(!(cover===10&&r<.93)&&!(cover===openWood&&r<.32)&&!edge)return;
   if(!clearOf(east,north,4))return;
   const ground=height(east,north);
-  trees.push({east,north,height:ground,tall:(2.3+3.3*q)*mix(1,.55,ease(560,690,ground))*(edge?.7:1),turn:r*61%6.283});
+  if(ground>790)return;
+  trees.push({east,north,height:ground,tall:(2.3+3.3*q)*mix(1,.55,ease(560,690,ground))*(edge||cover===openWood?.7:1),turn:r*61%6.283});
  });
  // Willow and dwarf birch scrub on the low heath, standing out of the snow.
  scan(6,(east,north,r,q,cover)=>{
@@ -78,17 +89,35 @@ export function sceneryIn(i,j,landClass,height=elevation){
   if(ground>840||!clearOf(east,north,2))return;
   bushes.push({east,north,height:ground,size:.45+.9*q*mix(1,.5,ease(600,840,ground)),turn:r*83%6.283});
  });
- // Rock: outcrops on mapped bare ground and on steep faces, scattered stones on the high fells.
+ // One exposed lip can carry a whole seam of rock. Group slabs along
+ // its contour and leave the even, snow-filled slopes between them clear.
  scan(8,(east,north,r,q,cover)=>{
-  if(cover===80)return;
-  const steep=steepness(east,north);
-  let size=0;
-  if(cover===60&&r<.8)size=.35+2.1*q*q;
-  else if(steep>.8&&r<.55)size=.5+1.9*q*q;
-  else if(cover===100&&r<.26)size=r<.03?.6+.9*q:.1+.26*q;
-  else if(cover===30&&r<.05)size=.1+.2*q;
-  if(!size||!clearOf(east,north,size>.45?3:1))return;
-  rocks.push({east,north,height:height(east,north),size,turn:r*127%6.283,solid:size>=.45});
+  if(cover===80||cover===10||cover===openWood||cover===20||cover===50||r>.62)return;
+  const l=height(east-6,north),right=height(east+6,north),d=height(east,north-6),u=height(east,north+6);
+  const slope=hypot(l-right,d-u)/12;
+  const rise=height(east,north)-(l+right+d+u)*.25;
+  const exposed=slope+.37*min(1.3,rise)+(cover===60?.31:cover===70?-.14:0);
+  if(exposed<.62+r*.52||slope<.24||!clearOf(east,north,5))return;
+  const turn=atan2(l-right,u-d),tx=cos(turn),ty=sin(turn);
+  const rng=seeded(hash(floor(east),floor(north))+1701);
+  const radius=(1.55+2.85*q)*min(1,exposed);
+  function place(along,fall,size){
+    const x=east+tx*along+ty*fall,y=north+ty*along-tx*fall;
+    if(tileOf(x)!==i||tileOf(y)!==j||!covered(x,y,6)||[10,openWood,20,50,80].includes(landClass(x,y))||!clearOf(x,y,size+2))return;
+    const h=height(x,y);
+    if(abs(h-height(east,north))>3+abs(fall)*slope)return;
+    rocks.push({east:x,north:y,height:h,size,turn:turn+(rng()-.5)*1.12,solid:size>=.45,slope,burial:.12+rng()*.37});
+  }
+  place(0,0,radius);
+  for(const side of [-1,1]){
+    const spread=.6+1.1*rng(),count=1+floor(3*rng());
+    for(let n=0;n<count;n++){
+      const step=side*(.8+n*.68)*spread;
+      place(step*radius,(rng()-.5)*radius,radius*(.39+.61*rng())*(1.-n*.21));
+    }
+    // Chips sit at the foot of the wall, never scattered across open snow.
+    for(let n=0;n<5;n++)place(side*(.3+rng()*2.2)*radius,radius*(.38+rng()*.84),.14+.3*rng());
+  }
  });
  return {trees,bushes,rocks};
 }
@@ -188,21 +217,44 @@ export function scrubShape(seed=5){
  }
  return finish(out);
 }
-// A rock of radius one with snow lying on top. detail 0 for stones, 1 for outcrops.
+// Superellipsoid with tilted fracture planes. Snow rounds off the crown,
+// while the cliff sides keep their cuts and cracks. Share vertices while
+// computing the rounded normals, then keep the usual triangle-list format.
 export function rockShape(seed=1,detail=1){
- const stone=new T.Color(seed%2?0x435573:0x303f53),snow=new T.Color(0xe5f2ff),out={position:[],color:[]};
- const base=new T.IcosahedronGeometry(1,detail).attributes.position,v=new T.Vector3();
- const shape=p=>{
-  const r=.97+.18*sin(seed+p.x*7+p.z*2.7+p.y*4)+.09*cos(seed*3+9.1*p.z-p.y*8);
-  return p.set(p.x*r+.14*p.y,(p.y*(.95+.13*r)+.18*p.x)*.62,p.z*r);
- };
- for(let i=0;i<base.count;i++){shape(v.fromBufferAttribute(base,i));out.position.push(v.x,v.y-.08,v.z);out.color.push(stone.r,stone.g,stone.b)}
- // The cap: the same shape squashed onto the top, a little smaller so the rock shows round its edge.
- for(let i=0;i<base.count;i++){
-  shape(v.fromBufferAttribute(base,i));
-  out.position.push(v.x*.93,.2+.8*v.y+.07*sin(v.z*3.1+v.x*4+seed),v.z*.93);out.color.push(snow.r,snow.g,snow.b);
+ const geo=new T.IcosahedronGeometry(1,detail?5:1);
+ const src=geo.attributes.position,ids=new Map(),index=[],vertices=[],colors=[];
+ const rng=seeded(seed*1531);
+ const skew=(rng()-.5)*.49,width=.77+rng()*.16;
+ const planes=Array.from({length:7},()=>{
+   const a=rng()*2*PI;
+   return [cos(a),sin(a),rng()-.56,.61+rng()*.36];
+ });
+ for(let i=0;i<src.count;i++){
+   const x=src.getX(i),y=src.getY(i),z=src.getZ(i);
+   const id=[x.toFixed(5),y.toFixed(5),z.toFixed(5)].join(',');
+   if(ids.has(id)){index.push(ids.get(id));continue}
+   index.push(ids.size);ids.set(id,ids.size);
+   let r=(x**4+y**4+z**4)**(-.25);
+   for(const [a,b,c,h] of planes)r=min(r,h/max(.01,a*x+b*z+c*y));
+   const crown=ease(.23,.82,y);
+   const split=abs(sin(seed+x*6.7+z*2.7+y*4))-.5;
+   const crack=abs(sin(seed*.3+z*9.1-y*8+x*1.1))-.5;
+   const joint=abs(sin(seed*8+y*9.4-x*3.1+z*.8))-.5;
+   const chip=sin(seed+y*21-z*19+x*28);
+   r*=1.+(.17*split+.15*crack+.1*joint+.038*chip)*(1.-.84*crown);
+   const drift=.15*crown;
+   const a=x*r+skew*y,b=width*z*r;
+   const h=.68*y*r+.11*a-.09*b+drift;
+   vertices.push(a,h,b);
+   const blanket=ease(.32,.76,y+.19*crack-.16*x);
+   const shade=.91+.32*split+.52*joint+.16*chip;
+   colors.push(mix(.043*shade,.79,blanket),mix(.055*shade,.88,blanket),mix(.076*shade,.99,blanket));
  }
- return finish(out);
+ const slab=new T.BufferGeometry();
+ slab.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+ slab.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ slab.setIndex(index);slab.computeVertexNormals();
+ return slab.toNonIndexed();
 }
 
 // A material that thins out and vanishes between two distances, like the rest of the scenery.
@@ -226,8 +278,8 @@ function fading(near,far,side=T.FrontSide){
 export function createScenery(c,group,kit,skip=[]){
  const {landClass,height}=kit,tiles=new Map(),queue=[];
  const birches=[birchShape(3),birchShape(8)],scrub=scrubShape(),rock=[rockShape(2,1),rockShape(5,1)],stone=rockShape(3,0);
- const reach={trees:[150,235],small:[70,120]};
- const treeMaterial=fading(...reach.trees,T.DoubleSide),smallMaterial=fading(...reach.small,T.DoubleSide),rockMaterial=kit.material;
+ const reach={trees:[150,235],small:[140,205]};
+ const treeMaterial=fading(...reach.trees,T.DoubleSide),smallMaterial=fading(...reach.small,T.DoubleSide),rockMaterial=kit.rockMaterial??kit.material;
  const marked=c.sceneryMarked??=new Set();
  const matrix=new T.Matrix4(),quaternion=new T.Quaternion(),euler=new T.Euler(),at=new T.Vector3(),size=new T.Vector3();
  function instanced(parent,geometry,material,items,place,shadow=true){
@@ -247,11 +299,14 @@ export function createScenery(c,group,kit,skip=[]){
   t.small=[instanced(g,scrub,smallMaterial,data.bushes,bush=>{
    at.set(bush.east,bush.height,-bush.north);quaternion.setFromEuler(euler.set(0,bush.turn,0));size.set(bush.size*1.3,bush.size,bush.size*1.3);
   },false),instanced(g,stone,smallMaterial,data.rocks.filter(r=>!r.solid),r=>{
-   at.set(r.east,r.height,-r.north);quaternion.setFromEuler(euler.set(0,r.turn,0));size.setScalar(r.size);
+   at.set(r.east,r.height-r.burial*r.size,-r.north);quaternion.setFromEuler(euler.set(.16,r.turn,.34*cos(r.turn*4)));size.setScalar(r.size);
   },false)].filter(Boolean);
   const solid=data.rocks.filter(r=>r.solid);
+  t.outcrops=solid;
   t.rocks=[0,1].map(k=>instanced(g,rock[k],rockMaterial,solid.filter((_,n)=>n%2===k),r=>{
-   at.set(r.east,r.height,-r.north);quaternion.setFromEuler(euler.set(.2*sin(r.turn*7),r.turn,.15*cos(r.turn*3)));size.set(r.size,r.size*(.75+.4*sin(r.turn*11)**2),r.size*(.8+.3*cos(r.turn*5)**2));
+   at.set(r.east,r.height-(.09+r.burial)*r.size,-r.north);
+   quaternion.setFromEuler(euler.set(min(.66,r.slope*(.32+r.burial)),r.turn,.17*cos(r.turn*7),'YXZ'));
+   size.set(r.size,r.size*(.67+.4*sin(r.turn*11)**2),r.size*(.51+.45*sin(r.turn*8)**2));
   })).filter(Boolean);
   // Buildings, road, railway, piste poles and signs.
   const things=fixedScenery().get(key);
@@ -289,7 +344,7 @@ export function createScenery(c,group,kit,skip=[]){
   if(!t){t={i,j,x:(i+.5)*sceneryTile,y:(j+.5)*sceneryTile,group:null};tiles.set(k,t)}
   return t;
  };
- let first=true;
+ let first=true,shadeX=Infinity,shadeY=Infinity;
  const half=sceneryTile*Math.SQRT1_2;
  // Call every frame with the rider's place and how far the view reaches. budget is the time in
  // milliseconds that may go into making new tiles; the first call makes everything in sight.
@@ -303,6 +358,10 @@ export function createScenery(c,group,kit,skip=[]){
   first=false;
   if(queue.length>1)queue.sort((a,b)=>(a.x-x)**2+(a.y-y)**2-(b.x-x)**2-(b.y-y)**2);
   while(queue.length&&performance.now()-started<budget){const t=queue.shift();t.asked=false;if(!t.group&&!t.dead)build(t)}
+  if(kit.contacts&&hypot(x-shadeX,y-shadeY)>78){
+    kit.contacts(x,y,tiles);
+    shadeX=x;shadeY=y;
+  }
   // Whole tiles are switched off beyond the distance at which their kind of thing has faded out.
   for(const t of tiles.values()){
    if(!t.group)continue;

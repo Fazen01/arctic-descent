@@ -152,6 +152,14 @@ export function course(trail,free=false,level){
    if(queue&&o.s>L-100)return true;
    const point=xy(o.x,o.s);
    if(byInfrastructure(...point,o.r))return true;
+   // The old guide sprinkled rocks along both sides of every run. On
+   // open snow keep only large blocks at real breaks of slope. The
+   // surrounding outcrops are generated from the land in scenery.js.
+   if(free){
+     const [a,b]=point;
+     const rise=hypot(elevation(a+3,b)-elevation(a-3,b),elevation(a,b+3)-elevation(a,b-3));
+     if(o.r<1.45||rise<2.16)return true;
+   }
    const hit=nearestPiste(...point);
    return !!hit&&!trail.ways.includes(hit.piste.id)&&abs(hit.x)<hit.halfWidth+o.r+1;
  };

@@ -98,12 +98,12 @@ function tileWork(c,a,b,level,landClass){
    lane.set(lanes.subarray(g*4,g*4+4),k*4);
    // Bare rock shows on steep ground. Both levels of detail measure the slope over the same few metres.
    const edge=lanes[g*4+1],cover=landClass(x,y);
-   const slope=edge<=9?0:step===1?hypot(east,north):hypot(z-elevation(x-3,y),z-elevation(x,y-3))/3;
-   // Snow lies on anything a rider can stand on: bare rock only shows above about 40 degrees
-   // and takes over near 55 (the distant mountains in range.js use the same angles).
-   const rock=ease(9,24,edge)*ease(.84,1.43,slope+.105*sin(.6*x+.32*y)+(cover===60?.19:0));
+   const slope=edge<=9?0:hypot(east,north);
+   const lip=clamp((4*z-heights[g-1]-heights[g+1]-heights[g-pad]-heights[g+pad])/step,-1,1);
+   const exposure=ease(9,24,edge)*max(0,1-1/length+.09*lip+(cover===60?.043:0));
    const shade=clamp(.055+.02*cos(x*.1-y*.12)+.027*sin(.25*y+.095*x)+slope*.16+(cover===10&&edge>8?.28:0),0,.62);
-   color.set([(.936-shade*.81)*(1-rock*.95),(.976-shade*.47)*(1-rock*.88),1-rock*.76],k*3);
+   // The blue channel transports the exposure to the stone shader.
+   color.set([.936-shade*.81,.976-shade*.47,1-exposure],k*3);
    low=min(low,z);high=max(high,z);
   }
   edges.forEach((k,e)=>{

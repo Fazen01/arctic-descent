@@ -190,9 +190,10 @@ export function createView(root){
   if(c)scene.fog.far=reach();
   resize();
  }
+ let exploring=false,orientation=0;
  function weather(condition=0){
    if(!c)return;
-   climate=condition?condition-1:c.trail.climate;
+   climate=condition?condition-1:exploring?0:c.trail.climate;
    const w=weathers[climate];
    sky.material.uniforms.climate.value=climate;sky.material.uniforms.glow.value=w.glow;
    scene.fog=new T.Fog(w.fog,28,reach());
@@ -201,11 +202,14 @@ export function createView(root){
  }
  // How far the near ground is drawn before it fades into the haze.
  const reach=()=>weathers[climate].reach||(eco?255:445);
- function load(course,low,condition){
+ function load(course,low,condition,continuous=false){
    if(course!==c){
     disposeTree(group);c=course;group=new T.Group();scene.add(group);tick=buildMountain(c,group,shadows);
-    sky.rotation.y=-c.bearing(0);
    }
+   exploring=continuous;
+   // Keep the sun in the south-east when changing pistes or riding uphill.
+   orientation=exploring?3.13:c.bearing(0);
+   sky.rotation.y=-orientation;
    weather(condition);quality(low);fx.reset();rush.reset();slides.reset();first=true;
    if(mirrorOn){mirrorOn=false;mirror.style.display='none'}
  }
@@ -271,7 +275,6 @@ export function createView(root){
   contact.rotation.set(-Math.PI/2-grade,-p.yaw-angle,0,'YXZ');
   contact.scale.set(.33,.56,1);contact.material.opacity=.124/(1+air*2);
   light.target.position.set(east+12*Math.sin(angle),y-3,-north-12*Math.cos(angle));
-  const orientation=c.bearing(0);
   sunPosition(orientation,climate,light.position).multiplyScalar(68).add(light.target.position);
   fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),
     trackLight[climate][0],trackLight[climate][1],scene.fog.far);
