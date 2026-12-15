@@ -83,6 +83,7 @@ h1{font:normal 8.45vw/.99 Title,Impact,sans-serif;text-transform:uppercase;color
 #hint:empty,#notice:empty{display:none}
 kbd{border:1px solid #d5ecff8a;box-shadow:0 1px 0 #e7f6ffa6;min-width:1.9em;border-radius:4px;color:var(--paper);font:normal .9em/1.75 Cond;text-align:center;padding:0 .35em;display:inline-block}
 #hint kbd:not(:first-child){margin-left:.5em}
+#hint span{color:var(--gold);text-transform:uppercase;margin-right:.3em}
 #touch{position:absolute;display:none;left:2.8vw;right:2.8vw;bottom:max(4vh,env(safe-area-inset-bottom))}
 #touch>div{display:flex;gap:1.8vw}
 #touch button{font:clamp(14px,2.4vmin,22px)/1 Cond;text-transform:uppercase;width:clamp(54px,9vw,95px);touch-action:none}
@@ -270,3 +271,80 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
  #dialog .mapControls .bar{margin-top:7px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}#flakes{display:none}}
+/* Where-next buttons after a run and at the top of a lift */
+#dialog .hop{height:auto;min-height:var(--bh);padding-top:.34em;padding-bottom:.34em;justify-content:flex-start;white-space:normal;text-align:left;font-size:calc(var(--bh)*.38)}
+.hop>span{display:grid;gap:.16em}
+.hop small{font:.58em/1.1 Body;letter-spacing:.09em;opacity:.82}
+.hop .badge,.hop .summitBadge{font-size:.8em;transform:skew(10deg)}
+.hop .b3{transform:skew(10deg) rotate(45deg) scale(.8)}
+.junction p{margin-bottom:4px}
+.results .label+.stack{margin-top:0}
+/* Four bars in the main menu */
+#menu .bar{--bh:clamp(40px,min(6.5vh,4.2vw),88px)}
+#menu{top:50.6%}
+@media(max-aspect-ratio:7/5){#menu .bar{--bh:5.1vw}}
+@media(max-aspect-ratio:1/1){#menu .bar{--bh:clamp(44px,6vh,68px)}#menu{top:auto}}
+@media(max-height:610px) and (orientation:landscape){#menu .bar{--bh:7.1vh}#menu{top:49%}}
+/* Race and Off-piste share one row of the main menu, so it is still four rows high */
+#menu .pair{display:flex;gap:clamp(6px,.7vw,12px)}
+#menu .pair .bar{flex:1 1 0;min-width:0;padding:0 .62em;gap:.45em;font-size:calc(var(--bh)*.4)}
+#menu .pair .bar:first-child{flex-grow:.72}
+@media(max-aspect-ratio:1/1){#menu .pair .bar{font-size:calc(var(--bh)*.345);padding:0 .5em;gap:.38em}}
+/* Race setup and results */
+.pickRow{display:flex;align-items:center;gap:6px}
+.pickRow b{display:flex;align-items:center;gap:.5em;font:18px/1 Race;text-transform:uppercase;font-weight:normal;min-width:9.5em;justify-content:center}
+.pickRow .badge,.pickRow .summitBadge{font-size:.78em}
+.row .value{margin:0;font-size:19px}
+.race .note{margin-top:10px;font-size:13px;color:var(--frost)}
+.standings{display:grid;grid-template-columns:auto 1fr auto;gap:6px 14px;margin:14px 0 20px;border-top:1px solid #a9dcff42;padding-top:13px;font:17px/1.15 Cond;letter-spacing:.04em;text-transform:uppercase;color:var(--frost)}
+.standings b{font-weight:normal;color:var(--paper)}
+.standings .you{color:var(--gold)}
+/* The trail picker and the equipment chip share the bottom of the home screen. On a narrow phone the chip wraps onto a line above the picker. */
+.dock{position:absolute;bottom:6%;left:var(--pad);right:var(--pad);display:flex;flex-wrap:wrap-reverse;align-items:center;gap:8px clamp(8px,.9vw,16px);pointer-events:none;font-size:clamp(15px,1.27vw,26px)}
+.dock>*{pointer-events:auto}
+.dock .picker{position:static;font-size:inherit}
+#gear{height:3.26em;padding:0 1em 0 .85em;gap:.7em;border-radius:5px;background:#082440e8;box-shadow:0 2px 6px #09233a24;justify-content:flex-start}
+#gear .icon{width:1.5em;height:1.5em;stroke-width:1.7}
+#gear>span{display:grid;text-align:left;gap:.15em;font:1.12em/1 Cond;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap}
+#gear small{font:.52em/1.1 Body;text-transform:uppercase;letter-spacing:.14em;color:var(--frost)}
+#gear:hover{background:var(--gold);color:var(--ink)}
+#gear:hover small{color:inherit}
+#gear:active{transform:scale(.97)}
+@media(max-aspect-ratio:1/1){.dock{bottom:6%}}
+@media(max-aspect-ratio:3/4){.dock{bottom:5%}#menu{bottom:calc(5% + 7.6em + 3vh)}}
+@media(max-height:610px) and (orientation:landscape){.dock{font-size:3vh;bottom:4%}}
+/* Equipment menu */
+#dialog.equipment{width:min(520px,100%)}
+.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.tile{flex-direction:column;gap:8px;padding:14px 4px 11px;background:#204564;border:2px solid transparent;border-radius:4px;color:var(--paper)}
+.tile .icon{width:44px;height:44px;stroke-width:1.5}
+.tile b{font:15px/1.05 Race;font-weight:normal;text-transform:uppercase;letter-spacing:.03em;text-align:center}
+.tile:hover{background:#315c7f}
+.tile[aria-pressed=true]{border-color:var(--gold);background:#2b5570;color:var(--gold)}
+.equipment .row .choice{margin:0;padding:3px;min-width:min(250px,58%)}
+.equipment .row .choice button{background:none;padding:0 10px;font-size:16px;line-height:1.9;color:var(--paper)}
+.equipment .row .choice button:hover{background:#315c7f}
+.equipment .row .choice button[aria-pressed=true]{background:var(--paper);color:var(--ink)}
+.equipment .note,.settings .note{font-size:13px;color:var(--frost);margin:2px 0 6px}
+.equipment .row{font-family:Cond;text-transform:uppercase;letter-spacing:.05em}
+@media(max-width:430px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.tile{flex-direction:row;justify-content:flex-start;padding:8px 10px}.tile .icon{width:32px;height:32px}}
+@media(max-height:610px) and (orientation:landscape){.tile{padding:8px 4px 7px}.tile .icon{width:32px;height:32px}}
+/* Touch: the Spin and Rocket buttons join the row when they have something to do. On a narrow screen they sit above the other three, and the map moves up to clear them. */
+#touch{align-items:flex-end}
+#touch .extra{font-size:clamp(12px,2.1vmin,19px);order:-1}
+@media(max-aspect-ratio:1/1){
+ #touch>div:last-child{flex-wrap:wrap-reverse;justify-content:flex-end;max-width:calc(3*clamp(54px,9vw,95px) + 3.7vw)}
+ #touch .extra{order:0}
+ #hud.extras .radar{bottom:calc(6vh + 2*clamp(54px,9vw,95px) + 1.8vw)}
+}
+/* How to play */
+.choice.wrap{flex-wrap:wrap}
+.help .choice{margin:0 0 12px}
+.help .choice button{font-size:15px;line-height:1.9;padding:0 8px;white-space:nowrap}
+.help p{margin-bottom:12px;font-size:14px}
+.help .row.keys{padding:8px 0;gap:14px}
+.help .row.keys>span:first-child{font-size:14px;line-height:1.3}
+.help .row.keys>span:last-child{flex:none;flex-wrap:wrap;justify-content:flex-end;max-width:58%}
+#dialog.help{width:min(520px,100%)}
+/* Race: the rider to beat, beside the position */
+#gates small{font:.86em/1 Cond;color:var(--frost);letter-spacing:.04em;margin-left:.25em;white-space:nowrap}

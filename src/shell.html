@@ -37,6 +37,13 @@
 <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M12 10v4l3 2M10 2h4m4 5 2-2"/></symbol>
 <symbol id="i-cam" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="i-lift" viewBox="0 0 24 24"><path d="M2 8 22 3M12 5.5V11m-5 0h10v7H7Zm0 4h10"/></symbol>
+<symbol id="i-fast" viewBox="0 0 24 24"><path d="m3 5 8 7-8 7Zm10 0 8 7-8 7Z" fill="currentColor"/></symbol>
+<symbol id="i-ski" viewBox="0 0 24 24"><path d="M4 21 16 4q1.4-2 2.900-.9M10 22 21 6.500q1.300-1.800 2.600-.6M7.500 13.500l3 2.100m2-4.900 3 2.100"/></symbol>
+<symbol id="i-board" viewBox="0 0 24 24"><rect x="1.500" y="8.300" width="21" height="7.400" rx="3.700" transform="rotate(-38 12 12)"/><path d="m7.500 13.500 3 3.500m3-9.500 3 3.500"/></symbol>
+<symbol id="i-sled" viewBox="0 0 24 24"><path d="M2 20h14q4.500 0 5.500-4.500M5 20v-6h9m-2 6v-6m2 0 3.500-7"/><circle cx="18.300" cy="5" r="2.300"/></symbol>
+<symbol id="i-peak" viewBox="0 0 24 24"><path d="M2 20 9 6l4 7 2.500-3.500L22 20Zm4.500-9 2.500 2 2-2"/></symbol>
+<symbol id="i-mobile" viewBox="0 0 24 24"><path d="M2 14.500h10l2.500-3.500 4 1 3.500 3.500H2M14.500 11 13 7.500h-2.500M3.500 14.500q-2 4 1 4.500h8.500q3-.5 1.500-4.500M18 15l1.500 4m-3 0h5q1.500 0 1.500-1.500"/></symbol>
 </defs>
 </svg>
 <main id="home">
@@ -60,12 +67,16 @@
 <nav id="menu" class="stack" aria-label="Main menu">
  <button class="bar gold" data-action="start"><i data-icon="play"></i><span>Start run</span><b class="stripes"></b></button>
  <button class="bar" data-action="map"><i data-icon="map"></i><span>Trail map</span></button>
+ <div class="pair"><button class="bar" data-action="race"><i data-icon="cup"></i><span>Race</span></button><button class="bar" data-action="offpiste"><i data-icon="peak"></i><span>Off-piste</span></button></div>
  <button class="bar" data-action="help"><i data-icon="control"></i><span>How to play</span></button>
 </nav>
-<div class="picker">
- <button aria-label="Previous trail" data-action="prev"><i data-icon="left"></i></button>
- <button data-action="map" id="trail" aria-label="Select trail"></button>
- <button aria-label="Next trail" data-action="next"><i data-icon="right"></i></button>
+<div class="dock">
+ <div class="picker">
+  <button aria-label="Previous trail" data-action="prev"><i data-icon="left"></i></button>
+  <button data-action="map" id="trail" aria-label="Select trail"></button>
+  <button aria-label="Next trail" data-action="next"><i data-icon="right"></i></button>
+ </div>
+ <button data-action="equipment" id="gear" aria-label="Equipment" title="Equipment (E)"></button>
 </div>
 </main>
 <div id="world" hidden></div>
@@ -80,7 +91,7 @@
  <div id="notice"></div><div id="count"></div><div id="hint"></div>
  <div id="touch">
   <div><button data-key="ArrowLeft" aria-label="Left"><i data-icon="left"></i></button><button data-key="ArrowRight" aria-label="Right"><i data-icon="right"></i></button></div>
-  <div><button data-key="ArrowDown">Brake</button><button data-key="Space">Jump</button><button data-key="ArrowUp">Tuck</button></div>
+  <div><button data-key="ArrowDown">Brake</button><button data-key="Space">Jump</button><button data-key="ArrowUp">Tuck</button><button data-key="KeyG" class="extra" hidden>Grab</button><button data-key="KeyX" class="extra" hidden>Spin</button><button data-key="ShiftLeft" class="extra" hidden>Rocket</button></div>
  </div>
 </section>
 <div id="overlay" hidden><section id="dialog" role="dialog" aria-modal="true" aria-labelledby="heading"></section></div>
