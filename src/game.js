@@ -148,7 +148,7 @@ function helpScreen(on=helpOn||(state==='paused'?(c.lift?'lift':p.vehicle?.kind?
  const set=controlsOf(on),penalty=trialOf(settings.trial).penalty;
  helpOn=set.id;helpWith=using;
  const about={
-  ski:'Time trial: carve between each pair of matching flags; a missed gate costs '+penalty+' second'+(penalty>1?'s':'')+'. Free ski: ride anywhere on the mountain, stop at a lift to ride back up. Race: first across the line. Air comes only from the real shape of the mountain.',
+  ski:'Time trial: carve between each pair of matching flags; a missed gate costs '+penalty+' second'+(penalty>1?'s':'')+'. Free ski: ride anywhere on the mountain, stop at a lift to ride back up. Race: first across the line. Off-piste: the summit of Nordalsfjäll, the marked freeride lines, and avalanche escapes, where a slab breaks above you and you ride out to the side of its path. Air comes only from the real shape of the mountain.',
   board:'Rides like skis with one edge at a time: slower from edge to edge, a tighter arc, better in deep snow. Riding switch swaps the toe and heel sides.',
   sled:'No engine: the real slope moves it. Fastest on the groomed pistes, slow in deep snow. In Realistic physics a turn held at full lock tips it over.',
   snowmobile:'Drives anywhere the map reaches, up Nordalsfjäll too. The marked trails (red crosses on poles, orange on the map) are packed and fastest.',
@@ -575,8 +575,9 @@ function drawHud(){
    if($('gates').dataset.value!=='walking'){$('gates').innerHTML=icon('up')+'Pushing the sled';$('gates').dataset.value='walking'}
  }else if(p.escape){
    // An avalanche escape (avalanche.js): how far behind the front of the slide is.
-   const status=slideStatus(p,distance);
-   if($('gates').dataset.value!==status.text){$('gates').innerHTML=icon(status.tone==='safe'?'check':'peak')+status.text;$('gates').dataset.value=status.text}
+   // While the rider is in its path, the second line points the better way out of it.
+   const status=slideStatus(p,distance),out=status.out?'Way out '+status.out.arrow+' '+distance(Math.ceil(status.out.metres/5)*5):'',tag=status.text+out;
+   if($('gates').dataset.value!==tag){$('gates').innerHTML=icon(status.tone==='safe'?'check':'peak')+status.text+(out&&'<small>'+out+'</small>');$('gates').dataset.value=tag}
  }else if($('gates').dataset.value!==String(c.free?'free':p.passed)){
    $('gates').innerHTML=c.free?icon('flag')+c.trail.base:icon('flag')+p.passed+' / '+c.gates.length+' gates';
    $('gates').dataset.value=String(c.free?'free':p.passed);
@@ -894,3 +895,6 @@ function drift(dt){
 window.addEventListener('resize',resize);
 saveSettings();updatePicker();resize();document.fonts.ready.then(fitTitle);
 requestAnimationFrame(frame);
+// The off-piste descents and avalanche paths are read from the terrain, which takes a
+// moment: do it while the menu is up, so the Off-piste menu opens at once.
+(window.requestIdleCallback??(f=>setTimeout(f,1200)))(()=>{try{descents()}catch(error){console.error(error)}});
