@@ -191,3 +191,41 @@ test('the replay shows the fall',()=>{
  const wrap=replayAt([[0,0,0,0,0,0,0,600,0,0],[100,0,0,0,0,0,0,-18,0,0]],.05);
  assert.ok(abs(wrap.pitch-6.05)<.02,String(wrap.pitch));
 });
+// A rider creeping into a rock is not thrown down. They side-step round it.
+const beside=(rocks,fall=.2)=>({...slope(s=>-fall*s,3000),obstacles:rocks,span:()=>20});
+const creeping=(c,mode,x,s)=>{const p=newRun(c,{mode});p.x=x;p.s=s;p.speed=modes[mode].speed[0];p.y=p.ground=c.height(x,s);return p};
+for(const mode of ['fun','realistic']){
+ test('a slow bump into a rock is no crash: the rider side-steps round it and rides on ('+mode+')',()=>{
+  // A rock right in the rider's way, beside the piste where rocks are solid.
+  const rock={s:60,x:26,r:2.5},c=beside([rock]),p=creeping(c,mode,26,57);
+  let touched=0,least=Infinity;
+  const seen=ride(c,p,{},120*12,q=>{
+   const gap=Math.hypot(q.x-rock.x,q.s-rock.s)-rock.r;
+   least=Math.min(least,gap);if(gap<.3)touched++;
+  });
+  assert.ok(touched>20,'the rider was held against the rock for a while');
+  assert.ok(least>.2,'and never went into it, nearest '+least);
+  assert.equal(p.crashes,0);
+  assert.ok(!seen.includes('crash')&&!seen.includes('hit'),seen.join());
+  assert.ok(p.s>rock.s+rock.r+3,'the rider got round it, now at '+p.s);
+  assert.ok(p.x<rock.x,'on the side of the piste');
+ });
+}
+test('a rider wedged between two rocks works free',()=>{
+ // A V of two rocks that catches whoever comes down the middle, open to the piste or closed on that side.
+ for(const mode of ['fun','realistic'])for(const rocks of [
+   [{s:60,x:24.2,r:2},{s:60,x:27.8,r:2}],
+   [{s:60,x:24.2,r:2},{s:60,x:27.8,r:2},{s:57.5,x:21.6,r:1.6}]]){
+  const c=beside(rocks,.25),p=creeping(c,mode,26,58.5);
+  const seen=ride(c,p,{},120*60);
+  assert.ok(p.s>70,mode+' with '+rocks.length+' rocks: still held at '+p.s.toFixed(1)+', '+p.x.toFixed(1));
+  assert.ok(!seen.includes('crash'),mode);
+ }
+});
+test('a fast hit on a rock is still a crash',()=>{
+ const rock={s:80,x:26,r:2.5},c=beside([rock]),p=creeping(c,'realistic',26,56);
+ p.speed=12;
+ const seen=ride(c,p,q=>({steer:(26-q.x)/4}),120*4);
+ assert.ok(seen.includes('hit')&&seen.includes('crash'));
+ assert.equal(p.crashes,1);
+});

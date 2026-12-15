@@ -139,3 +139,29 @@ test('drawn ground matches the elevation data and every groomed piste is marked'
  }
  assert.ok(terrain.size<1200);
 });
+
+test('every kind of weather is fully described and the snow shader takes it',async()=>{
+ const {weathers,gust,auroraPulse,airColor}=await import('../src/weather.js');
+ const {snowWeather}=await import('../src/snow.js');
+ assert.equal(weathers.length,4,'clear sky, low sun, snowfall, aurora');
+ for(const w of weathers){
+  for(const key of ['fog','sun','air'])assert.ok(Number.isInteger(w[key]),w.name+' '+key);
+  for(const key of ['sunPower','airPower','sunHeight'])assert.ok(w[key]>0,w.name+' '+key);
+  for(const key of ['fresh','blow','night','glow'])assert.ok(w[key]>=0&&w[key]<=1,w.name+' '+key);
+ }
+ assert.ok(weathers[1].sunHeight<weathers[0].sunHeight/2,'the low sun is low');
+ assert.ok(weathers[2].reach>100&&weathers[2].sunPower<weathers[0].sunPower/2,'snowfall is close and flat');
+ assert.equal(weathers[3].night,1);
+ for(let t=0;t<400;t+=3.7){
+  assert.ok(gust(t)>=0&&gust(t)<=1);
+  assert.ok(auroraPulse(t)>.2&&auroraPulse(t)<=1);
+ }
+ // Only the aurora tints the light from the sky, and only toward green.
+ const day=airColor(weathers[0],5).getHex(),night=airColor(weathers[3],5);
+ assert.equal(day,weathers[0].air);
+ assert.ok(night.g>new T.Color(weathers[3].air).g);
+ const shader={uniforms:{},vertexShader:T.ShaderLib.lambert.vertexShader,fragmentShader:T.ShaderLib.lambert.fragmentShader};
+ snowShader(shader);
+ assert.ok(shader.fragmentShader.includes('uniform vec4 snowWeather'));
+ assert.ok(snowWeather.value.isVector4);
+});

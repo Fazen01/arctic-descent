@@ -489,7 +489,7 @@ export function createSky(){
     vec3 col=texture2D(art,clamp(p,vec2(.001,.622),vec2(.999))).rgb;
     col=mix(vec3(.71,.81,.94),col,smoothstep(-.06,.067,n.y));
     if(climate==1.) col=col*vec3(1.14,.91,.86)+vec3(.07,.012,.02);
-    if(climate==2.) col=mix(col,vec3(.59,.71,.86),.72);
+    if(climate==2.) col=mix(col,mix(vec3(.43,.53,.67),vec3(.5,.6,.74),smoothstep(0.,.5,n.y)),.84);
     if(climate==3.){
       float x=atan(n.x,-n.z),y=asin(n.y);
       float sky=smoothstep(.04,.088,y);

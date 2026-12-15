@@ -33,6 +33,10 @@ export function snowField(size=256){
  return data;
 }
 
+// The weather on the snow, shared by every snow material and set once a frame:
+// fresh snow on the piste (0..1), snow blowing over the ground (0..1),
+// darkness (0..1) and the time in seconds.
+export const snowWeather={value:new T.Vector4()};
 // Shader chunks, exported so the test can check that they still fit three's Lambert shader.
 const declare='varying vec2 snowGround;\nvarying vec4 snowLane;\n';
 const surface=`#include <color_fragment>
@@ -84,6 +88,9 @@ const surface=`#include <color_fragment>
  float cut=min(min(trails,trails2),min(trails3,trails4));
  float etched=(1.-smoothstep(.022,.061+dist*.001,cut))*(1.-smoothstep(5.,40.,dist));
  float ridge=(1.-smoothstep(.002,.047+dist*.001,abs(cut-.08)))*closeup;
+ // New snow lies over the grooming and softens every mark in it.
+ float fresh=snowWeather.x;
+ combed*=1.-.72*fresh;etched*=1.-.75*fresh;ridge*=1.-.75*fresh;tone*=1.-.6*fresh;seam*=1.-.6*fresh;
  combed*=1.-.8*etched;
  relief+=across*cos(comb)*combed*.24;
  float grain=(fine.a-.5)*.07*closeup+(mid.b-.5)*.05+(dune.b-.5)*.06;
@@ -95,6 +102,16 @@ const surface=`#include <color_fragment>
  float dye=(1.-smoothstep(.055,.185+dist*.0017,abs(snowLane.y+.7)))*(1.-smoothstep(55.,108.,dist))*step(.5,snowLane.w);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.49,.79),dye*.66);
  diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.915,.99),rough);
+ if(snowWeather.y>0.){
+  // Loose snow snakes over the ground with the wind.
+  float clock=snowWeather.w;
+  vec2 blown=vec2(ground.x*.021+ground.y*.006-clock*.33,ground.y*.085-ground.x*.024+clock*.021);
+  float snake=texture2D(snowMap,blown).b;
+  float sheet=texture2D(snowMap,blown*vec2(.37,.41)+vec2(-clock*.05,.3)).b;
+  float drifting=smoothstep(.5,.72,snake)*smoothstep(.32,.62,sheet)*snowWeather.y*(1.-rock)*(1.-smoothstep(60.,150.,dist));
+  diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.06*snowWeather.y),vec3(1.04),drifting*.7);
+  relief*=1.-.6*drifting;
+ }
  // Loose crystals flash as the view moves across them.
  vec3 toEye=normalize(vViewPosition);
  float twinkle=fract(fine.a*23.+mid.a*7.+dot(toEye.xy,vec2(13.,17.))*5.);
@@ -127,7 +144,7 @@ export function snowShader(shader){
   return source.replace(mark,text);
  };
  shader.vertexShader='attribute vec4 lane;\n'+declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n snowGround=position.xz;snowLane=lane;');
- let f=declare+'uniform sampler2D snowMap;\n'+shader.fragmentShader;
+ let f=declare+'uniform sampler2D snowMap;\nuniform vec4 snowWeather;\n'+shader.fragmentShader;
  f=swap(f,'#include <color_fragment>',surface);
  f=swap(f,'#include <normal_fragment_maps>',bend);
  f=swap(f,'#include <lights_fragment_end>',shine);
@@ -144,6 +161,6 @@ export function snowMaterial(){
  texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
  texture.generateMipmaps=true;texture.anisotropy=4;texture.needsUpdate=true;
  m.addEventListener('dispose',()=>texture.dispose());
- m.onBeforeCompile=shader=>{shader.uniforms.snowMap={value:texture};snowShader(shader)};
+ m.onBeforeCompile=shader=>{shader.uniforms.snowMap={value:texture};shader.uniforms.snowWeather=snowWeather;snowShader(shader)};
  return m;
 }
