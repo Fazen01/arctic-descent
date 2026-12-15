@@ -60,10 +60,20 @@ export const modes={
 // What the gear changes (board.js). These are the values for skis.
 for(const m of Object.values(modes))Object.assign(m,{push:1,sink:1,scrub:1,stop:1,arc:1,leanRate:10});
 export const modeList=[modes.realistic,modes.fun];
+// Difficulty levels for time trials. They set the gates, not the physics: how wide a gate
+// is and how far the gates swing from side to side (shares of the Medium course), the
+// seconds a missed gate costs, and the share of the Medium gold time that earns Gold.
+export const trialLevels=[
+ {id:'easy',name:'Easy',note:'Wide gates on a straighter line, 1 s for a miss',gate:1.35,swing:.74,penalty:1,gold:1.08},
+ {id:'medium',name:'Medium',note:'The standard course, 2 s for a miss',gate:1,swing:1,penalty:2,gold:1},
+ {id:'hard',name:'Hard',note:'Narrow gates set wider apart, 4 s for a miss',gate:.8,swing:1.12,penalty:4,gold:.96}
+];
+export const trialOf=id=>trialLevels.find(l=>l.id===id)??trialLevels[1];
 export const modeOf=id=>modes[id]??modes.fun;
 // Records, ghosts and gold times are kept apart for every setup that changes how fast a run can be.
 export function slot(trailId,setup={}){
- return trailId+'-'+modeOf(setup.mode).id+(setup.gear==='board'?'-board':'')+(setup.rocket?'-rocket':'')+(setup.level?'-'+setup.level:'');
+ const level=trialOf(setup.level).id;
+ return trailId+'-'+modeOf(setup.mode).id+(setup.gear==='board'?'-board':'')+(setup.rocket?'-rocket':'')+(level!=='medium'?'-'+level:'');
 }
 // Time for a straight, tucked descent of a height profile. It compares what the
 // same slope gives in each mode, so a gold time set for one can be scaled to another.
