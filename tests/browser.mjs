@@ -140,7 +140,8 @@ try{
  assert.match(await page.locator('#hint').innerText(),/throttle/i);
  await page.keyboard.down('w');
  await page.waitForFunction(()=>parseInt(document.querySelector('#velocity').textContent)>20,null,{timeout:60000});
- assert.match(await page.locator('#time').innerText(),/snowmobile/i);
+ assert.match(await page.locator('#trailHud').innerText(),/snowmobile/i);
+ assert.match(await page.locator('#time').innerText(),/\d\d:\d\d\.\d\d/);
  await pic('snowmobile');
  await key('Enter');await page.waitForTimeout(300);   // too fast to get off
  assert.equal(await page.locator('#dialog.parked').count(),0);
