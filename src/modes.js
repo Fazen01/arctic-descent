@@ -22,8 +22,9 @@ export const modes={
   flip:{rate:7.6,rush:1.3,set:7,assist:true,window:0,clean:.6,sketchy:1.15},
   // The original arcade force: a steady pull, a strong slope term and heavy drag.
   drive(p,fall,off){
-   return 1.84+fall*11.4+p.tuck*.46-(.011-.004*p.tuck+.016*off)*p.speed*p.speed
-    -abs(p.turn)**1.7*2.7-p.brake*(10+p.speed*.46);
+   // push is the share of the steady pull a rider without poles gets while slow.
+   return 1.84*(1-(1-this.push)*fade(9,3,p.speed))+fall*11.4+p.tuck*.46-(.011-.004*p.tuck+.016*off*this.sink)*p.speed*p.speed
+    -abs(p.turn)**1.7*2.7*this.scrub-p.brake*(10+p.speed*.46)*this.stop;
   },
   glide(p,fall){return fall*5}
  },
@@ -43,14 +44,16 @@ export const modes={
   friction:.03,deep:.085,drag:.0042,tuckDrag:.0028,
   drive(p,fall,off){
    const flat=1/sqrt(1+fall*fall),v=p.speed;
-   return G*flat*(fall*cos(p.yaw)-this.friction-this.deep*off)
-    -(this.drag-this.tuckDrag*p.tuck+.002*off)*v*v
-    -abs(p.turn)**1.6*(.6+.024*v)-p.skid*(1.6+.09*v)-p.brake*(3.4+.21*v)
-    +1.7*fade(8,2,v)*(1-p.brake);   // poling and skating away from a standstill
+   return G*flat*(fall*cos(p.yaw)-this.friction-this.deep*off*this.sink)
+    -(this.drag-this.tuckDrag*p.tuck+.002*off*this.sink)*v*v
+    -abs(p.turn)**1.6*(.6+.024*v)*this.scrub-p.skid*(1.6+.09*v)-p.brake*(3.4+.21*v)*this.stop
+    +1.7*this.push*fade(8,2,v)*(1-p.brake);   // poling and skating away from a standstill
   },
   glide(p){return -(this.drag-this.tuckDrag*p.tuck)*p.speed*p.speed}
  }
 };
+// What the gear changes (board.js). These are the values for skis.
+for(const m of Object.values(modes))Object.assign(m,{push:1,sink:1,scrub:1,stop:1,arc:1,leanRate:10});
 export const modeList=[modes.realistic,modes.fun];
 export const modeOf=id=>modes[id]??modes.fun;
 // Records, ghosts and gold times are kept apart for every setup that changes how fast a run can be.
@@ -59,8 +62,9 @@ export function slot(trailId,setup={}){
 }
 // Time for a straight, tucked descent of a height profile. It compares what the
 // same slope gives in each mode, so a gold time set for one can be scaled to another.
+// mode is a mode id, or the physics a rider is on (rigOf in board.js) to allow for the gear.
 export function pace(profile,length,mode){
- const m=modeOf(mode),p={speed:6.5,tuck:1,turn:0,brake:0,yaw:0,skid:0},dt=1/30;
+ const m=typeof mode==='object'?mode:modeOf(mode),p={speed:6.5,tuck:1,turn:0,brake:0,yaw:0,skid:0},dt=1/30;
  let s=0,t=0;
  while(s<length&&t<1200){
   const fall=clamp((profile(s-3)-profile(s+3))/6,...m.slope);
