@@ -313,6 +313,7 @@ export function simulate(c,p,input,dt=stepSize){
      if((obj.s-p.s)**2+(obj.x-p.x)**2<(obj.r+.22)**2){
        // Solid: the rider glances off it and, unless already down, crashes (crash.js).
        strike(c,p,obj,obj.r>4?'hut':'rock',dt,[x,s]);
+       if(!open)p.x=clamp(p.x,center(p.s)-span(p.s)-11,center(p.s)+span(p.s)+11);   // never pushed past the edge of the course
        p.y=p.ground=height(p.x,p.s);p.air=p.lift=0;p.vy=-13;break;
      }
    }

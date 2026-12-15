@@ -148,9 +148,12 @@ function sidestep(c,p,obj,dt,from){
  if(!steer&&w.time>w.wait){w.turn=-w.turn;w.time=0;w.wait=min(12,w.wait*2)}   // no way round: try the other way, for longer
  const round=o=>{const k=w.turn*walk*dt/(hypot(x0-o.x,s0-o.s)||1);return [x0-(s0-o.s)*k,s0+(x0-o.x)*k]};
  // Round this rock, or if that leads into its neighbour, round the neighbour. With no way on, stay.
+ // Beside a piste the course ends 11 m past its edge: no way on there either.
+ const walled=(x,s)=>!c.open&&c.span&&abs(x-c.center(s))>c.span(s)+11;
  let to=round(obj);
  const other=touching(...to,obj);
  if(other){to=round(other);if(touching(...to,other))to=[x0,s0]}
+ if(walled(...to))to=[x0,s0];
  [p.x,p.s]=to;
  p.speed=modeOf(p.mode).speed[0];
 }
