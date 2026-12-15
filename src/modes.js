@@ -16,6 +16,10 @@ export const modes={
   // the share of speed kept by kind, sliding friction (constant, per m/s), how much of the
   // slope's pull acts on a fallen rider, and the seconds of safety after getting up.
   fall:{time:[1.15,1.5],up:.45,keep:{slam:.5,hit:.55,collide:.45},slide:[2,.5],pull:0,safe:.9},
+  // The rocket (rocket.js): thrust in m/s², seconds a full tank burns, seconds to refill it,
+  // the pause before it refills, the least fuel that lights it, the share of thrust that
+  // lifts the rider in the air, and how far it raises the top speed.
+  rocket:{thrust:13,burn:2.6,refill:8,rest:.8,spark:.12,lift:.32,top:1.3},
   // A close call counts inside this gap in metres, and gives this much speed at most.
   margin:1.6,kick:1.5,
   // Flips: top rate in rad/s, how fast it builds, and how far from upright a landing may be.
@@ -38,6 +42,7 @@ export const modes={
   grip:17,gripDeep:9,heavy:4.6,slam:7.6,heavyKeep:.72,
   hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,
   fall:{time:[1.8,2.8],up:.7,keep:{slam:.5,hit:.45,collide:.45},slide:[2.5,.6],pull:1,safe:.6},
+  rocket:{thrust:9,burn:2,refill:13,rest:1.2,spark:.2,lift:.15,top:1.2},
   // A rotation is set in the first moments after take-off. Later the rider can only
   // stay tucked to keep it fast or open up to slow it (open is the share of the rate kept).
   flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62},

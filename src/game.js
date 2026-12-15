@@ -29,9 +29,9 @@ if(!read('natural-terrain',0)){
  try{for(const key of Object.keys(localStorage))if(/^arctic-2:(pb|ghost)-/.test(key))localStorage.removeItem(key)}catch{}
  save('natural-terrain',1);
 }
-const settings={sound:true,music:true,ghost:true,metric:true,performance:false,view:0,climate:0,physics:'fun',gear:'ski',rivals:5,raceLevel:'medium',...read('options',{})};
+const settings={sound:true,music:true,ghost:true,metric:true,performance:false,view:0,climate:0,physics:'fun',gear:'ski',rocket:false,rivals:5,raceLevel:'medium',...read('options',{})};
 // What the next run is ridden with. Records, ghosts and gold times are kept per setup.
-const setup=()=>({mode:settings.physics,gear:gearOf(settings.gear).id});
+const setup=()=>({mode:settings.physics,gear:gearOf(settings.gear).id,rocket:!!settings.rocket});
 const weather=['Trail default','Clear sky','Low sun','Snowfall','Aurora'];
 const views=['Chase','Wide','First person'];
 const audio=audioEngine(settings);
@@ -49,7 +49,7 @@ let traffic=null,ridersView;
 let racing=false,race=null,lastPlace=0;
 const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
 const keys=new Set(),pointers=new Map();
-const input={steer:0,tuck:false,brake:false,jump:false,swap:false,hold:false,flip:0,side:0};
+const input={steer:0,tuck:false,brake:false,jump:false,swap:false,boost:false,hold:false,flip:0,side:0};
 const pad={steer:0,buttons:[],x:0,y:0,flip:0,side:0};
 const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
 const showSpeed=v=>Math.round(v*(settings.metric?3.6:2.23694));
@@ -92,7 +92,7 @@ function pickerScreen(){
  refreshMap();
 }
 function refreshMap(){
- const t=trails[modeIndex],best=read('pb-'+slot(t.id,setup()),null),gold=format(goldTime(t,settings.physics,settings.gear))+' · '+modeOf(settings.physics).name+(settings.gear==='board'?' · Snowboard':'');
+ const t=trails[modeIndex],best=read('pb-'+slot(t.id,setup()),null),gold=format(goldTime(t,settings.physics,settings.gear,settings.rocket))+' · '+modeOf(settings.physics).name+(settings.gear==='board'?' · Snowboard':'')+(settings.rocket?' · Rocket':'');
  const path=t.path.split(' '),end=path.slice(-2).join(' ').replace('L',''),start=path.slice(0,2).join(' ').slice(1);
  const dot=pt=>'<circle cx="'+pt.split(' ')[0]+'" cy="'+pt.split(' ')[1]+'" r="13"/>';
  dialog.querySelector('.paths').innerHTML='<path d="'+t.path+'" stroke="#061d3a" stroke-width="14"/><path d="'+t.path+'" stroke="#ffbf36" stroke-width="7"/>'+dot(start)+dot(end)+trails.map((r,i)=>r.legs?'':'<path d="'+r.path+'" class="select" data-action="choose" data-index="'+i+'"/>').join('');
@@ -114,7 +114,7 @@ function refreshMap(){
 }
 function helpScreen(){
  panel('help',close+'<h2 id="heading">How to play</h2><p>Carve between each pair of matching flags. Missing a gate costs 2 seconds. Follow the blue edges to the finish marked MÅL. Air comes only from the real shape of the mountain.</p>'+
- [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Front flip / backflip, in the air','↑ ↓'],['Side flip, in the air','Q E'],['Snowboard: ride switch, or spin 180 in the air','X'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
+ [['Carve left / right','← →','A D'],['Tuck for speed','↑','W'],['Brake','↓','S'],['Jump','Space'],['Front flip / backflip, in the air','↑ ↓'],['Side flip, in the air','Q E'],['Snowboard: ride switch, or spin 180 in the air','X'],['Rocket boost, when it is switched on in Settings','Shift','B'],['Change camera','C'],['Pause / resume','Esc'],['Restart run','R']].map(([s,...groups])=>'<div class="row keys"><span>'+s+'</span><span>'+groups.map(group=>group.split(' ').map(k=>'<kbd>'+k+'</kbd>').join('')).join(' / ')+'</span></div>').join('')+
  '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
 }
 function settingsScreen(){
@@ -122,8 +122,8 @@ function settingsScreen(){
  panel('settings',close+'<h2 id="heading">Settings</h2>'+
  [['sound','Game sound'],['music','Music'],['ghost','Personal best ghost']].map(([k,label])=>row(label,toggle(k,settings[k]?'On':'Off',settings[k]))).join('')+
  row('Camera',toggle('view',views[settings.view]))+row('Conditions',toggle('climate',weather[settings.climate]))+row('Units',toggle('metric',settings.metric?'Metric':'Imperial'))+
- row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+row('Physics',toggle('physics',modeOf(settings.physics).name))+row('Ride',toggle('gear',gearOf(settings.gear).name))+
- '<p class="note">'+modeOf(settings.physics).note+'. '+gearOf(settings.gear).note+'. Records are kept for each physics mode and for skis and snowboard. A change applies from the next run.</p>'+
+ row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+row('Physics',toggle('physics',modeOf(settings.physics).name))+row('Ride',toggle('gear',gearOf(settings.gear).name))+row('Rocket boost',toggle('rocket',settings.rocket?'On':'Off',settings.rocket))+
+ '<p class="note">'+modeOf(settings.physics).note+'. '+gearOf(settings.gear).note+'. Records are kept apart for each physics mode, for skis and snowboard, and with and without the rocket. A change applies from the next run.</p>'+
  '<div class="stack after">'+button('back','Done','check',true)+'</div>');
 }
 function pauseScreen(){
@@ -146,7 +146,7 @@ function main(){
 function results(){
  if(c.race){raceResults();return}
  state='results';audio.update(null);clearInput();
- const t=c.trail,score=p.time+p.penalty,key=slot(t.id,p),target=goldTime(t,p.mode,p.gear);
+ const t=c.trail,score=p.time+p.penalty,key=slot(t.id,p),target=goldTime(t,p.mode,p.gear,p.rocket);
  const pb=!c.free&&(!savedBest||score<savedBest.score);
  let persisted=true;
  if(pb){
@@ -158,7 +158,7 @@ function results(){
  [['Gates',p.passed+' / '+c.gates.length],['Penalty','+'+p.penalty+' s'],['Top speed',showSpeed(p.top)+' '+unit()],['Best time',format(savedBest.score)]];
  const next=c.free?hops(junction(c.open?[p.east,p.north]:trailEnd(t),trails)):'';   // from where the rider really stopped
  const result=c.free?'':('<div class="resultTime">'+format(score)+'</div><div class="medal">'+icon('cup')+medal+(pb?' · New best':'')+'</div>');
- panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+(p.gear==='board'?' · Snowboard':'')+'</div><h2 id="heading">'+(p.where&&p.where.kind!=='finish'?p.where.name:'Run complete')+'</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+button('retry','Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
+ panel('results','<div class="label">'+badge(t)+t.name+' · '+(t.legs?"Full descent":t.base)+' · '+modeOf(p.mode).name+(p.gear==='board'?' · Snowboard':'')+(p.rocket?' · Rocket':'')+'</div><h2 id="heading">'+(p.where&&p.where.kind!=='finish'?p.where.name:'Run complete')+'</h2>'+result+'<div class="stats">'+stats.map(([k,v])=>'<div>'+k+'<div class="value">'+v+'</div></div>').join('')+'</div>'+(!persisted?'<p>Local saving is unavailable in this browser.</p>':'')+(next&&'<div class="label">Where next?</div>')+'<div class="stack">'+next+button('retry','Ski again','retry',!next)+button('map','Trail map','map')+'</div><button class="textButton" data-action="menu">Main menu</button>');
 }
 function back(){
  if(page==='loading')return;
@@ -244,7 +244,7 @@ function start(hop=false){
    home.hidden=true;world.hidden=hud.hidden=false;
    $('trailHud').innerHTML=badge(t)+t.name;
    $('gates').dataset.value='';
-   $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML='<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump';
+   $('notice').textContent='';$('count').textContent=hop?'1':'3';$('hint').innerHTML='<kbd>←</kbd><kbd>→</kbd> Carve <kbd>↑</kbd> Tuck <kbd>↓</kbd> Brake <kbd>Space</kbd> Jump'+(p.gear==='board'?' <kbd>X</kbd> Switch':'')+(p.rocket?' <kbd>Shift</kbd> Rocket':'');
    drawRiders();drawHud();view.draw(p,0,settings,record,elapsed);dismiss();
    state='ready';previous=performance.now();audio.play('count');
   }catch(error){
@@ -379,6 +379,7 @@ function drawHud(){
    $('gates').dataset.value=String(c.free?'free':p.passed);
  }
  $('velocity').textContent=goTime>0?'0':showSpeed(p.speed);
+ fuelGauge();
  $('altitude').textContent=distance(c.open?p.ground:c.base(p.s))+' alt';
  document.querySelector('.meter div').style.width=Math.min(100,p.speed*2.9)+'%';
  // On the open mountain the bar and the distance count down to the finish of the piste the run started on.
@@ -388,7 +389,21 @@ function drawHud(){
  if(p.time>.67)$('count').textContent='';
  minimap();
 }
+// The rocket's fuel: a second bar under the speed, there only when a rocket is worn.
+function fuelGauge(){
+ let bar=$('fuel');
+ if(!p.rocket){if(bar)bar.hidden=true;return}
+ if(!bar){
+   $('speed').insertAdjacentHTML('beforeend','<div class="meter" id="fuel" title="Rocket fuel"><div></div></div>');
+   bar=$('fuel');
+ }
+ bar.hidden=false;
+ const r=p.rocket,fill=bar.firstChild;
+ fill.style.width=Math.round(r.fuel*100)+'%';
+ fill.style.background=r.on?'#fff3c4':r.spent||r.fuel<.12?'#fa7359':'#ff8a3c';
+}
 function liftHud(){
+ if($('fuel'))$('fuel').hidden=true;
  const L=p.onLift,left=Math.max(0,L.total-Math.max(0,L.u)),seconds=Math.ceil(left/liftMotion.speed);
  $('time').textContent=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
  const fast=rate>1.5?'x'+Math.round(rate):'';
@@ -420,6 +435,8 @@ function onEvent(e){
  if(e==='close')notice('Close call  +'+p.close.points+(p.close.flow>1?'  ×'+p.close.flow:''),.8,'#ffe08a');
  if(e==='slam'){audio.play('hit');notice('Wipeout',1.2,'#ffb094')}
  if(e==='switch')notice('Riding switch',.8);
+ if(e==='boost')audio.play('jump');
+ if(e==='empty')notice('Rocket empty',.9,'#ffb094');
  if(e==='regular')notice('Regular',.6);
  if(e==='finish')results();
 }
@@ -433,6 +450,8 @@ function readInput(){
  input.hold=held('Space')||!!pad.buttons[0];
  input.side=clamp(held('KeyE')-held('KeyQ')+!!pad.buttons[5]-!!pad.buttons[4]+pad.side,-1,1);
  input.flip=pad.flip;
+ // The rocket (rocket.js): Shift or B, or a click of either stick.
+ input.boost=held('ShiftLeft','ShiftRight','KeyB')||!!(pad.buttons[10]||pad.buttons[11]);
 }
 function keyAction(code,repeated=false){
  if(code==='KeyM'){action('audio');return}

@@ -61,7 +61,7 @@ function pass(c,p,m,item,east,north,ve,vn){
  p.closeCalls++;p.score+=points;
  p.flow=min(5,p.flow+.5);p.flowTime=4;
  p.thrill=max(p.thrill,min(1,.45+power));
- p.speed=min(m.speed[1],p.speed+m.kick*power);
+ p.speed=max(p.speed,min(m.speed[1],p.speed+m.kick*power));   // never slows a rider the rocket has taken past the limit
  p.events.push('close');
 }
 export function startFeel(p){
@@ -85,6 +85,6 @@ export function feel(c,p,dt){
  p.head=head;
  p.gees+=(clamp(turning,-4,4)-p.gees)*k(8);
  const pace=clamp((p.speed-5)/29,0,1.15);
- p.rush+=(pace**.85*(.86+.14*p.tuck)+.22*p.thrill-p.rush)*k(3.2);
+ p.rush+=(pace**.85*(.86+.14*p.tuck)+.22*p.thrill+.25*(p.rocket?.burn??0)-p.rush)*k(3.2);
  p.rumble+=(clamp(pace*(.5*p.off+.7*p.skid)+.7*p.spring,0,1)-p.rumble)*k(10);
 }

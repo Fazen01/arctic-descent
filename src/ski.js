@@ -4,6 +4,7 @@ import {feel,startFeel} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
 import {startCrash,crash,fallen,slide,strike,stunned} from './crash.js';
 import {startGear,rigOf,board,edgeHold,arcOf} from './board.js';
+import {startRocket,rocket,boosting,topSpeed} from './rocket.js';
 import {openMountain} from './offpiste.js';
 // s is distance along the mapped piste, x is lateral displacement to its right.
 // World coordinates are east, elevation and negative north, all in metres.
@@ -50,7 +51,9 @@ export function measureTrails(){
 // faster a straight tucked descent of the same real profile is, plus room for turning.
 const golds=new Map();
 // gear is 'ski' or 'board' (board.js). A board gets the ski time scaled the same way.
-export function goldTime(trail,mode,gear){
+// With the rocket the bar is a tenth higher.
+export function goldTime(trail,mode,gear,rocket){
+ if(rocket)return Math.round(goldTime(trail,mode,gear)*.9);
  const m=rigOf({mode,gear}),key=trail.id+m.id+(m.board?'board':'');
  if(m.id==='fun'&&!m.board)return trail.target;
  if(!golds.has(key)){
@@ -115,12 +118,13 @@ export const stepSize=1/120;
 const limp={steer:0};
 // setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
 // setup.gear is 'ski' or 'board' (see board.js). Skis are the default.
+// setup.rocket straps on the rocket pack (see rocket.js). It is off by default.
 export function newRun(course,setup={}){
  const state={mode:modeOf(setup.mode).id,s:0,x:0,speed:6.5,y:course.height(0,0),air:0,lift:0,vy:-13,ground:0,
   turn:0,lean:0,yaw:0,skid:0,tuck:0,brake:0,
   crash:0,off:false,spring:0,lock:0,time:0,penalty:0,passed:0,next:0,streak:0,longest:0,
   jumps:0,airs:0,launch:0,top:0,airtime:0,flight:0,done:false,record:[],events:[]};
- state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);startGear(state,setup.gear);
+ state.ground=state.y;startFeel(state);startTricks(state);startCrash(state);startGear(state,setup.gear);startRocket(state,setup.rocket);
  course.begin?.(state);   // an open course sets the rider's line and world position
  for(const gate of course.gates)gate.passed=0;
  sample(state);
@@ -146,6 +150,9 @@ export function simulate(c,p,input,dt=stepSize){
  // A rider who is down (crash.js) has no control until they are nearly back on their feet.
  const out=p.crash>stunned;
  if(out)input=limp;
+ // The rocket (rocket.js). Tuck and brake together also fire it, and then neither tucks nor brakes.
+ const boost=boosting(p,input);
+ if(boost&&input.tuck&&input.brake)input={...input,tuck:false,brake:false};
  p.spring*=Math.exp(-dt*8);
  const grounded=p.air<=.001;
  const x=p.x,s=p.s,dx=x-center(s),w=span(s);
@@ -170,7 +177,9 @@ export function simulate(c,p,input,dt=stepSize){
  const line=open?c.follow(p,dt,grounded&&!out):0,yaw=open?angleDiff(p.yaw,line):p.yaw;
  const fall=open?clamp(c.slope(x,s,p.yaw),-1.1,m.slope[1]):clamp((c.base(s-3)-c.base(s+3))/6,...m.slope);
  if(open)p.yaw=0;   // the slope is already measured along the skis
- p.speed=clamp(p.speed+(out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))*dt,...m.speed);
+ const thrust=p.rocket?rocket(p,m.rocket,boost,dt):0;
+ p.speed=clamp(p.speed+((out?slide(p,m,fall):grounded?m.drive(p,fall,off):m.glide(p,fall))+thrust)*dt,m.speed[0],topSpeed(p,m,thrust));
+ if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
  if(open)p.yaw=line+yaw;
  const homestretch=open?0:ease(t.length-65,t.length-10,s);
  const finishSteer=-Math.sign(dx)*ease(8,12,abs(dx))*homestretch;
