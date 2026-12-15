@@ -130,6 +130,14 @@ export function makeRider(parent,ghost=false){
   root.position.set(east,y+.035,-north);
   const tilt=Math.atan((c.height(x+.5*Math.sin(yaw),s+.5*Math.cos(yaw))-c.height(x-.5*Math.sin(yaw),s-.5*Math.cos(yaw))));
   root.rotation.set(clamp(tilt,-.59,.42)*(1-flight)-.068*flight,-c.bearing(s)-yaw+flight*.16,.025*flight,'YXZ');
+  // Flips (tricks.js): turn the whole rider about the hips. pitch is positive in a
+  // backflip, roll is positive in a side flip to the right.
+  if(p.pitch||p.roll){
+   const hips=v(0,.85,0),turn=new T.Quaternion().setFromEuler(new T.Euler(p.pitch||0,0,-(p.roll||0),'ZXY'));
+   root.position.add(hips.clone().applyQuaternion(root.quaternion));
+   root.quaternion.multiply(turn);
+   root.position.sub(hips.applyQuaternion(root.quaternion));
+  }
   const flex=.102*tuck+.115*flight+.06*brake+Math.abs(lean)*.06+spring*.14+crash*.069;
   const hip=v(lean*.24,.844-flex,.087+.08*tuck);
   body.position.copy(hip);

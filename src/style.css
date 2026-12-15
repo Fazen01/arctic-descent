@@ -278,3 +278,18 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
 .hop .b3{transform:skew(10deg) rotate(45deg) scale(.8)}
 .junction p{margin-bottom:4px}
 .results .label+.stack{margin-top:0}
+/* Four bars in the main menu */
+#menu .bar{--bh:clamp(40px,min(6.5vh,4.2vw),88px)}
+#menu{top:50.6%}
+@media(max-aspect-ratio:7/5){#menu .bar{--bh:5.1vw}}
+@media(max-aspect-ratio:1/1){#menu .bar{--bh:clamp(44px,6vh,68px)}#menu{top:auto}}
+@media(max-height:610px) and (orientation:landscape){#menu .bar{--bh:7.1vh}#menu{top:49%}}
+/* Race setup and results */
+.pickRow{display:flex;align-items:center;gap:6px}
+.pickRow b{display:flex;align-items:center;gap:.5em;font:18px/1 Race;text-transform:uppercase;font-weight:normal;min-width:9.5em;justify-content:center}
+.pickRow .badge,.pickRow .summitBadge{font-size:.78em}
+.row .value{margin:0;font-size:19px}
+.race .note{margin-top:10px;font-size:13px;color:var(--frost)}
+.standings{display:grid;grid-template-columns:auto 1fr auto;gap:6px 14px;margin:14px 0 20px;border-top:1px solid #a9dcff42;padding-top:13px;font:17px/1.15 Cond;letter-spacing:.04em;text-transform:uppercase;color:var(--frost)}
+.standings b{font-weight:normal;color:var(--paper)}
+.standings .you{color:var(--gold)}

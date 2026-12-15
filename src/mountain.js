@@ -174,7 +174,8 @@ function valley(c,parent,mat){
  }
 }
 function skiTraffic(c,parent,mat){
- if(!c.free)return ()=>{};
+ // riders.js now puts real, moving riders on the piste (c.traffic); this scenery is only a fallback.
+ if(!c.free||c.traffic)return ()=>{};
  const other=[];
  for(const [i,coat] of [0x116caa,0xe9a332,0x218089,0xd23e28].entries()){
    const b=new Batch(),legs=i===2?red:ink;

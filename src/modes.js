@@ -14,6 +14,8 @@ export const modes={
   hitKeep:.29,hitTime:1.35,
   // A close call counts inside this gap in metres, and gives this much speed at most.
   margin:1.6,kick:1.5,
+  // Flips: top rate in rad/s, how fast it builds, and how far from upright a landing may be.
+  flip:{rate:7.6,rush:1.3,set:7,assist:true,window:0,clean:.6,sketchy:1.15},
   // The original arcade force: a steady pull, a strong slope term and heavy drag.
   drive(p,fall,off){
    return 1.84+fall*11.4+p.tuck*.46-(.011-.004*p.tuck+.016*off)*p.speed*p.speed
@@ -30,6 +32,9 @@ export const modes={
   // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².
   grip:17,gripDeep:9,heavy:4.6,slam:7.6,heavyKeep:.72,
   hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,
+  // A rotation is set in the first moments after take-off. Later the rider can only
+  // stay tucked to keep it fast or open up to slow it (open is the share of the rate kept).
+  flip:{rate:5.6,set:6,assist:false,window:.3,late:.22,open:.45,clean:.32,sketchy:.62},
   friction:.03,deep:.085,drag:.0042,tuckDrag:.0028,
   drive(p,fall,off){
    const flat=1/sqrt(1+fall*fall),v=p.speed;
