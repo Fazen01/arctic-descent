@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {sunPosition,sunlightMaps} from './sun.js';
 import {clamp,ease,mix,seeded} from './ski.js';
+import {contactShadows} from './contact.js';
 import {makeRider} from './rider.js';
 import {buildMountain,createSky} from './mountain.js';
 import {angleDiff,elevation,edgeDistance} from './earth.js';
@@ -137,8 +138,7 @@ export function createView(root){
  const athlete=makeRider(scene),fx=effects(scene),rush=createSpeed(scene,root),slides=createAvalancheView(scene);
  // The drawn ground at a world point: the course's own surface where it has one, the elevation data elsewhere.
  const groundAt=(east,north)=>{const q=c.nearest(east,north),h=elevation(east,north);return q?c.height(q[0],q[1],h):h};
- const contact=new T.Mesh(new T.CircleGeometry(1,24),new T.MeshBasicMaterial({color:0x466492,opacity:.2,transparent:true,depthWrite:false}));
- scene.add(contact);
+ const contact=contactShadows(scene);
  let group,tick,c,eco=false,heading=0,pitch=0,bounce=0,roll=0,first=true,dpr=1,climate=0;
  // A look behind while an avalanche is coming down on the rider: a small picture in the corner.
  const rear=new T.PerspectiveCamera(60,16/9,.3,740),mirror=document.createElement('div');
@@ -268,9 +268,7 @@ export function createView(root){
   // Optional hook: lets a ride mode (lift, vehicle) place the camera itself.
   api.onCamera?.(camera,p,dt);
   sky.position.copy(camera.position);
-  contact.position.set(east,c.height(x,s)+.028,-north);
-  contact.rotation.set(-Math.PI/2-grade,-p.yaw-angle,0,'YXZ');
-  contact.scale.set(.33,.56,1);contact.material.opacity=.124/(1+air*2);
+  contact(c,p,east,north,angle);
   light.target.position.set(east+12*Math.sin(angle),y-3,-north-12*Math.cos(angle));
   sunPosition(orientation,climate,light.position).multiplyScalar(68).add(light.target.position);
   fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),

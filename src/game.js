@@ -5,6 +5,7 @@ import {loadTerrain,route,elevation,nearestPiste} from './earth.js';
 import {travelMap,dropPoint,liftDirection,boardingDistance,stationOrder} from './explore.js';
 import nativeGrid from '../assets/terrain.bin';
 import {createView} from './view.js';
+import {showKit} from './fitting.js';
 import {createOverview} from './overview.js';
 import {audioEngine} from './sound.js';
 import {lifts,skipLift,junction,trailsFrom,pistesBeside,liftLabels,liftHeights,liftProgress,liftMotion} from './lifts.js';
@@ -222,13 +223,15 @@ function equipmentScreen(){
  const ride=rideOf(settings.gear),veh=vehicleOf(settings.gear),fits=rocketFits(ride);
  const pick=(key,value,label,on,off=false)=>'<button data-action="equip" data-key="'+key+'" data-value="'+value+'" aria-pressed="'+on+'"'+(off?' disabled':'')+'>'+label+'</button>';
  const tile=r=>'<button class="tile" data-action="equip" data-key="gear" data-value="'+r.id+'" aria-pressed="'+(r===ride)+'">'+icon(rideIcons[r.id])+'<b>'+r.name+'</b></button>';
- panel('equipment',close+'<h2 id="heading">Equipment</h2>'+
+ const stage=veh?'':'<div class="fitting"><div class="turntable"><span>Drag to rotate</span><button type="button">Zoom in</button></div></div>';
+ panel('equipment',close+stage+'<div class="setup"><h2 id="heading">Equipment</h2>'+
   '<div class="tiles" role="group" aria-label="Ride">'+rides.map(tile).join('')+'</div>'+
   '<p class="note">'+ride.note+'.'+(veh?' Start run rides it on the open mountain, from the '+(veh.kind==='sled'?'top':'foot')+' of the chosen piste. Races are ridden on skis.':'')+'</p>'+
   row('Rocket boost','<span class="choice" role="group" aria-label="Rocket boost">'+pick('rocket','off','Off',!fits||!settings.rocket,!fits)+pick('rocket','on','On',fits&&!!settings.rocket,!fits)+'</span>')+
   row('Physics','<span class="choice" role="group" aria-label="Physics">'+modeList.map(m=>pick('physics',m.id,m.name,m.id===modeOf(settings.physics).id)).join('')+'</span>')+
   '<p class="note">'+modeOf(settings.physics).note+'. '+(!fits?'The snowmobile has its own engine, so it carries no rocket':settings.rocket?'Rocket: hold Shift or B for a burst of thrust':'The rocket is off')+'. Records are kept apart for each choice. A change applies from the next run.</p>'+
-  '<div class="stack after">'+button('back','Done','check',true)+'</div>');
+  '<div class="stack after">'+button('back','Done','check',true)+'</div></div>');
+ showKit(dialog.querySelector('.fitting'),settings);
  focusButton(dialog.querySelector('.tile[aria-pressed="true"]'));
 }
 function pauseScreen(){

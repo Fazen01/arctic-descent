@@ -12,7 +12,7 @@ export function createRidersView(scene){
  function update(traffic,east=0,north=0,reach=190){
    if(traffic!==dressed){
      dressed=traffic;
-     traffic?.riders.forEach((r,i)=>{pool[i]??=makeRider(scene);dress(pool[i],r.coat)});
+     traffic?.riders.forEach((r,i)=>{pool[i]??=makeRider(scene,false,true);dress(pool[i],r.coat)});
    }
    pool.forEach((model,i)=>{
      const r=traffic?.riders[i],show=!!r&&!r.parked&&(r.east-east)**2+(r.north-north)**2<reach*reach;

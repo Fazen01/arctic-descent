@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {bakeRelief,basin,skyline,width,height,columns,rows} from '../src/relief.js';
+
+test('both mountain windows fit side by side and keep the signed slope of a plane',()=>{
+ assert.equal(basin.east,skyline.west);
+ assert.equal(width,columns(basin)+columns(skyline));
+ assert.equal(height,Math.max(rows(basin),rows(skyline)));
+ const stride=96,buffer=new Uint8ClampedArray(stride*64*4);
+ for(const [offset,step] of [[0,2],[64,4]]){
+   const area={step,west:-64,east:64,south:-64,north:64};
+   bakeRelief(buffer,stride,offset,area,(x,n)=>804+x/2-n/4);
+   const k=4*(offset+(1+stride)*64/step);
+   const gain=127/Math.hypot(1,.5,.25);
+   assert.deepEqual([...buffer.slice(k,k+4)],[Math.round(128-gain/2),Math.round(128-gain/4),128,128]);
+ }
+ for(let y=0;y<64;y++)for(const x of [0,63,64,95])assert.equal(buffer[(stride*y+x)*4],0);
+});
+test('a gully and a ridge have opposite curvature even where their slope is the same',()=>{
+ const sample=sign=>{
+   const bytes=new Uint8ClampedArray(64*64*4);
+   bakeRelief(bytes,64,0,{west:-64,east:64,south:-64,north:64,step:2},
+     (x,y)=>820+sign*3*Math.exp(-((x*x+y*y)/96)));
+   const k=(32*64+32)*4;
+   return [...bytes.slice(k,k+4)];
+ };
+ for(const sign of [-1,1]){
+   const [x,y,broad,fine]=sample(sign);
+   assert.equal(x,128);assert.equal(y,128);
+   assert.ok((broad-128)*sign>0&&(fine-128)*sign>0);
+ }
+});

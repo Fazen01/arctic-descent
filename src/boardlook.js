@@ -1,44 +1,55 @@
-// A plain snowboard look for the rider model (rider.js), added by the riding agent so a
-// snowboard run can be seen as one: a board under both feet, the rider standing sideways
-// on it, no poles. The graphics agent's snowboarder can replace all of it.
-// Regular stance: left foot forward, toes on the right-hand edge. p.stance (board.js)
-// turns rider and board together when the board is swung round to ride switch.
+// Twin-tip snowboard. Feet stand across the deck with toes toward +X
+// in deck coordinates. Switch and grabs rotate the whole assembly.
 import * as T from 'three';
+import {deck} from './kit.js';
 
-const {PI,abs,min,max}=Math;
-const smooth=u=>{u=max(0,min(1,u));return u*u*(3-2*u)};
-// A twin-tip board: rounded ends that turn up, a little narrower at the waist.
-function boardShape(length=1.56,width=.27,thick=.018){
- const verts=[],tri=[],n=22,half=length/2;
- for(let i=0;i<=n;i++){
-  const u=i/n*2-1,z=u*half,end=1-abs(u);
-  const w=width/2*(1-.06*(1-u*u))*Math.sqrt(min(1,end*9+.02));
-  const y=.012+.085*smooth((abs(u)-.72)/.28)**1.5;
-  verts.push(-w,y+thick,z,w,y+thick,z,-w,y,z,w,y,z);
-  if(!i)continue;
-  const k=i*4;
-  for(const [a,b] of [[0,1],[1,3],[3,2],[2,0]])tri.push(k+a-4,k+a,k+b,k+a-4,k+b,k+b-4);
- }
- const geo=new T.BufferGeometry();
- geo.setAttribute('position',new T.Float32BufferAttribute(verts,3));geo.setIndex(tri);geo.computeVertexNormals();
- return geo;
-}
-// How far apart the feet stand on the board, in metres from the middle.
+const {PI,abs}=Math;
 export const boardStance=.27;
-// mesh(group,geometry,colour) is the rider model's own mesh maker, so the ghost gets its ghost material.
 export function makeBoardLook(root,limbs,mesh){
  const board=new T.Group();root.add(board);
- mesh(board,boardShape(),0xec3724);
- const deck=mesh(board,boardShape(1.2,.2,.004),0x102239);deck.position.y=.017;
- const stripe=mesh(board,boardShape(.5,.2,.004),0xffb521);stripe.position.set(0,.019,0);stripe.scale.x=.22;
- // Bindings: a base plate, two straps and a highback behind the heel, set duck-footed like the boots.
+ const profile=[];
+ for(let i=-32;i<=32;i++){
+   const u=abs(i)/32,a=Math.max(0,(u-.745)/.255);
+   const width=(.131+.023*u*u)*Math.sqrt(1-.999*Math.max(0,(u-.83)/.17)**2);
+   profile.push([i*.79/32,.025+.089*a*a,width]);
+ }
+ deck(mesh,board,profile,.018,0x122336,0x89bacc,0x9fe0c8);
+ // A glacier pattern on both tips and the matching base graphic, laid
+ // directly along the camber so it stays flush through a flip.
  const box=new T.BoxGeometry();
  for(const side of [-1,1]){
-  const binding=new T.Group();binding.position.set(0,.03,-side*boardStance);binding.rotation.y=-(.05-side*.15);board.add(binding);
-  const part=(color,x,y,z,w,h,d,tilt=0)=>{const m=mesh(binding,box,color,x,y,z);m.scale.set(w,h,d);m.rotation.z=tilt;return m};
-  part(0x071626,0,.005,0,.3,.02,.15);
-  part(0x244061,-.05,.11,0,.03,.05,.17);part(0x244061,.07,.07,0,.03,.045,.17);
-  part(0x071626,.165,.15,0,.02,.27,.14,-.2);
+   const ends=profile.filter(p=>side*p[0]>.395);
+   for(const bottom of [false,true]){
+     const v=[],idx=[];
+     for(const [z,y,w] of ends){
+       const i=v.length/3,h=bottom?y-.019:y+.001;
+       const zig=Math.sin(49*z)*.3+Math.sin(17*z)*.36;
+       v.push(-w*.91,h,z,w*zig,h,z);
+       if(i)idx.push(...(bottom?[i-2,i-1,i,i-1,i+1,i]:[i-2,i,i-1,i-1,i,i+1]));
+     }
+     const g=new T.BufferGeometry();
+     g.setAttribute('position',new T.Float32BufferAttribute(v,3));
+     g.setIndex(idx);g.computeVertexNormals();
+     mesh(board,g,bottom?0x122336:side>0?0xcde32f:0x32b3c2);
+   }
+   for(let j=0;j<3;j++){
+     const stripe=mesh(board,box,j===1?0x8dd3ca:0xf5f2e8,.035,.027,side*(.43+.036*j));
+     stripe.scale.set(.159,.003,.012);stripe.rotation.y=.53*side;
+   }
+   const binding=new T.Group();binding.position.set(0,.028,side*boardStance);
+   binding.rotation.y=.05-side*.15;board.add(binding);
+   const part=(color,x,y,z,w,h,d,tilt=0)=>{const m=mesh(binding,box,color,x,y,z);m.scale.set(w,h,d);m.rotation.z=tilt;return m};
+   part(0x151f2c,.02,.018,0,.303,.036,.159);
+   part(0x0f1724,-.115,.12,0,.032,.221,.143,-.16);
+   part(0x4f6979,-.129,.161,0,.017,.106,.107,-.16);
+   for(const d of [-1,1]){
+     part(0x172b3b,-.033,.079,.077*d,.157,.041,.018,-.43);
+     part(0x1f3140,.141,.093,.066*d,.037,.106,.021);
+     part(0xa6c8c9,.126,.107,.079*d,.034,.023,.02);
+     part(0x87a0ac,.039,.159,.079*d,.042,.026,.014);
+   }
+   part(0x14202c,.097,.171,0,.044,.036,.162,-.64);
+   part(0x223946,.149,.143,0,.041,.042,.143,-.56);
  }
  // The board lies across the rider's feet: the rider stands sideways on it.
  board.rotation.y=PI/2;board.visible=false;
@@ -50,6 +61,7 @@ export function makeBoardLook(root,limbs,mesh){
   on=yes;board.visible=yes;
   for(const m of limbs){
    for(const part of m.ski.children)if(part.isMesh)part.visible=!yes;
+   m.boot.visible=!yes;m.softBoot.visible=yes;
    m.pole.visible=!yes;
   }
  }

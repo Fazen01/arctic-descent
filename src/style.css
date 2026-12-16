@@ -320,6 +320,15 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
 @media(max-height:610px) and (orientation:landscape){.dock{font-size:3vh;bottom:4%}}
 /* Equipment menu */
 #dialog.equipment{width:min(520px,100%)}
+#dialog.equipment:has(.fitting){width:min(884px,100%);display:grid;grid-template-columns:minmax(274px,4fr) minmax(380px,5fr);gap:clamp(16px,2.2vw,32px)}
+.fitting{min-height:352px;position:relative;background:linear-gradient(165deg,#88b2d0,#cce5f4 52%,#edf6ff 81%);border-radius:4px;overflow:hidden}
+.fitting canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.fitting canvas:active{cursor:grabbing}
+.turntable{display:flex;align-items:center;justify-content:space-between;position:absolute;bottom:0;left:0;right:0;padding:8px 11px;font:14px Cond;text-transform:uppercase;letter-spacing:.04em;pointer-events:none;color:var(--ink)}
+.turntable span{color:white;background:#0e314fb0;padding:5px 8px;border-radius:3px}
+.turntable button{background:#0e314f;color:var(--paper);font:14px Cond;letter-spacing:.04em;padding:6px 11px;pointer-events:auto;border-radius:3px}
+.turntable button:hover{background:#1b5378}
+@media(max-width:820px){#dialog.equipment:has(.fitting){width:min(520px,100%);display:flex;flex-direction:column;gap:14px}.fitting{order:2;min-height:clamp(248px,41vh,384px)}}
 .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
 .tile{flex-direction:column;gap:8px;padding:14px 4px 11px;background:#204564;border:2px solid transparent;border-radius:4px;color:var(--paper)}
 .tile .icon{width:44px;height:44px;stroke-width:1.5}
