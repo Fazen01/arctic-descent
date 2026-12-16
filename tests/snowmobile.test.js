@@ -52,7 +52,7 @@ test('marker posts stand beside the trails on the real ground, only where the el
  // The map lines are the same trails, cut where the data ends.
  for(const line of trailLines())for(const pt of line.pts)assert.ok(covered(pt[0],pt[1]));
 });
-test('a ride starts at a standstill below the finish of the chosen piste and never ends by itself',()=>{
+test('a ride starts at a standstill near the finish of the chosen piste and never ends by itself',()=>{
  for(const t of trails){
    const c=openCourse(t),at=snowmobileStart(c),p=newSnowmobile(c);
    assert.ok(Math.hypot(at.east-c.finish[0],at.north-c.finish[1])<40,t.name);
@@ -67,6 +67,22 @@ test('a ride starts at a standstill below the finish of the chosen piste and nev
  const c=openCourse(trails[0]),p=newSnowmobile(c);
  run(stepSnowmobile,c,p,gas,12);
  assert.ok(p.dist>100&&!p.done&&p.where===null);
+});
+test('partial throttle, brake modulation, tail drift and suspension settle predictably',()=>{
+ const c=field(()=>500);
+ for(const mode of modes){
+   const half=onField(c,mode),full=onField(c,mode);
+   run(stepSnowmobile,c,half,{tuck:.5},3);
+   run(stepSnowmobile,c,full,gas,3);
+   assert.ok(half.speed>0&&half.speed<full.speed*.7);
+   run(stepSnowmobile,c,full,{tuck:true,steer:1},.75);
+   assert.ok(full.vehicle.slide<-.2);
+   run(stepSnowmobile,c,full,{brake:.32},2);
+   assert.ok(Math.abs(full.vehicle.slide)<.03&&Math.abs(full.vehicle.brake-.32)<.001);
+   assert.ok(Number.isFinite(full.vehicle.compression)&&full.vehicle.compression>0);
+   run(stepSnowmobile,c,full,{},1);
+   assert.ok(Math.abs(full.vehicle.compression)<.001);
+ }
 });
 test('throttle, top speed, braking and reverse on level packed snow',()=>{
  const top={};
@@ -208,11 +224,11 @@ test('the edge of the elevation data stops it, and it can back away',()=>{
    const events=run(stepSnowmobile,c,p,gas,30);
    assert.ok(events.includes('edge')&&events.includes('wall'),mode+' is warned and stopped: '+[...new Set(events)]);
    assert.equal(p.speed,0);
-   assert.ok(p.edge>=vehicleRules.wall-1&&p.edge<vehicleRules.wall+3,mode+' stops '+p.edge+' m inside');
+   assert.ok(p.boundary>=vehicleRules.wall-1&&p.boundary<vehicleRules.wall+3,mode+' stops '+p.boundary+' m inside');
    assert.ok(!p.done&&p.vehicle.wall);
-   const here=p.edge;
+   const here=p.boundary;
    run(stepSnowmobile,c,p,stop,5);
-   assert.ok(p.edge>here+5,mode+' backs away from the edge');
+   assert.ok(p.boundary>here+5,mode+' backs away from the edge');
    assert.ok(!p.vehicle.wall);
  }
 });

@@ -12,7 +12,7 @@ export function field(height,o={}){
   fallLine(x,s,d=4){const gx=(height(x+d,s)-height(x-d,s))/(2*d),gs=(height(x,s+d)-height(x,s-d))/(2*d);return {yaw:atan2(-gx,-gs),steep:hypot(gx,gs)}},
   begin(p){p.line=p.yaw=0;Object.assign(p,{dist:0,steep:0,where:null,east:far,north:far,heading:0,toGo:1e6,edge:1e5})},
   place(p,east,north,heading=0,speed=0){p.x=east-far;p.s=north-far;p.line=p.yaw=heading;p.y=p.ground=height(p.x,p.s);p.lift=p.air=0;p.vy=-13;p.speed=speed},
-  arrive(p){p.east=p.x+far;p.north=p.s+far;p.heading=p.yaw;p.edge=1e5;p.toGo=1e6;return false}};
+  arrive(p){p.east=p.x+far;p.north=p.s+far;p.heading=p.yaw;p.boundary=1e5;p.toGo=1e6;return false}};
 }
 // Run a vehicle for `seconds` with a fixed input or a function of the run state. Returns the events seen.
 export function run(step,c,p,input,seconds){

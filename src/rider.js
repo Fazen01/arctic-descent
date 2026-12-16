@@ -3,9 +3,10 @@ import {clamp,ease,mix} from './ski.js';
 import {makeBoardLook,boardStance} from './boardlook.js';
 import {makeRocketLook} from './rocketlook.js';
 import {makeSeatLook,machineFrame} from './seatlook.js';
-import {buildKit,coatColours,glass,lensFinish} from './kit.js';
+import {buildKit,guestLook,glass,lensFinish} from './kit.js';
 import {fabricFinish} from './tailoring.js';
 import {mounts} from './machines.js';
+import {engagement} from './lifts.js';
 
 const v=(x,y,z)=>new T.Vector3(x,y,z),up=v(0,1,0);
 function group(parent,...xyz){
@@ -70,23 +71,18 @@ export function makeRider(parent,ghost=false,guest=false){
    whole.castShadow=!ghost;g.add(whole);fused.push(geometry);
   }
  }
- // Gives the rider a coat of another colour (the other riders on the slope, ridersview.js). The
- // jacket has three tones: the cloth, its highlights and its shaded folds.
- const jacket=coatColours,paper=new T.Color(0xffffff),ink=new T.Color(0x000000);
- function dress(coat){
-  const tone=shade=>new T.Color(coat).lerp(shade>0?paper:ink,Math.abs(shade));
-  const helmet=[0x132030,0xf5f2eb,0x353b47,0x1d2c49,0x901e28,0xee712f][coat%6];
-  const colours=new Map(jacket.map(([col,shade])=>[col,tone(shade)]));
-  colours.set(0xd4e915,new T.Color(helmet));
-  colours.set(0xb3d723,new T.Color(coat%2?0x1e2736:0x343d4a));
-  colours.set(0x0c1a29,tone(coat%3?-.79:-.34));
-  colours.set(0x0b121d,new T.Color(coat%3?0x101827:0x283241));
-  for(const [col,t] of colours)if(!ghost)palette.get(col)?.color.copy(t);
+ // Only guest garments change palette. The player keeps their outfit.
+ function dress(coat,id=coat){
+  if(ghost||!guest)return;
+  const {height,width,colours}=guestLook(coat,id);
+  root.scale.set(width,height,height);
+  head.scale.setScalar(height>1?.942:1.04);
+  for(const [col,t] of colours)palette.get(col)?.color.setHex(t);
   for(const geometry of fused){
    const c=geometry.attributes.color;
    for(const span of geometry.userData.spans){
-    const t=colours.get(span.tint);
-    if(!t||ghost)continue;
+    if(!colours.has(span.tint))continue;
+    const t=new T.Color(colours.get(span.tint));
     for(let i=span.start;i<span.start+span.count;i++)c.setXYZ(i,t.r,t.g,t.b);
     c.needsUpdate=true;
    }
@@ -122,9 +118,6 @@ export function makeRider(parent,ghost=false,guest=false){
  const stiff=[];
  root.traverse(o=>{if(o.isGroup&&o!==root&&!o.userData.loose)stiff.push(o)});
  stiff.forEach(fuse);
- // Values that ease from frame to frame (no time step is passed in): how far the rider has
- // settled onto a chair, and onto the bar or button of a drag lift.
- let sit=0,towed=0;
  const pivot=v(0,0,0),axis=v(0,1,0);
  // Convert the physics joints to the existing model's local frame. Keep
  // the bindings with the boots and blend to the normal stance on recovery.
@@ -201,10 +194,11 @@ export function makeRider(parent,ghost=false,guest=false){
   const {x,s,y,yaw}=p,L=p.onLift||null,down=clamp(p.down||0,0,1);
   // On a snowmobile or a sled the rider sits on the machine (machines.js) until thrown off it.
   const V=p.vehicle||null,mount=V&&down<=.03?mounts[V.kind]:null,board=p.gear==='board'&&!V;
-  const tuck=p.tuck||0,crash=mount?0:Math.min(p.crash||0,1.5),spring=p.spring||0,time=p.time||0,speed=p.speed||0;
-  const chair=!!L&&L.kind==='chair'&&!!L.seated,tow=!!L&&L.kind!=='chair'&&L.phase==='ride';
-  sit+=((chair?1:0)-sit)*.14;towed+=((tow?1:0)-towed)*.14;
-  if(sit<.002)sit=0;if(towed<.002)towed=0;
+  const crash=mount?0:Math.min(p.crash||0,1.5),spring=p.spring||0,time=p.time||0,speed=p.speed||0;
+  // Forward on flat snow means pole and skate. Blend into the racing
+  // tuck only once the skis are gliding fast enough to carry the rider.
+  const tuck=(p.tuck||0)*(board||mount||L?1:ease(3.1,7.4,speed));
+  const taken=engagement(L),sit=L?.kind==='chair'?taken:0,towed=taken-sit;
   // On a lift p.air only tells the camera how high the chair hangs: the rider is not flying.
   const air=L||mount?0:p.air||0;
   // On a board the lean tips the whole rider onto an edge instead of shifting the hips.
@@ -214,14 +208,23 @@ export function makeRider(parent,ghost=false,guest=false){
   const sprawl=down;
   const flight=clamp(air*1.1,0,1);
   const [east,north]=c.xy(x,s);
-  root.position.set(east,y+.035,-north);
+  root.position.set(east,y+.035+.665*sit*(1-root.scale.y),-north);
   const tilt=Math.atan((c.height(x+.5*Math.sin(yaw),s+.5*Math.cos(yaw))-c.height(x-.5*Math.sin(yaw),s-.5*Math.cos(yaw))));
   // On a chair the rider sits square to it and looks around with shoulders and head.
   // The skis still edge across the travel direction when skidding.
   const drift=p.exploring&&!board&&!V&&!down?(p.turn||0)*(.082+brake*.41+(p.skid||0)*.32)*(1-flight):0;
-  const facing=yaw+drift-flight*.16-(L?.look||0)*.6*sit;
+  // In free ski yaw is relative to the open mountain, not the cable.
+  // Blend toward the actual carrier heading as the rider sits down.
+  const across=sit&&L.bearing!=null?c.bearing(s)+yaw-L.bearing:yaw;
+  const facing=yaw-sit*Math.atan2(Math.sin(across),Math.cos(across))+drift-flight*.16;
   root.rotation.set((clamp(tilt,-.59,.42)*(1-flight)-.068*flight)*(1-sit),-c.bearing(s)-facing,.025*flight,'YXZ');
-  if(mount)machineFrame(p,c,root.position,root.quaternion);
+  if(mount){
+   machineFrame(p,c,root.position,root.quaternion);
+   if(V.kind==='snowmobile'){
+    root.translateY(-(V.compression||0));
+    root.rotateX(.035*(V.throttle||0)-.04*(V.brake||0));
+   }
+  }
   // Flips (tricks.js): turn the whole rider about the hips. pitch is positive in a
   // backflip, roll is positive in a side flip to the right.
   if(!mount&&(p.pitch||p.roll)){
@@ -246,11 +249,15 @@ export function makeRider(parent,ghost=false,guest=false){
   const loose=down?(p.pitchRate===undefined?.5*fold:clamp(rate/6,0,1)*ease(0,.15,down)):0,clock=p.wreck?.time??time;
   const flail=(i,k=1)=>loose*(.6*Math.sin(clock*(9.1+2.3*i)*k+i*1.7)+.4*Math.sin(clock*(15.7-1.9*i)*k+i*4.1));
   // Skating off from a standstill: push from ski to ski and pole with both arms.
-  const approach=L?.phase==='approach';
-  const skate=(L&&!approach)||board||p.vehicle||p.crash?0:ease(5.2,2.4,speed)*ease(.3,1.2,speed)*(1-brake)*(1-flight)*(1-ease(0,.1,down));
-  const stride=approach?time*5:(p.dist??s)*1.9,kick=Math.sin(stride),push=.5-.5*Math.cos(stride*2);
+  const approach=L?.phase==='approach'||L?.phase==='wait';
+  const effort=approach?1:p.exploring?p.tuck||0:1;
+  const skate=(L&&!approach)||board||p.vehicle||p.crash?0:effort*ease(5.4,2.7,speed)*ease(.12,.97,speed)*(1-brake)*(1-flight)*(1-ease(0,.1,down))*(1-sit-towed);
+  const stride=L?.phase==='wait'?(L.r??0)*1.83:approach?time*4.2:(p.dist??s)*1.83;
+  const kick=Math.sin(stride),push=kick*kick,recover=Math.max(0,-Math.sin(stride*2));
   // A snowboarder: e is the edge the board is on (1 toes, -1 heels), ahead is 1 riding regular, -1 switch.
-  const e=board?clamp(p.edge??(p.lean||0)*Math.cos(p.stance||0),-1,1):0,ahead=Math.cos(p.stance||0);
+  const checking=board&&!L&&!down?(p.brake||0)*(1-flight)*(1-(p.swung||0)):0;
+  const e=board?mix(clamp(p.edge??(p.lean||0)*Math.cos(p.stance||0),-1,1),-.8,checking):0;
+  const ahead=Math.cos(p.stance||0)*(1-sit)*(1-.76*checking);
   // A grab (tricks.js). A rider from ski.js says when it grabs (p.grab) and what (p.grabKind);
   // a model without that state, such as a ghost, reaches for the board in any big air.
   const G=p.grabKind||null,grab=(1-down)*(p.grab!==undefined?p.grab:board?ease(.7,1.7,air)*(1-curl):0);
@@ -260,21 +267,25 @@ export function makeRider(parent,ghost=false,guest=false){
   if(board)flex+=.085-.07*(1-ease(.4,4,speed))*(1-flight)+.07*Math.max(0,-e)+.03*Math.max(0,e)+.1*grab;else flex+=.13*grab;
   flex*=1-.55*towed;
   const idle=(1-ease(.4,4,speed))*(1-flight)*(1-sprawl)*(1-sit)*(1-towed);
-  const hip=v(lean*.24+.05*skate*kick,.87+.057*idle-flex,board?.03-.1*e:.087+.08*tuck);
+  const hip=v(lean*(.24+.054*carve)-.092*skate*kick,.87+.057*idle-flex-.063*checking,board?.03-.1*e:.087+.08*tuck);
   hip.lerp(v(0,.665,.07),sit);
   // Seated on a machine: hips on the seat, leaning into the turn with it.
   const sway=mount?(p.lean||0)*mount.lean:0;
-  if(mount)hip.set(mount.hip[0]+sway*.09,mount.hip[1]-.03*Math.min(1,spring),mount.hip[2]);
+  if(mount){
+    const shift=V.kind==='snowmobile'?Math.min(1,Math.abs(V.load||0)/9):0;
+    hip.set(mount.hip[0]+sway*(.09+.19*shift),mount.hip[1]-.03*Math.min(1,spring)+.064*shift,mount.hip[2]-.045*shift);
+  }
   body.position.copy(hip);
   const rest=idle;
   const skiing=(1-rest)*(1-flight)*(1-sprawl)*(1-sit)*(1-towed)*(board||mount?0:1);
   // Stay flexed over the boots. Pressure builds on the downhill ski,
   // then releases as the edges change and the inside ski leads.
   const loading=skiing*(.5*carve+.5*Math.abs(lean));
-  let bow=-.415+.33*rest-.067*loading-.394*tuck-.16*flight-.22*spring-.36*curl-.1*skate*push+.42*flail(4)+.2*fold;
+  let bow=-.415+.33*rest-.067*loading-.394*tuck-.16*flight-.22*spring-.36*curl+.42*flail(4)+.2*fold;
+  bow=mix(bow,-.22-.24*push,skate);
   if(board)bow+=.08+.1*Math.max(0,e)-.2*Math.max(0,-e)-.2*grab;else bow-=.3*grab;
   bow=mix(mix(bow,-.1,towed),.09,sit);
-  if(mount)bow=mount.bow-.16*tuck-.05*Math.min(1,spring);
+  if(mount)bow=mount.bow-.16*tuck-.05*Math.min(1,spring)+.13*(V.brake||0);
   body.rotation.set(bow,drift*.64+.22*lean+(board?.42*ahead:0)+.5*flail(5)-(L?.look||0)*.3*sit,-.19*lean+.12*crash*Math.sin(crash*13)*(1-down)-.55*sway,'ZXY');
   head.position.y=.655+.034*tuck;
   head.rotation.x=mix(.33-.262*rest+.31*tuck-.34*curl+.3*flail(6),-.08,sit);
@@ -282,30 +293,47 @@ export function makeRider(parent,ghost=false,guest=false){
   if(mount){head.rotation.x=-bow*.7;head.rotation.y=-(V.steer||0)*.3}
   // In a flip or a grab the feet come up toward the hips, and a board comes with them.
   const tucked=.24*curl+.07*high+(board?.16:.3)*grab;
-  boardLook.raise(tucked);
+  boardLook.raise(tucked,sit);
   for(const m of limbs){
    const {side,hand}=m,i=side>0?1:0;
    const shift=side*lean,drive=side*kick;
    const foot=board?v(side*boardStance,.03+tucked,0):v(side*(.17+.115*brake+.035*flight+.026*loading),flight*(.1+.065*side)+tucked,-(.091+.084*skiing)*shift-.04*curl);
-   const turn=v(flight*(.17+.12*side)+side*.3*sprawl*(1-lying),side*brake*.25-side*flight*.08+side*(.75*sprawl+.6*lying)*wide,-lean*.27);   // the ski: tip up, toe in, on edge
+   // Leave room between the wide shovels even in a full snowplough.
+   const turn=v(flight*(.17+.12*side)+side*.3*sprawl*(1-lying),side*brake*.208-side*flight*.08+side*(.75*sprawl+.6*lying)*wide,-lean*.27);   // the ski: tip up, toe in, on edge
    if(!board){
+    if(skate){
+     // Transfer weight over the gliding foot. Unload the other ski only
+     // on its way back in, then set it flat before the next push.
+     const extension=Math.max(0,drive),lift=drive>0?recover*recover:0;
+     foot.x+=side*skate*(.128*extension-.04*Math.max(0,-drive));
+     foot.z+=skate*.155*drive;
+     foot.y+=skate*.072*lift;
+     turn.x-=.057*skate*lift;
+     turn.y-=side*skate*(.045+.215*extension);
+     turn.z+=side*skate*.195*extension*(1-lift);
+    }
+    if(!mount&&sit<1&&flight<1&&!down){
+     // Load the downhill edge, with the inside boot slightly ahead.
+     // Match the snow across the stance instead of floating above it.
+     const dx=foot.x*Math.cos(facing),ds=-foot.x*Math.sin(facing);
+     foot.y+=clamp(c.height(x+dx,s+ds)-c.height(x,s),-.14,.14)*(1-flight);
+     turn.z-=lean*.23*carve;
+     foot.y+=.045*Math.abs(turn.z)*skiing;
+    }
     if(sprawl){
      foot.x+=side*(.15+.1*flail(i))*sprawl*wide;foot.z+=(side*.26+.3*flail(i,1.3))*sprawl;foot.y+=.22*Math.abs(flail(i,.7));
      // At rest: one knee up when lying face up, one heel up when face down.
      if(side>0)foot.y+=.2*lying*Math.max(0,onBack);else{foot.z+=.3*lying*Math.max(0,-onBack);foot.y+=.08*lying*Math.max(0,-onBack)}
      turn.x+=.8*flail(i+2);turn.y+=.9*flail(i,.6);
     }
-    if(skate){
-     // The pushing ski goes out and back on its edge, the other glides ahead.
-     foot.x+=side*.08*skate*Math.max(0,drive);foot.z+=.15*skate*drive;foot.y+=.03*skate*Math.max(0,drive-.6);
-     turn.y-=side*.128*skate;turn.z+=side*.12*skate*Math.max(0,drive);
-    }
+    m.recovery=skate&&drive>0?recover*recover*skate:0;
     if(sit){
      // Legs hang from the chair, skis tipped up a little and swinging.
      foot.lerp(v(side*.13,.1+.012*Math.sin(time*1.7+side),-.37),sit);
      turn.lerp(v(.2+.05*Math.sin(time*1.3+side*1.1),-side*.05,0),sit);
     }
    }
+   if(board&&sit){foot.y+=.088*sit;foot.z-=.37*sit}
    if(mount){
     // Feet on the running boards or foot rests; pushing a sled along, they paddle on the snow.
     foot.set(side*mount.foot[0],mount.foot[1],mount.foot[2]);turn.set(0,-side*.12,0);
@@ -330,8 +358,8 @@ export function makeRider(parent,ghost=false,guest=false){
     b.x+=.048*e;b.y+=.083*e*lead;d.z-=.105*e*lead;
    }else{
     b.add(v(side*(.144-.088*tuck+.07*flight+.2*sprawl*wide+.08*high),-.24+.08*tuck+.09*flight-.055*shift+.22*sprawl+.1*high,.082+.04*tuck));
-    d.set(side*(.042-.125*tuck+.09*flight+.17*sprawl*wide),-.091+.23*tuck+.052*flight+.2*sprawl+.07*high-.07*carve*shift+.05*pop*Math.max(0,inside)+.1*skate*Math.cos(stride*2),
-      -.253-.047*tuck+.115*shift-.1*pop*Math.max(0,inside)-.16*skate*Math.cos(stride*2));
+    d.set(side*(.042-.125*tuck+.09*flight+.17*sprawl*wide),-.091+.23*tuck+.052*flight+.2*sprawl+.07*high-.07*carve*shift+.05*pop*Math.max(0,inside),
+      -.253-.047*tuck+.115*shift-.1*pop*Math.max(0,inside));
    }
    if(sprawl){
     b.x+=side*.16*flail(i+2);b.y+=.3*Math.abs(flail(i+2,.8));b.z+=.2*flail(i+3,1.2);
@@ -354,11 +382,21 @@ export function makeRider(parent,ghost=false,guest=false){
      d.lerp(v(side*.124,.924,-.321),.95*rest);
      b.lerp(joint(a,d,.289,.271,v(side*.48,-.55,.7)),.86*rest);
    }
+   if(skate){
+     // Both wrists pass the hips as the legs extend. The baskets clear
+     // the snow as the hands come forward for the next plant.
+     d.lerp(v(side*(.32+.061*push)+hip.x*.63,1.145-.263*push+.047*recover,-.485+.60*push),skate);
+     b.lerp(joint(a,d,.288,.272,v(side*.66,-.16,.65)),skate);
+   }
    // Hands that hold on to something: the lap on a chair, the bar or button of a drag lift, the knees in a
    // flip, the edge of the board in a grab.
    let hold=null,grip=0;
    if(sit){hold=v(side*.16,hip.y+.14,hip.z-.3);grip=sit}
-   if(towed>grip&&(L.kind==='platter'||side>0)){hold=L.kind==='platter'?v(side*.045,1.2+side*.05,-.305-side*.04):v(.33,1.08,-.02);grip=towed}
+   if(towed>grip&&(L.kind==='platter'||side>0)){
+     hold=L.kind==='platter'?v(side*.033,1.14+side*.065,-.29-side*.05):v(.33,1.075,-.026);
+     if(board)hold.applyAxisAngle(up,Math.PI/2);
+     grip=towed;
+   }
    if(curl>grip){hold=knee.clone().add(v(side*.07,-.05,-.07));grip=curl}
    // On a board the leading or the rear hand takes the toe or the heel edge between the feet.
    // On skis a hand takes the ski on its own side under the boot, or reaches across to the other one.
@@ -383,24 +421,29 @@ export function makeRider(parent,ghost=false,guest=false){
    hand.quaternion.identity();
    pose(m.upper,a,b);pose(m.arm,b,d);
    // Poles: swept back in a tuck, planted at the start of a turn, laid along the legs on a chair.
-   const swing=v(-.82-.41*tuck-.26*flight+.25*shift+.5*pop*Math.max(0,inside)+.32*skate*Math.cos(stride*2),side*(.05+.19*tuck),side*(.21+.21*flight+.8*sprawl+flail(i+4)));
+   const swing=v(-.82-.41*tuck-.26*flight+.25*shift+.5*pop*Math.max(0,inside),side*(.05+.19*tuck),side*(.21+.21*flight+.8*sprawl+flail(i+4)));
    if(lying)swing.lerp(v(.3*onBack-.7*(1-wide),0,side*1.25*wide),lying);   // dropped flat on the snow
-   if(rest&&!mount)swing.lerp(v(.31,0,side*.305),rest);
+   if(rest&&!mount)swing.lerp(v(-.53,0,side*.305),rest);
    swing.lerp(v(.95,0,side*.12),sit);
-   if(towed)swing.lerp(v(-1.15,0,side*.08),towed);
+   // Carry the poles together, baskets out to the left of the skis.
+   if(towed)swing.lerp(v(.24,0,-1.08+side*.047),towed);
    // Keep the baskets above the snow even when braking or planting.
    if(!board&&!mount&&!L&&down===0&&air===0){
      // Sweep the baskets out around the boots as a planted pole goes
      // behind the rider. Flipping the pitch sign would snap it across.
      const reach=clamp((d.y+.035)/1.224,0,1);
      const planted=Math.acos(clamp(reach/Math.cos(swing.z),0,1));
-     swing.x+=rest*(Math.max(.31,planted)-.31);
+     swing.x=Math.min(swing.x,-planted);
      const lateral=Math.acos(clamp(reach/Math.max(.01,Math.cos(swing.x)),0,1));
      swing.z=side*Math.max(lateral,Math.abs(swing.z));
    }
+   if(skate){
+     const plant=Math.acos(clamp((d.y+.035)/(1.224*Math.cos(.16)),0,1));
+     swing.lerp(v(-plant-.27*recover,0,side*.16),skate);
+   }
    m.pole.rotation.set(swing.x,swing.y,swing.z,'ZXY');
   }
-  if(board)boardLook.pose(p);
+  if(board)boardLook.pose(p,sit,checking);
   else if(p.stance)root.quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,-p.stance));   // skis spinning a 360 (tricks.js)
   if(wreck)tumble(p,c,wreck.body,amount,board);
   for(const limb of limbs){

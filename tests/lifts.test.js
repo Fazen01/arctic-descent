@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {readFileSync as read} from 'node:fs';
 import {loadTerrain,elevation,route} from '../src/earth.js';
 import {trails,measureTrails} from '../src/ski.js';
-import {lifts,liftCourse,liftGeometry,newLiftRide,stepLift,skipLift,junction,trailEnd,liftHeights,liftMotion,liftProgress} from '../src/lifts.js';
+import {lifts,liftCourse,liftGeometry,newLiftRide,stepLift,skipLift,junction,trailEnd,liftHeights,liftMotion,liftProgress,cableSlots,passenger,engagement} from '../src/lifts.js';
+import {passengerLook} from '../src/passengers.js';
+import {towAt,towSpans} from '../src/terrain.js';
 
 loadTerrain(read(new URL('../assets/terrain.bin',import.meta.url)));
 measureTrails();
@@ -11,7 +13,7 @@ const osm=JSON.parse(read(new URL('../assets/pistes-osm.json',import.meta.url)))
 // Name, kind, mapped length and the heights of the two stations.
 const reference=[
  ['Solliften','platter',475,603,687],['Katterjåkkliften','platter',1043,517,662],
- ['Nedre stolliften','chair',731,524,784],['Nordalsliften','tbar',1202,602,898],
+ ['Nedre stolliften','chair',731,524,784],['Nordalsliften','platter',1202,602,898],
  ['Övre stolliften','chair',607,740,899],['Vinkelliften','tbar',877,681,877]
 ];
 function ride(course,input={},limit=120*900){
@@ -23,6 +25,22 @@ function ride(course,input={},limit=120*900){
  }
  return {p,events,seconds:steps/120};
 }
+test('worn tracks follow the uphill carriers of every surface lift, including between pylons',()=>{
+ const spans=towSpans(),out=new Float32Array(3);
+ assert.equal(spans.length,lifts.filter(l=>l.tow).reduce((n,l)=>n+liftGeometry(l).n,0));
+ for(const lift of lifts){
+   const g=liftGeometry(lift);
+   for(let i=0;i<g.n;i++){
+     const r=(i+.5)*g.step,car=g.position(1,r);
+     towAt(spans,car.x,car.y,out);
+     if(!lift.tow){assert.equal(out[2],0);continue}
+     assert.ok(Math.abs(out[0])<.05&&Math.abs(out[1]-r)<.05&&out[2]>5,lift.name+' span '+i);
+     const back=g.position(-1,r);
+     towAt(spans,back.x,back.y,out);
+     assert.ok(Math.abs(out[0])>3.9,'the return strand has no worn lane');
+   }
+ }
+});
 test('the six real lifts are present with their mapped names, types and lengths',()=>{
  assert.equal(lifts.length,6);
  for(const [name,kind,length,bottom,top] of reference){
@@ -34,6 +52,49 @@ test('the six real lifts are present with their mapped names, types and lengths'
    // The line is the one in the map data, untouched.
    const source=osm.lifts.find(l=>l.name===name);
    assert.deepEqual(route([lift.id]).pts,source.points);
+ }
+});
+test('one identity per moving carrier across towers and frame boundaries',()=>{
+ for(const lift of lifts){
+   const course=liftCourse(lift),clock=4.37,p=newLiftRide(course,clock),L=p.onLift;
+   const rider=L.serial+3,look=passengerLook(lift,rider);
+   let last=null;
+   for(let i=0;i<420;i++){
+     const slots=cableSlots(lift,Math.floor(i/92)*51,clock+i/10,L,170);
+     assert.ok(!slots.some(s=>s.id===L.serial),'never draw a second rider on our carrier');
+     const other=slots.find(s=>s.id===rider);
+     assert.deepEqual(passengerLook(lift,other.id),look);
+     assert.ok(Math.abs(other.u-L.u-3*L.spacing)<1e-8);
+     if(last!==null)assert.ok(Math.abs(other.u-last-liftMotion.speed/10)<1e-8);
+     last=other.u;
+     stepLift(course,p,{assist:true},.1);
+   }
+ }
+});
+
+test('other skiers and boarders use the same straight push and attachment as the player',()=>{
+ for(const lift of lifts){
+   const course=liftCourse(lift),p=newLiftRide(course,7.23),L=p.onLift;
+   let prev=L.r,between=0;
+   for(let i=0;i<2400&&L.phase==='wait';i++){
+     stepLift(course,p);
+     const actor=passenger(course,L.u,'board').onLift;
+     // Arrival time is up to the player. The guest may still be
+     // skating in while the player is waiting at the stop line.
+     if(actor.phase==='approach'){
+       assert.ok(actor.r<=L.r&&actor.lat===0&&L.v===0&&engagement(actor)===0);
+       continue;
+     }
+     assert.ok(Math.abs(L.r-actor.r)<1e-7&&L.lat===0);
+     assert.ok(Math.abs(passenger(course,L.u,'ski').speed-L.v)<1e-7);
+     assert.ok(Math.abs(L.east-actor.east)+Math.abs(L.north-actor.north)<1e-6);
+     assert.equal(engagement(L),engagement(actor));
+     assert.ok(L.r>=prev&&L.r-prev<=liftMotion.speed/120+.000001);
+     if(engagement(L)>0&&engagement(L)<1)between++;
+     prev=L.r;
+   }
+   assert.equal(L.phase,'ride');
+   assert.ok(between>80);
  }
 });
 for(const [name] of reference){

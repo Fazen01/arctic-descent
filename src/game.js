@@ -168,7 +168,7 @@ function refreshMap(){
  const r=route(t.ways),profile=Array.from({length:121},(_,i)=>[i*4,4+39*(t.start-elevation(...r.at(r.length*i/120)))/t.drop].join(',')).join(' ');
  $('profile').innerHTML='<span>'+distance(t.start)+'</span><svg aria-label="Elevation profile" viewBox="0 0 480 52" preserveAspectRatio="none"><polygon points="0,52 '+profile+' 480,52" fill="#68b7ed26"/><polyline points="'+profile+'" fill="none" stroke="#ffc147" stroke-width="2.6"/></svg><span>'+distance(t.end)+'</span>';
  const via=t.legs?t.legs.map(i=>trails[i].name).join(' → '):'';
- $('modeHelp').textContent=(via||levels[t.grade])+' · Ski anywhere. Slow down between the blue flags to board a lift.';
+ $('modeHelp').textContent=(via||levels[t.grade])+' · Ski anywhere. Slow down near a lift to board.';
  $('mountain').hidden=!show3D;
  $('mapView').innerHTML=show3D?icon('map')+' Piste map':'<svg width="28" height="16" viewBox="0 0 86 48"><use href="#i-mark"/></svg> 3D terrain';
  if(show3D){
@@ -186,11 +186,11 @@ function helpScreen(on=helpOn||(state==='paused'?(p.onLift?'lift':p.vehicle?.kin
  const set=controlsOf(on);
  helpOn=set.id;helpWith=using;
  const about={
-  ski:'Keep skiing across the whole resort. Slow down by the blue flags to catch a lift. Jump anywhere, then tap a direction in the air. Release before landing. Avalanche Escape is the only mode with slides.',
+  ski:'Keep skiing across the whole resort. Approach the lower wheel slowly from either side to catch a lift. Jump anywhere, then tap a direction in the air. Release before landing. Avalanche Escape is the only mode with slides.',
   board:'Rides like skis with one edge at a time: slower from edge to edge, a tighter arc, better in deep snow. Riding switch swaps the toe and heel sides.',
   sled:'No engine: the real slope moves it. Fastest on the groomed pistes, slow in deep snow. In Realistic physics a turn held at full lock tips it over.',
   snowmobile:'Drives anywhere the map reaches, up Nordalsfjäll too. The marked trails (red crosses on poles, orange on the map) are packed and fastest.',
-  lift:'Glide between the blue flags at walking speed. Follow the lift up and ski away from the top. Use the map to move to another station.'
+  lift:'Glide slowly towards the lower wheel from either side, or stop beside it. Follow the lift up and ski away from the top. Use the map to move to another station.'
  }[set.id];
  const tab=(action,key,id,name,active)=>'<button data-action="'+action+'" data-'+key+'="'+id+'" aria-pressed="'+active+'">'+name+'</button>';
  panel('help',close+'<h2 id="heading">How to play</h2>'+
@@ -354,7 +354,7 @@ function action(a,el){
   }
   case 'lift':if(p?.vehicle?.kind==='snowmobile')afoot=true;travelLift(lifts[+el.dataset.index]);break;   // the snowmobile stays behind
   case 'goto':{const foot=afoot||p?.vehicle?.kind==='snowmobile';pick(+el.dataset.index);racing=false;updatePicker();start(true,{foot,explore:exploring});break}
-  case 'skipLift':if(state==='paused')resume();if(state==='lift')skipLift(p);break;
+  case 'skipLift':if(state==='paused')resume();if(state==='lift')elapsed+=skipLift(p);break;
   case 'menu':main();break;
   case 'pause':pause();break;
   case 'resume':resume();break;
@@ -492,11 +492,9 @@ function boardLift(lift){
  const drag=lift.kind!=='chair';
  $('hint').innerHTML=hintHtml(controlRows('lift',{drag}),device());
  touchLabels('lift',{drag});clearInput();
- notice('Boarding '+lift.name,1.8);
 }
 function liftEvent(e){
- const drag=p.onLift.kind!=='chair';
- if(e==='board'){audio.play('jump');notice(drag?'Hold on · keep your skis in the track':'Sit back and enjoy the view',1.5)}
+ if(e==='board')audio.play('jump');
  if(e==='fall'){audio.play('hit');notice('Slipped off · catch the next one',1.7,'#ffb094')}
  if(e==='hook'){audio.play('jump');notice('Back on the lift',1)}
  if(e==='unload')notice('Gliding off the lift',1);
@@ -621,7 +619,7 @@ function drawHud(){
    const {metres,lift,arrow}=liftDirection(p);
    if(metres<=boardingDistance){
      const cue=$('boardHere');cue.hidden=false;
-     const verb=p.speed>walkingSpeed?'Slow down':'Glide between blue flags';
+     const verb=p.speed>walkingSpeed?'Slow down':'Glide toward lift';
      const label=verb+' · '+arrow+' '+lift.name+' '+distance(metres);
      if(cue.textContent!==label)cue.textContent=label;
    }
@@ -782,7 +780,7 @@ function keyAction(code,repeated=false){
  if(state==='lift'){
    if(code==='Escape'||code==='KeyP'){pause();return}
    if(code==='KeyC'){action('camera');return}
-   if(code==='Space'&&!repeated){skipLift(p);notice('Skipping to the top',1)}
+   if(code==='Space'&&!repeated){elapsed+=skipLift(p);notice('Skipping to the top',1)}
    return;
  }
  if(state==='ready'||state==='race'){
@@ -878,8 +876,8 @@ function drawRiders(){
 }
 function liftCue(){
  if(!p.exploring||p.done)return;
- const {lift,metres}=liftDirection(p);
- if(metres<7&&canBoard(p,lift))boardLift(lift);
+ const {lift}=liftDirection(p);
+ if(canBoard(p,lift))boardLift(lift);
 }
 // A lift ride. Holding tuck runs the whole scene as a time-lapse, so the other chairs keep pace.
 function liftFrame(dt){

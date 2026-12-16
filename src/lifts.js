@@ -3,7 +3,7 @@
 // Pure logic. No rendering, so the Node tests can exercise it.
 import osm from '../assets/pistes-osm.json' with {type:'json'};
 import {route,elevation,survey,katterTow} from './earth.js';
-import {newRun,clamp,mix} from './ski.js';
+import {newRun,clamp,mix,ease} from './ski.js';
 
 const {floor,ceil,sin,cos,atan2,hypot,abs,max,min,PI,exp}=Math;
 const kinds={chair_lift:'chair',drag_lift:'tbar',platter:'platter'};
@@ -14,7 +14,9 @@ export const liftMotion={speed:2.9,inset:34,offset:2.1,sag:.57,seat:2.935,
  spacing:{chair:32,tow:18},gap:{chair:50,tow:51},mast:{chair:11.18,tow:6.88},station:{chair:3.5,tow:3.2}};
 
 export const lifts=osm.lifts.map(l=>{
- const line=route([l.id]),kind=kinds[l.type]||'tbar';
+ // The survey only says drag_lift for Nordalsliften. Use a single
+ // rider button there and retain the double T on Vinkelliften.
+ const line=route([l.id]),kind=l.id===97207540?'platter':kinds[l.type]||'tbar';
  return {id:l.id,name:l.name,type:l.type,kind,tow:kind!=='chair',line,length:line.length,
    bottom:line.at(0),top:line.at(line.length)};
 });
@@ -60,16 +62,53 @@ export function liftCourse(lift,climate=0){
    center:()=>0,span:()=>w,lip:()=>0,geo:liftGeometry(lift)};
 }
 
+// Distances are measured along the loaded strand. Serial numbers move
+// with the cable, independent of the camera and the nearest tower.
+export const spacingOf=lift=>lift.tow?liftMotion.spacing.tow:liftMotion.spacing.chair;
+export const cableTravel=(time,spacing)=>time*liftMotion.speed+spacing/2;
+export const queueAt=-2.6;
+export const approachDuration=distance=>clamp(.49+distance*.31,.68,3.35);
+export const approachFraction=t=>t*(1+t-t*t);
+const slack=kind=>kind==='chair'?0:1.6;
+const startOfPush=kind=>3*queueAt+slack(kind);
+export function loadingPose(kind,u){
+ // Accelerate in the direction of the lift. The chair catches the
+ // skier a little beyond the wheel. The tow reaches the same spot
+ // with its grip already 1.6 m uphill of the button.
+ const t=clamp((u-startOfPush(kind))/(-4*queueAt),0,1);
+ return {r:queueAt*(1-2*t*t),v:liftMotion.speed*t,catch:t,ready:t>=1};
+}
+// The passenger, the handle and the chair all use distance along the
+// cable for their animation. Skipping frames cannot change the grip.
+export function engagement(L){
+ if(!L||L.phase==='approach'||L.phase==='fall'||L.phase==='done')return 0;
+ if(L.phase==='unload')return 1-clamp(L.off/1.6,0,1);
+ if(L.phase==='ride')return 1;
+ const t=clamp(((L.catch??0)-.66)/.34,0,1);
+ return t*t*(3-2*t);
+}
+export function cableSlots(lift,at,time,rider,reach){
+ const spacing=spacingOf(lift),here=rider?.id===lift.id?rider:null;
+ const travel=here?here.u-here.serial*spacing:cableTravel(time,spacing);
+ const slots=[];
+ for(let id=ceil((at-reach-travel)/spacing);id<=(at+reach-travel)/spacing;id++){
+   // On the approach the guest assigned to this carrier stays out of
+   // the queue. The player supplies the same grip once in position.
+   if(id===here?.serial&&here.phase!=='approach')continue;
+   slots.push({id,u:travel+id*spacing,empty:id===here?.serial||id===here?.vacant});
+ }
+ return slots;
+}
 // The ride. `clock` is the view's running time, which also drives the scenery
 // chairs, so the rider's own carrier keeps its place between them.
 // setup.gear ('ski' or 'board') is what the rider has on their feet, for the model.
 export function newLiftRide(course,clock=0,setup={}){
  const p=newRun(course,{gear:setup.gear}),{lift,geo}=course;
- const spacing=lift.tow?liftMotion.spacing.tow:liftMotion.spacing.chair;
- const phase=(clock*liftMotion.speed+spacing/2)%spacing;
+ const spacing=spacingOf(lift),travel=cableTravel(clock,spacing);
+ const serial=floor((startOfPush(lift.kind)-travel)/spacing);
  p.record=[];p.speed=0;
  p.onLift={id:lift.id,name:lift.name,kind:lift.kind,seated:false,phase:'wait',spacing,
-   u:phase-spacing,r:0,v:0,lat:1.7,vlat:0,look:0,off:0,falls:0,total:geo.total,clearance:0,slope:0,
+   serial,u:travel+serial*spacing,r:queueAt,v:0,lat:0,catch:0,vlat:0,look:0,off:0,falls:0,total:geo.total,clearance:0,slope:0,
    carrier:{x:0,y:0,z:0,angle:0,visible:false},grip:{x:0,y:0,z:0}};
  place(course,p);
  return p;
@@ -87,11 +126,12 @@ function place(course,p){
  }
  Object.assign(L.carrier,{x:car.x,y:car.y,z:car.z,angle:car.angle,visible:L.u>=-PI*radius&&L.u<geo.total+6&&L.off<2.8});
  const east=here.x+cos(here.angle)*L.lat,north=here.y-sin(here.angle)*L.lat;
- const ground=elevation(east,north),q=course.nearest(east,north);
+ const ground=elevation(east,north),q=course.nearest?.(east,north);
  if(q){p.x=q[0];p.s=q[1]}
  const riding=chair&&L.phase==='ride';
  // On a chair the rider sits just above the hanging seat. At the low station terminals that is the snow.
- p.y=riding?max(ground,here.z-liftMotion.seat-.55):ground;
+ const seated=chair?engagement(L):0;
+ p.y=ground+seated*max(0,car.z-liftMotion.seat-.55-ground);
  L.clearance=p.y-ground;L.seated=riding;
  // The chase camera rises with p.air*.76. Passing the clearance this way keeps it level with the chair.
  p.air=L.clearance>.02?L.clearance/.76:0;
@@ -101,11 +141,33 @@ function place(course,p){
  L.east=east;L.north=north;L.ground=ground;L.bearing=here.angle;
  Object.assign(L.grip,{x:car.x,y:car.y,z:car.z});
 }
+// A passer-by follows the same entry stroke, reach and cable geometry
+// as the player. Between stations they stay balanced on the tow.
+export function passenger(course,u,gear,empty=false){
+ const {geo,lift}=course,kind=lift.kind,start=startOfPush(kind);
+ const pose=loadingPose(kind,u),off=max(0,u-geo.total);
+ const duration=approachDuration(4),t=clamp(1+(u-start)/(duration*liftMotion.speed),0,1);
+ const phase=off?'unload':pose.ready?'ride':t<1?'approach':'wait';
+ const entering=1-approachFraction(t);
+ const L={id:lift.id,kind,phase,u,carrier:{},grip:{},off,look:0,
+   catch:pose.catch,r:pose.ready?u-slack(kind):pose.r-4*entering,lat:0};
+ const p={onLift:L,yaw:0,x:0,s:0,time:phase==='approach'?t*duration:u/liftMotion.speed,gear,
+   speed:pose.v+4*(1+2*t-3*t*t)/duration};
+ place(course,p);
+ if(empty){L.phase='wait';L.catch=0}
+ if(off){
+   const t=geo.towers.at(-1),r=liftMotion.offset,a=t.angle-min(PI,off/r);
+   Object.assign(L.carrier,{x:t.x+r*cos(a),y:t.y-r*sin(a),angle:a,visible:off<PI*r});
+ }
+ return p;
+}
 export const liftProgress=p=>clamp(p.onLift.r/p.onLift.total,0,1);
 export function skipLift(p){
  const L=p.onLift;
- if(L.phase==='unload'||L.phase==='done')return;
- L.phase='ride';L.u=L.total-.5;L.r=L.u-(L.kind==='chair'?0:1.6);L.v=liftMotion.speed;L.lat=L.vlat=0;p.crash=0;
+ if(L.phase==='unload'||L.phase==='done')return 0;
+ const advance=(L.total-.5-L.u)/liftMotion.speed;
+ L.phase='ride';L.catch=1;L.u=L.total-.5;L.r=L.u-(L.kind==='chair'?0:1.6);L.v=liftMotion.speed;L.lat=L.vlat=0;p.crash=0;
+ return max(0,advance);
 }
 // One step of dt seconds of lift time. Fast-forward calls this more often.
 // input.steer looks around on a chair and balances on a drag lift.
@@ -115,11 +177,11 @@ export function stepLift(course,p,input={},dt=1/120){
  if(L.phase==='done')return;
  p.time+=dt;p.crash=max(0,p.crash-dt);p.spring*=exp(-dt*8);
  const steer=clamp(input.steer||0,-1,1);
- if(L.phase!=='unload')L.u+=speed*dt;
+ L.u+=speed*dt;
  if(L.phase==='wait'){
-   // Stand beside the track until the rider's own carrier comes round, then step in.
-   L.v=0;L.lat=mix(L.lat,L.u>-5?0:1.7,1-exp(-dt*3));
-   if(L.u>=L.r){L.phase='ride';L.lat=0;p.events.push('board')}
+   const pose=loadingPose(L.kind,L.u);
+   L.r=pose.r;L.v=pose.v;L.catch=pose.catch;
+   if(pose.ready){L.phase='ride';L.r=L.u-slack(L.kind);p.events.push('board')}
  }else if(L.phase==='fall'){
    // The rider has let go and waits beside the track for the next bar.
    L.v=max(0,L.v-6*dt);L.r+=L.v*dt;
@@ -138,11 +200,15 @@ export function stepLift(course,p,input={},dt=1/120){
      // Cross slope of the real ground under the track pushes the skis sideways.
      const a=geo.position(1,L.r),e=a.x+cos(a.angle)*L.lat,n=a.y-sin(a.angle)*L.lat;
      const cross=(elevation(e+cos(a.angle),n-sin(a.angle))-elevation(e-cos(a.angle),n+sin(a.angle)))/2;
-     const want=input.assist?clamp(-L.lat*2.2-L.vlat*.8,-1,1):steer;
-     L.vlat+=(want*3.4-1.15*L.lat-clamp(cross,-.6,.6)*3.1-1.7*L.vlat)*dt;
+     // Relaxing the controls lets the tow draw the skis back into
+     // the groove. Deliberate steering still carries them across it.
+     const centring=input.assist?1:1-ease(.05,.87,abs(steer));
+     const want=input.assist?0:steer;
+     const tilt=clamp(cross,-.6,.6)*(3.1-2.04*centring);
+     L.vlat+=(want*3.4-(1.15+2.7*centring)*L.lat-tilt-(1.7+1.6*centring)*L.vlat)*dt;
      L.lat+=L.vlat*dt;
      if(abs(L.lat)>2.3){
-       L.phase='fall';L.falls++;L.u-=L.spacing;p.crash=1.35;p.events.push('fall');
+       L.phase='fall';L.falls++;L.serial--;L.u-=L.spacing;p.crash=1.35;p.events.push('fall');
      }
    }
    if(L.u>=L.total&&L.phase==='ride'){L.phase='unload';L.off=0;L.r=max(L.r,L.total-2.5);p.events.push('unload')}
@@ -155,7 +221,7 @@ export function stepLift(course,p,input={},dt=1/120){
  place(course,p);
  p.speed=L.v;p.top=max(p.top,p.speed);
  p.turn=p.lean=chair?0:clamp(L.vlat*.35+L.lat*.08,-.6,.6);
- p.yaw=chair?L.look*.9-.16:clamp(atan2(L.vlat,max(1,L.v)),-.5,.5);
+ p.yaw=chair?0:clamp(atan2(L.vlat,max(1,L.v)),-.5,.5);
  p.tuck=mix(p.tuck,chair&&L.seated?.3:0,1-exp(-dt*5));
  p.brake=0;p.off=false;
 }

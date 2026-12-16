@@ -1,6 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bakeRelief,basin,skyline,width,height,columns,rows} from '../src/relief.js';
+import {skyField} from '../src/daylight.js';
+
+test('sky exposure distinguishes a ridge from a gully without darkening a uniform pitch',()=>{
+ const n=96,centre=2*(n+1)*n/2;
+ function sample(z){
+   const bytes=skyField(z,n,12);
+   return [...bytes.slice(centre,centre+2)];
+ }
+ assert.deepEqual(sample((x,y)=>825+x*.25-y*.5),[0,0]);
+ const gully=sample((x,y)=>600+.29*Math.hypot(x,y));
+ const ridge=sample((x,y)=>600-.29*Math.hypot(x,y));
+ assert.ok(gully[0]>200&&gully[1]===0);
+ assert.ok(ridge[1]>200&&ridge[0]===0);
+ const bank=sample(x=>500+Math.max(0,x-78)*.6);
+ assert.ok(bank[0]>0&&bank[0]<gully[0]);
+});
 
 test('both mountain windows fit side by side and keep the signed slope of a plane',()=>{
  assert.equal(basin.east,skyline.west);

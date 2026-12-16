@@ -68,12 +68,16 @@ export function makeBoardLook(root,limbs,mesh){
  // Called after the rider's own pose is set, for a rider on a board. Tips rider and board
  // onto the edge they are carving on and turns them sideways to the line of travel.
  // (Shoulders, head and arms are posed in rider.js.)
- function pose(p){
-  lean.setFromAxisAngle(forward,-(p.lean||0)*.42);
-  turn.setFromAxisAngle(up,-PI/2-(p.stance||0));
+ function pose(p,sit=0,checking=0){
+  // A heel-side stop rotates the deck across the path of travel.
+  // The boots, bindings and board pivot together beneath the rider.
+  const stance=p.stance||0,heel=checking*(p.switch?-1:1);
+  lean.setFromAxisAngle(forward,-(p.lean||0)*(.42+.1*(p.carve||0))*(1-checking));
+  turn.setFromAxisAngle(up,(-PI/2-stance+heel*1.22)*(1-sit));
   root.quaternion.multiply(lean).multiply(turn);
+  if(checking)root.rotateX(.17*checking);
  }
  // The board comes up with the feet when the rider pulls them in (a grab or a flip).
- function raise(y){board.position.set(0,y,0);board.rotation.set(0,PI/2,0)}
+ function raise(y,sit=0){board.position.set(0,y+.088*sit,-.37*sit);board.rotation.set(0,PI/2,0)}
  return {wear,pose,raise,board};
 }

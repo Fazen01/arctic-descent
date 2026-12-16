@@ -14,6 +14,39 @@ function start(){
  c.place(p,...c.start,p.heading,5);
  return p;
 }
+test('slow approaches on both flanks work without a gate, passing traffic stays free',()=>{
+ for(const lift of lifts)for(const side of [-1,1]){
+   const q=queue(lift),angle=q.heading+side*Math.PI/2;
+   const approach=d=>({east:q.east-d*Math.sin(angle),north:q.north-d*Math.cos(angle)});
+   const p={...start(),...approach(7),heading:angle,speed:2.7};
+   assert.ok(canBoard(p,lift));
+   assert.ok(!canBoard({...p,heading:angle+Math.PI},lift));
+   assert.ok(!canBoard({...p,heading:q.heading},lift));
+   assert.ok(canBoard({...p,...approach(4),speed:0,heading:q.heading},lift));
+   const trip=board(c,p,lift,3);
+   let last=p;
+   while(trip.p.onLift.phase==='approach'){
+     const {east,north}=last;
+     trip.step({},stepSize);last=trip.p;
+     assert.ok(Math.hypot(last.east-east,last.north-north)<.075);
+   }
+   assert.ok(Math.hypot(last.east-q.east,last.north-q.north)<.001);
+ }
+});
+test('snowboard edge pressure stays separate from distance to the boundary in free ride',()=>{
+ for(const mode of ['fun','realistic'])for(const steer of [-1,1]){
+   const p=newRun(c,{gear:'board',mode});p.exploring=true;
+   c.place(p,...c.start,p.heading,12);
+   assert.equal(p.edge,0);
+   for(let i=0;i<100;i++){
+     simulate(c,p,{steer});
+     assert.ok(Math.abs(p.edge)<=1&&p.boundary>100);
+   }
+   assert.ok(p.edge*steer>.84);
+   for(let i=0;i<95;i++)simulate(c,p,{});
+   assert.ok(Math.abs(p.edge)<.06);
+ }
+});
 test('all six boarding lanes are local, slow, continuous and return the same rider',()=>{
  for(const lift of lifts){
    const p=start(),q=entrance(lift);

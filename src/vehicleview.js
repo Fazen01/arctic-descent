@@ -45,7 +45,7 @@ export function createVehicleView(view){
    for(const mesh of [pole,...arms]){mesh.castShadow=true;mesh.frustumCulled=false;posts.add(mesh)}
  }
 
- const position=new T.Vector3(),quaternion=new T.Quaternion();
+ const position=new T.Vector3(),quaternion=new T.Quaternion(),tail=new T.Vector3();
  let roost=1;
  function update(p,c){
    const V=p?.vehicle;
@@ -69,13 +69,15 @@ export function createVehicleView(view){
      mobileModel.set(V,p.time);
      // Under power the track throws a roost of snow out behind.
      if(grounded&&moving&&V.throttle>.25&&!V.reverse&&view.burst){
-       const dir=c.bearing(p.s)+p.yaw,out=-(2.5+p.speed*.25),at=spot((roost=-roost)*.12,-1.35);
-       view.burst(at[0],at[1]+.1,at[2],V.throttle>.7&&deep>.3?2:1,Math.sin(dir)*out,-Math.cos(dir)*out);
+       const dir=c.bearing(p.s)+p.yaw,out=-(1.4+p.speed*.18),at=spot((roost=-roost)*.12,-1.35);
+       const side=1.6*V.slide+roost*.53;
+       view.burst(at[0],at[1]+.035,at[2],V.throttle>.7&&deep>.3?3:1,Math.sin(dir)*out+Math.cos(dir)*side,-Math.cos(dir)*out+Math.sin(dir)*side);
      }
      if(grounded&&moving){
        marks[0].mark(spot(-.57,.55),spot(-.43,.55),deep);
        marks[1].mark(spot(.43,.55),spot(.57,.55),deep);
-       marks[2].mark(spot(-.2,-1.2),spot(.2,-1.2),deep);
+       const width=.2+.095*V.skid,offset=.13*V.slide;
+       marks[2].mark(spot(offset-width,-1.2),spot(offset+width,-1.2),deep);
      }else marks.forEach(e=>e.lift());
    }
    if(sledRoot.visible){
@@ -96,10 +98,23 @@ export function createVehicleView(view){
  // mode is the camera setting: 0 chase, 1 wide, 2 first person (left as it is).
  function aim(camera,p,c,mode){
    if(!p?.vehicle||mode===2)return;
-   camera.translateZ(p.vehicle.kind==='snowmobile'?1.5:.5);
-   camera.position.y+=p.vehicle.kind==='snowmobile'?.4:0;
+   const motor=p.vehicle.kind==='snowmobile';
+   camera.translateZ(motor?1.46:.5);
+   if(motor){
+     camera.position.y+=.42;
+     camera.rotateX(-.095+Math.max(0,Math.min(.265,p.vehicle.pitch*.59)));
+     camera.translateX(-.095*p.vehicle.slide);
+   }
    const q=c.nearest(camera.position.x,-camera.position.z);
    if(q)camera.position.y=Math.max(camera.position.y,c.height(q[0],q[1])+1.15);
+   if(motor){
+     // Keep the rear track above the hints on uphill starts. Measure in
+     // the current camera frame so this also works with a wide FOV.
+     tail.set(0,.06,1.4).applyQuaternion(quaternion).add(position);
+     camera.worldToLocal(tail);
+     const lower=Math.atan(.59*Math.tan(camera.fov*Math.PI/360));
+     camera.rotateX(Math.min(0,Math.atan2(tail.y,-tail.z)+lower));
+   }
  }
  return {update,hide,aim};
 }

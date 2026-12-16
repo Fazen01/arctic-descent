@@ -32,6 +32,33 @@ test('a knee or elbow sits at both bone lengths from the joints it connects',()=
  assert.ok(joint(a,b,.383,.383,b.clone().sub(a)).toArray().every(Number.isFinite));
 });
 
+test('the inside edges of the shovel tips stay apart in a full snowplough',()=>{
+ const model=posed({brake:1,speed:0});
+ for(const {ski,side} of model.parts.limbs){
+   ski.updateMatrix();
+   for(const [z,width] of [[-.978,.059],[-.93,.068],[-.88,.072]]){
+     const edge=new T.Vector3(-side*width,0,z).applyMatrix4(ski.matrix);
+     assert.ok(edge.x*side>.018,'ski tip crossed the centre line');
+   }
+ }
+});
+
+test('pushing off alternates unloaded skis without tucking or skating while coasting',()=>{
+ const state={exploring:true,speed:2.6,tuck:1};
+ const stroke=posed({...state,dist:Math.PI*.75/1.83}),next=posed({...state,dist:Math.PI*1.75/1.83});
+ for(const [m,i] of [[stroke,1],[next,0]]){
+   const lifted=m.parts.limbs[i],loaded=m.parts.limbs[1-i];
+   assert.ok(lifted.recovery>.95&&loaded.recovery===0);
+   assert.ok(lifted.ski.position.y>loaded.ski.position.y+.055);
+   assert.ok(m.parts.body.position.x*loaded.side>0,'over gliding foot');
+   assert.ok(hips(m)>hips(posed({tuck:1}))+.05);
+ }
+ const [l,r]=posed({...state,tuck:0,dist:1.28}).parts.limbs;
+ assert.equal(l.recovery+r.recovery,0);
+ assert.equal(l.ski.position.y,r.ski.position.y);
+ assert.equal(l.ski.position.x,-r.ski.position.x);
+});
+
 test('a skier crouches in a tuck, leans into a turn and skates away from a standstill',()=>{
  const stand=posed({}),tuck=posed({tuck:1});
  assert.ok(hips(tuck)<hips(stand)-.08,'lower in a tuck');
@@ -88,6 +115,12 @@ test('on a chairlift the rider sits, on a drag lift they stand and hold on',()=>
  const facing=m=>new T.Vector3(0,0,-1).applyQuaternion(m.root.quaternion);
  assert.ok(facing(looking).angleTo(facing(chair))<.35);
  assert.ok(Math.abs(looking.parts.head.rotation.y)>.4);
+ // Free ski stores yaw in the mountain frame, including on a chair.
+ for(const gear of ['ski','board']){
+   const seated=posed({gear,yaw:2.13,onLift:{kind:'chair',phase:'ride',bearing:2.13}});
+   assert.ok(facing(seated).angleTo(new T.Vector3(Math.sin(2.13),0,-Math.cos(2.13)))<.02);
+   if(gear==='board')assert.ok(seated.parts.deck.position.z<-.3);
+ }
  // Before the chair arrives and after getting off, the rider stands.
  const waiting=posed({onLift:{kind:'chair',seated:false,phase:'wait',look:0}});
  assert.ok(hips(waiting)>.75);
@@ -162,7 +195,14 @@ test('on a snowmobile or a sled the rider sits on the seat, feet on the rests an
  assert.notEqual(walking[0],walking[1]);
  // The models: the steering turns, the track runs, and every part is a sound shape.
  const mobile=makeSnowmobile(),sled=makeSled();
- const snapshot=model=>{model.group.updateMatrixWorld(true);const all=[];model.group.traverse(o=>all.push(...o.matrixWorld.elements));return all};
+ const snapshot=model=>{
+   model.group.updateMatrixWorld(true);const all=[];
+   model.group.traverse(o=>{
+     all.push(...o.matrixWorld.elements);
+     if(o.isInstancedMesh)all.push(...o.instanceMatrix.array);
+   });
+   return all;
+ };
  for(const [model,name] of [[mobile,'snowmobile'],[sled,'sled']]){
   model.set(vehicle(name),0,0);const straight=snapshot(model);
   model.set(vehicle(name,{steer:1}),0,0);const steered=snapshot(model);

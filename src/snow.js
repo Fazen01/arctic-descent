@@ -1,11 +1,13 @@
 import * as T from 'three';
 import {seeded} from './ski.js';
 import {occlusionGLSL} from './sun.js';
+import {daylightGLSL} from './daylight.js';
+import {snowSize,snowpack} from './snowpack.js';
 import {settlementGLSL} from './access.js';
 import {iceGLSL} from './ice.js';
 import {cragsGLSL} from './crags.js';
 
-// One tileable texture drives every snow detail. Red and green hold the slope
+// The fine grain is shared between surfaces. Red and green hold the slope
 // of a smooth drift field, blue its height and alpha loose grain for sparkle.
 export function snowField(size=256){
  const rnd=seeded(610),height=new Float32Array(size*size);
@@ -44,7 +46,7 @@ export const snowWeather={value:new T.Vector4()};
 // The rider's lamp after dark: where it is (east, south) and the way it points (east, south).
 export const snowLamp={value:new T.Vector4()};
 // Shader chunks, exported so the test can check that they still fit three's Lambert shader.
-const declare='varying vec3 snowGround;\nvarying vec4 snowLane;\n';
+const declare='varying vec3 snowGround,towLine;\nvarying vec4 snowLane;\nvarying float laneWeight;\n';
 const surface=`#include <color_fragment>
  float dist=length(vViewPosition);
  float closeup=1.-smoothstep(3.,34.,dist);
@@ -74,12 +76,28 @@ const surface=`#include <color_fragment>
  vec2 flow=vec2(dot(ground,vec2(.923,.384)),dot(ground,vec2(-.384,.923)));
  vec4 crustField=texture2D(snowMap,flow*vec2(.085,.61)+.073*mid.bg);
  float ledge=crustField.b+.25*(wind.b-.5)+.095*(fine.b-.5);
+ // One channel holds the contact shadow. The other follows the
+ // elongated snow tails downwind of exposed ledges.
+ vec2 baseUv=(ground-shadeCenter+(wind.rg-.5)*1.8)/896.+.5;
+ vec2 contact=texture2D(rockShade,baseUv).rg;
+ float drift=contact.g*(1.-smoothstep(165.,322.,dist))*rough;
+ float strip=powder*smoothstep(.062,.175,1.-vColor.b+.14*contact.r);
+ float grit=.41*wind.b+.33*mid.b+.26*bank.b+.22*(ledge-.5)+.15*(fine.a-.5);
+ float glaze=strip*smoothstep(.53,.71,grit)*(1.-drift);
+ float shale=strip*smoothstep(.693,.78,grit+.08*contact.r)*(1.-drift);
  float margin=.024+min(.16,fwidth(ledge));
  float hollowLip=smoothstep(.57-margin,.59,ledge)*(1.-smoothstep(.59,.62+margin,ledge));
  float windBed=smoothstep(.34,.75,bank.b+.37*(mid.b-.5))*(1.-smoothstep(8.,54.,dist));
  // Let the blown snow cross the grooming line in soft, uneven scallops.
  float broken=(dune.b-.5)*5.+(wind.b-.5)*1.8+(mid.b-.5)*.8;
  rough=smoothstep(-2.2,2.8,snowLane.y+broken);
+ // A much-used drag lift has a broad trough and polished twin ruts.
+ // Overlapping runs wander slightly as riders move on the tow.
+ float climb=towLine.y;
+ float lateral=towLine.x+.038*sin(.42*climb)+.028*(wind.b-.5);
+ float towMask=smoothstep(0.,5.,towLine.z)*(1.-smoothstep(90.,210.,dist));
+ float towWear=towMask*(1.-smoothstep(.66,1.34,abs(lateral)+.21*(mid.b-.5)));
+ rough=mix(rough,.0,towWear);
  powder=rough*(1.-rock);
  // Slope of the small relief in world east and south, used to bend the normal.
  // Powder lies in soft pillows. The wind has cut it into low terraces with a
@@ -98,26 +116,33 @@ const surface=`#include <color_fragment>
  vec4 gust=texture2D(snowMap,vec2(ground.x*.037+ground.y*.101,ground.y*.24-ground.x*.64)+.031*mid.b);
  float crust=smoothstep(.33,.68,.52*bank.b+.29*wind.b+.19*gust.b);
  relief+=(gust.rg*2.-1.)*(.06+.075*powder)*crust;
- relief+=scuffs*(.24+.34*powder);
+ relief+=scuffs*(.09+.13*powder);
  relief+=vec2(-.38,.92)*(crustField.g-.5)*(.22+.55*hollowLip)*windBed*(.25+.75*powder);
+ relief*=1.-glaze*.48;
+ relief+=vec2(-.384,.923)*drift*(crustField.g-.5)*.49;
  // Corduroy: the groomer combs ridges along the piste, a hand's width apart.
  vec2 dxg=dFdx(ground),dyg=dFdy(ground);
  float det=dxg.x*dyg.y-dxg.y*dyg.x;
- vec2 across=abs(det)>1e-12?vec2(dFdx(u)*dyg.y-dFdy(u)*dxg.y,dFdy(u)*dxg.x-dFdx(u)*dyg.x)/det:vec2(0.);
+ mat2 toGround=mat2(dyg.y,-dyg.x,-dxg.y,dxg.x)/(abs(det)>1e-12?det:1.);
+ vec2 across=toGround*vec2(dFdx(u),dFdy(u));
+ vec2 along=toGround*vec2(dFdx(north),dFdy(north));
  float acrossLength=length(across);
  across=acrossLength>1e-4?across/acrossLength:vec2(0.);
  float comb=u*58.+sin(north*.35)*.8;
  // At a junction the nearest lane changes abruptly and its interpolated
  // coordinates stretch. Fade fine ridges there and where snow blew over them.
- float regular=1.-smoothstep(.09,.42,abs(acrossLength-1.));
+ float regular=laneWeight*(1.-smoothstep(.09,.42,abs(acrossLength-1.)));
+ regular*=1.-smoothstep(.32,.85,abs(length(along)-1.)+.48*abs(dot(along,across)));
+ regular*=1.-towWear;
  // Granular clumps pushed out by turns, with fine scuffs drawn out along
  // the direction of travel. Use world-space grain away from any piste.
  vec4 scuff=texture2D(snowMap,vec2(u*.83+north*.031,north*.094)+vec2(.075,.14)*wind.b);
  float wear=(1.-powder)*regular*smoothstep(.24,.62,mid.b*.55+wind.b*.45);
  float scoured=(scuff.b-.5)*wear;
  float chips=smoothstep(.54,.79,fine.b+.16*(mid.b-.5))*(.36+.64*wear);
- relief+=across*((scuff.r-.5)*.46*wear+scoured*.072);
- relief+=(mid.rg-.5)*(.21+.08*powder)+(fine.rg-.5)*chips*.34;
+ relief+=across*((scuff.r-.5)*.35*wear+scoured*.072);
+ relief+=(mid.rg-.5)*.115+(fine.rg-.5)*chips*.26;
+ relief*=.69;
  float combed=(1.-rough)*regular*(1.-smoothstep(.52,1.85,fwidth(comb)));
  combed*=(.31+.46*smoothstep(.22,.74,wind.b))*(1.-crust*.67)*(1.-wear*.7);
  // Each groomer pass is a lane. Neighbouring lanes are combed in opposite
@@ -126,34 +151,55 @@ const surface=`#include <color_fragment>
  float lane=fract(lanes);
  float seam=1.-smoothstep(0.,.03+dist*.0008,min(lane,1.-lane));
  float tone=(mod(floor(lanes),2.)-.5)*.024*regular;
- // Old sinuous pairs of ski tracks cut into the corduroy.
- float track=u+.043*(mid.b-.5)+.095*(wind.b-.5);
- float turn=north+sin(u*.52+1.)*4.3;
- float trails=abs(abs(mod(track+sin(north*.062)*3.5+2.,7.)-3.5)-.16);
- float trails2=abs(abs(mod(track+cos(turn*.11)*2.5+4.,11.)-5.5)-.18);
- float trails3=abs(abs(mod(track+cos(turn*.172+1.6)*1.7+1.,5.9)-2.95)-.17);
- float trails4=abs(abs(mod(track+sin(north*.132+.7)*4.+6.,10.5)-5.25)-.165);
- float cut=min(min(trails,trails2),min(trails3,trails4));
- float width=.021+mid.b*.049;
- float etched=(1.-smoothstep(width*.4,width+.018+dist*.001,cut))*(1.-smoothstep(6.,49.,dist))*regular;
- float ridge=(1.-smoothstep(.002,.051+dist*.001,abs(cut-width-.027)))*closeup*regular;
+ // A worn piste has intersecting cuts of different ages and widths.
+ // Bend them over metres without warping the narrow edges of each groove.
+ vec2 laneUV=vec2(u+.67*sin(north*.125)+.49*cos(north*.47+u*.14),north+.27*sin(u*.77));
+ vec3 cuts=(texture2D(snowPack,laneUV/20.48,-.35).rgb*255.-128.)/126.;
+ // World-aligned marks remain continuous where several pistes meet.
+ vec3 crossing=(texture2D(snowPack,ground.yx/22.13,-.25).grb*255.-128.)/126.;
+ cuts.rg=across*cuts.r+along*cuts.g;
+ cuts=mix(crossing*.69,cuts,regular);
+ float useCut=(1.-smoothstep(19.,76.,dist))*(.51+.53*wear)*(1.-towWear);
+ float etched=max(0.,-cuts.b)*useCut,ridge=max(0.,cuts.b)*useCut;
+ float crumbs=smoothstep(.51,.68,fine.b+.18*(fine.a-.5))*ridge;
+ relief+=cuts.rg*.39*useCut*(1.-rough)*(1.-.84*snowWeather.x);
+ // Measure the crosswind slope in metres. A fixed world-space baseline
+ // avoids the checkerboard of screen-space derivatives at a grazing angle.
+ vec2 bed=(flow+bank.bg*2.7+dune.br*.28)/20.48;
+ float curl=(texture2D(snowPack,bed).a*255.-96.)/138.;
+ float slope=(texture2D(snowPack,bed+vec2(0.,.0019)).a-texture2D(snowPack,bed-vec2(0.,.0019)).a);
+ float driftBed=(.08+.92*powder)*(.43+.83*crust)*(1.-smoothstep(12.,57.,dist));
+ relief+=vec2(-.384,.923)*slope*.54*driftBed;
  // New snow lies over the grooming and softens every mark in it.
- float fresh=snowWeather.x,kept=regular*(1.-.75*fresh);
+ float fresh=snowWeather.x,kept=1.-.75*fresh;
  combed*=regular*(1.-.72*fresh);etched*=kept;ridge*=kept;tone*=regular*(1.-.6*fresh);seam*=regular*(1.-.6*fresh);
  combed*=1.-.8*etched;
- relief+=across*cos(comb)*combed*.13;
+ relief+=across*cos(comb)*combed*.20;
+ float rut=abs(lateral)-.178-.017*sin(.63*climb);
+ float blurTow=min(.22,fwidth(lateral));
+ float trough=1.-smoothstep(.041,.107+blurTow,abs(rut));
+ float berm=1.-smoothstep(.0,.075+blurTow,abs(abs(rut)-.12));
+ float otherRut=abs(abs(lateral+.10*sin(.33*climb)+.35)-.187);
+ float extra=1.-smoothstep(.017,.062+blurTow,otherRut);
+ float towDetail=towWear*(1.-smoothstep(.026,.17,blurTow))*(1.-.6*fresh);
+ vec2 acrossTow=toGround*vec2(dFdx(towLine.x),dFdy(towLine.x));
+ relief*=1.-.69*towWear;
+ relief+=acrossTow*towDetail*(sign(lateral)*clamp(rut*15.,-1.,1.)*trough*.16+.028*sin(249.*lateral));
  // Leave a shallow cobalt shadow under each lip and a brighter crest.
  float sastrugi=(.078*smoothstep(.60,.66,ledge)-.102*hollowLip)*windBed;
  float grain=(fine.a-.5)*.104*closeup+(mid.b-.5)*.069+(dune.b-.5)*.052+(gust.b-.5)*.091*crust;
- grain+=sastrugi*(.18+.82*powder);
+ grain+=sastrugi*(.18+.82*powder)+driftBed*curl*.18;
  float worked=sin(comb)*.034*combed+tone-.023*seam-(.082+.115*fine.a)*etched+.073*ridge;
  diffuseColor.rgb*=1.+grain*(1.+.21*powder)+mix(worked,0.,rough);
+ diffuseColor.rgb*=1.-vec3(.21,.14,.069)*towWear+vec3(.109)*towMask*(1.-smoothstep(.0,.26,abs(abs(lateral)-1.04)));
  // Hollows between the drifts hold cold blue shade.
  float hollow=smoothstep(.43,.88,bank.b+.3*(dune.b-.5));
  diffuseColor.rgb*=1.-vec3(.2,.12,.04)*hollow*(1.+rough*.66);
  float dye=(1.-smoothstep(.055,.185+dist*.0017,abs(snowLane.y+.7)))*(1.-smoothstep(55.,108.,dist))*step(.5,snowLane.w);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.49,.79),dye*.66);
  diffuseColor.rgb*=mix(vec3(1.),vec3(.918,.953,1.),rough);
+ diffuseColor.rgb*=1.-vec3(.22,.15,.105)*glaze*(1.-fresh*.75);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.085,.108,.146)*rockFace.y,shale*(1.-fresh*.83));
  // Dark slate fractures with snow pockets catching on the exposed ledges.
  float scree=rock*smoothstep(.28,.65,.38*wind.b+.4*mid.b+.22*fine.b);
  diffuseColor.rgb*=1.-scree*vec3(.65,.62,.56);
@@ -179,9 +225,10 @@ const bend=`#include <normal_fragment_maps>
  normal=normalize(normal-viewMatrix[0].xyz*relief.x-viewMatrix[2].xyz*relief.y);
 `;
 const shine=`#include <lights_fragment_end>
- float alpine=max(ridgeShade(snowGround),homeShade(snowGround)*smoothstep(12.,27.,dist));
- reflectedLight.directDiffuse*=1.-.91*alpine;
- reflectedLight.indirectDiffuse*=1.-vec3(.17,.13,.06)*alpine;
+ float terrainShadow=max(ridgeShade(snowGround),homeShade(snowGround)*smoothstep(12.,27.,dist));
+ float alpine=1.-(1.-terrainShadow)*(1.-cloudShadow(snowGround));
+ reflectedLight.directDiffuse*=1.-alpine;
+ reflectedLight.indirectDiffuse*=skyFill(skyView(snowGround))*(1.-vec3(.17,.13,.06)*terrainShadow);
  #if NUM_DIR_LIGHTS > 0
  {
   vec3 sun=directionalLights[0].color;
@@ -205,20 +252,22 @@ const shine=`#include <lights_fragment_end>
 // the direct and sky contributions together in linear light, before sRGB.
 const expose=`
  float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
- float excess=max(0.,peak-.56);
- outgoingLight*=1.-(excess-.49*excess/(.49+excess))/max(.001,peak);
- float textureLight=scoured*.21+(chips-.11)*.089+(fine.b-.5)*.098;
+ float excess=max(0.,peak-.63);
+ outgoingLight*=1.-(excess-.45*excess/(.45+excess))/max(.001,peak);
+ float textureLight=scoured*.24+(chips-.11)*.084+(fine.b-.5)*.085;
+ textureLight+=kept*(1.-rough)*(.111*crumbs-.057*etched*scuff.b);
  // Compress the snow at the bottom of the cut and turn up a softer rim.
  textureLight+=regular*kept*(1.-powder)*(ridge-etched)*(.038+.068*scuff.b);
  textureLight+=(1.-rough)*(-.086*etched+.067*ridge+.054*combed*sin(comb));
  outgoingLight*=1.+textureLight*(1.-rock)*(1.-smoothstep(10.,48.,dist));
+ outgoingLight*=1.+towDetail*(.115*berm-.177*trough-.084*extra+.052*(fine.b-.5));
  float driftLight=clamp(dot(scuffs,vec2(.62,-.48))-.19*lip+.12*(wind.b-.5),-.24,.19);
- outgoingLight*=1.+driftLight*(.32+.68*powder);
- vec2 baseUv=(ground-shadeCenter+(wind.rg-.5)*1.8)/896.+.5;
- float foot=texture2D(rockShade,baseUv).r;
+ outgoingLight*=1.+driftLight*(.18+.26*powder);
+ float foot=contact.r;
  float lee=texture2D(rockShade,baseUv+sunlight.xz*.0036).r;
  float toe=clamp(foot+.55*lee+.26*(dune.b-.48)*smoothstep(.0,.13,foot),0.,1.);
  outgoingLight*=1.-vec3(.68,.57,.45)*toe*(1.-smoothstep(245.,354.,dist));
+ outgoingLight*=1.+drift*(.105+.14*(ledge-.5));
  outgoingLight+=vec3(.86,.95,1.)*crystals;
  outgoingLight=frozenLake(outgoingLight,snowGround,alpine);
  #include <opaque_fragment>
@@ -233,8 +282,8 @@ export function snowShader(shader){
   if(!source.includes(mark))throw new Error('Snow shader: three.js no longer has '+mark);
   return source.replace(mark,text);
  };
- shader.vertexShader='attribute vec4 lane;\n'+declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n snowGround=position;snowLane=lane;');
- let f='#define CLOSE_SNOW\n'+declare+occlusionGLSL+settlementGLSL+iceGLSL+cragsGLSL+'uniform sampler2D snowMap,snowNormal,rockShade;\nuniform vec2 shadeCenter;\nuniform vec4 snowWeather;\nuniform vec4 snowLamp;\n'+shader.fragmentShader;
+ shader.vertexShader='attribute vec4 lane;\nattribute float continuity;\nattribute vec3 tow;\n'+declare+swap(shader.vertexShader,'#include <begin_vertex>','#include <begin_vertex>\n snowGround=position;snowLane=lane;laneWeight=continuity;towLine=tow;');
+ let f='#define CLOSE_SNOW\n'+declare+occlusionGLSL+settlementGLSL+iceGLSL+daylightGLSL+cragsGLSL+'uniform sampler2D snowMap,snowNormal,rockShade,snowPack;\nuniform vec2 shadeCenter;\nuniform vec4 snowWeather;\nuniform vec4 snowLamp;\n'+shader.fragmentShader;
  f=swap(f,'#include <color_fragment>',surface);
  f=swap(f,'#include <normal_fragment_maps>',bend);
  f=swap(f,'#include <lights_fragment_end>',shine);
@@ -245,36 +294,47 @@ export function snowShader(shader){
 // The terrain supplies the vertex colour (shade and bare rock) and, in lane,
 // the distance across the nearest groomed piste, the distance outside its
 // edge, the distance along it and whether it is the course being raced.
+let pisteMarks;
 export function snowMaterial(shadows){
  const m=new T.MeshLambertMaterial({vertexColors:true,transparent:true});
  // Ground contact stays visible outside the skier's 52 m shadow camera.
  // Stamp only the neighbouring tiles, refreshing on travel, never per frame.
- const width=896,mask=new Uint8Array(width*width),center=new T.Vector2();
- const shade=new T.DataTexture(mask,width,width,T.RedFormat);
+ const width=896,mask=new Uint8Array(width*width*2),center=new T.Vector2();
+ const shade=new T.DataTexture(mask,width,width,T.RGFormat);
  shade.magFilter=shade.minFilter=T.LinearFilter;shade.needsUpdate=true;
  m.addEventListener('dispose',()=>shade.dispose());
  m.contacts=(east,north,tiles)=>{
    center.set(Math.round(east),-Math.round(north));mask.fill(0);
    for(const tile of tiles.values())for(const r of tile.outcrops??[]){
      const x=r.east-center.x+width/2,y=-r.north-center.y+width/2;
-     const a=Math.sin(r.turn),b=Math.cos(r.turn),radius=r.size*2.35;
+     const a=Math.sin(r.turn),b=Math.cos(r.turn),radius=r.size*(r.solid?5:2.35);
      for(let j=Math.max(0,Math.floor(y-radius));j<Math.min(width,y+radius);j++)
      for(let i=Math.max(0,Math.floor(x-radius));i<Math.min(width,x+radius);i++){
        const dx=i+.5-x,dy=j+.5-y;
        const u=(dx*b-dy*a)/r.size,v=(dx*a+dy*b)/r.size;
        const weight=Math.exp(-.62*u*u-1.15*v*v);
-       mask[j*width+i]=Math.max(mask[j*width+i],Math.round(weight*(r.strength??250)));
+       const k=(j*width+i)*2;
+       mask[k]=Math.max(mask[k],Math.round(weight*(r.strength??250)));
+       if(r.solid){
+         const along=(.923*dx+.384*dy)/r.size,across=(.923*dy-.384*dx)/r.size;
+         const tail=Math.exp(-.32*(along-1.95)**2-1.68*across**2);
+         mask[k+1]=Math.max(mask[k+1],Math.round(tail*255));
+       }
      }
    }
    shade.needsUpdate=true;
  };
  const texture=new T.DataTexture(snowField(256),256,256,T.RGBAFormat);
- texture.wrapS=texture.wrapT=T.RepeatWrapping;
- texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
- texture.generateMipmaps=true;texture.anisotropy=4;texture.needsUpdate=true;
- m.addEventListener('dispose',()=>texture.dispose());
+ const pack=new T.DataTexture(pisteMarks??=snowpack(),snowSize,snowSize,T.RGBAFormat);
+ for(const map of [texture,pack]){
+   map.wrapS=map.wrapT=T.RepeatWrapping;
+   map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
+   map.generateMipmaps=true;map.anisotropy=4;map.needsUpdate=true;
+   m.addEventListener('dispose',()=>map.dispose());
+ }
  m.onBeforeCompile=shader=>{
   Object.assign(shader.uniforms,shadows?.uniforms);
+  shader.uniforms.snowPack={value:pack};
   shader.uniforms.rockShade={value:shade};shader.uniforms.shadeCenter={value:center};
   shader.uniforms.snowMap={value:texture};shader.uniforms.snowWeather=snowWeather;shader.uniforms.snowLamp=snowLamp;snowShader(shader);
  };

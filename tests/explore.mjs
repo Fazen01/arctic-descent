@@ -51,7 +51,7 @@ try{
  await page.evaluate(()=>{
    const {p,c}=window.arcticDebug;
    window.beforeLift={p,c};
-   c.place(p,1254,31,-1.72,2);
+   c.place(p,1254,34,-2.61,2); // Approach Katterjåkkliften from the side.
  });
  await page.waitForFunction(()=>window.arcticDebug.p.onLift?.phase==='approach');
  await snap('approach');

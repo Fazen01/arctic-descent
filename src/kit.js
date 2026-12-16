@@ -8,7 +8,29 @@ const v=(x,y,z)=>new T.Vector3(x,y,z);
 const black=0x0b121d,ink=0x0c1a29,blue=0x10467e,shade=0x0c3059,edge=0x2a70b1,
  lime=0xd4e915,mitten=0xb3d723,lens=0x661b0d,cream=0xe6eced,metal=0xa9bbc8,bootBlue=0x138bca;
 export const glass=lens;
-export const coatColours=[[blue,0],[edge,.11],[shade,-.35]];
+// Guests have continuous front and back panels. Separate material keys
+// let us recolour the cut without changing boots, straps or hardware.
+const waist=0x21435e,yoke=0x1f4267,sleevesTone=0x407799,pants=0x213246;
+export function guestLook(coat,id){
+ const n=Math.abs(id|0),cut=n%5,accent=[0xe9e5d8,0x243b53,0x172931,0xe87b39][(n>>2)%4];
+ const charcoal=0x1a2836,hem=0x10232e;
+ // Plain shell, contrast yoke, two-tone anorak, varsity, dark lower panel.
+ const [bottom,mid,top,arm,band]=[
+   [coat,coat,coat,coat,coat],
+   [coat,coat,charcoal,charcoal,coat],
+   [charcoal,coat,accent,coat,accent],
+   [coat,coat,coat,accent,accent],
+   [hem,coat,coat,coat,hem]
+ ][cut];
+ const height=[1.11,1.055,.905,1.085,1.025,1.067,1.035,.967][n%8];
+ const helmet=[0x132030,0xf5f2eb,0x353b47,0x1d2c49,0x901e28,0xee712f][(n+coat)%6];
+ const trousers=[0x1a2636,0x192224,0x283941,0x41414f,0x273c5c,0x6a382f,0x364038][(n+coat)%7];
+ return {height,width:height*(.98+.022*(n%4)),colours:new Map([
+   [waist,bottom],[blue,mid],[yoke,top],[sleevesTone,arm],[edge,band],
+   [shade,top],[pants,trousers],[lime,helmet],[mitten,n%2?0x1a202a:0x343d4a],
+   [bootBlue,n%3?0x252f37:0xb04c2d],[0x679333,accent]
+ ])};
+}
 
 // Curved pieces of a shell, with optional partial arcs for sewn panels.
 // A fifth ring coordinate slopes the seam from the front to the back.
@@ -160,9 +182,12 @@ function jacket({mesh,body,ell,rod,box,guest}){
  ];
  for(const d of [-1,1]){
    const half=(c,i,j)=>mesh(body,shell(rows.slice(i,j+1),n,d>0?0:PI,d>0?PI:2*PI,.004),c);
-   half(ink,0,1);half(d>0?ink:blue,1,10);
-   half(d>0?blue:ink,10,11);half(d>0?ink:blue,11,16);
-   if(guest)continue;
+   half(ink,0,1);
+   if(guest){
+     half(waist,1,9);half(blue,9,11);half(yoke,11,16);
+     continue;
+   }
+   half(d>0?ink:blue,1,10);half(d>0?blue:ink,10,11);half(d>0?ink:blue,11,16);
    // Angled hip zip on each side and a chest pocket on the left.
    rod(body,black,v(.176*d,.166,-.089),v(.114*d,.035,-.146),.006);
    rod(body,0x40525c,v(.176*d,.166,-.092),v(.166*d,.143,-.102),.004);
@@ -183,7 +208,7 @@ function jacket({mesh,body,ell,rod,box,guest}){
  collar(black,[[.419,.08,.113,-.038],[.493,.139,.133,-.061],[.516,.134,.119,-.07],
     [.531,.147,.122,-.066],[.562,.136,.116,-.061],[.594,.115,.098,-.056]]);
  collar(shade,[[.388,.068,.071,.074,-.113],[.403,.123,.114,.075,-.119],[.425,.159,.124,.067,-.124]]);
- collar(blue,[[.425,.159,.124,.067,-.124],[.449,.179,.137,.061,-.12],
+ collar(guest?yoke:blue,[[.425,.159,.124,.067,-.124],[.449,.179,.137,.061,-.12],
    [.465,.185,.134,.058,-.122],[.474,.179,.136,.058,-.121],
    [.485,.188,.161,.048,-.109],[.5,.189,.166,.043,-.092],[.511,.18,.16,.047,-.077],
    [.519,.171,.151,.041,-.068],[.543,.178,.166,.028,-.051],
@@ -216,11 +241,11 @@ export function buildKit(tools){
      const y=.112+j*.021,z=-.18+.019*j;
      rod(softBoot,metal,v(.046*d,y,z),v(-.046*d,y+.021,z+.017),.0032);
    }
-   const sleeve=side>0?ink:blue,cuffTone=side>0?blue:ink;
+   const sleeve=guest?sleevesTone:side>0?ink:blue,cuffTone=guest?edge:side>0?blue:ink;
    const upper=group(root),arm=group(root),elbow=group(root),shoulder=group(root);
    const thigh=group(root),calf=group(root),cuff=group(root);
    const trousers=garment(root,[calf,thigh],[
-     [-.074,.021,.022,black],[-.038,.098,.107],[-.014,.106,.114],[.032,.108,.118],
+     [-.074,.021,.022,guest?pants:black],[-.038,.098,.107],[-.014,.106,.114],[.032,.108,.118],
      [.1,.101,.112],[.24,.105,.114],[.29,.097,.106],[.33,.102,.107],
      [.54,.092,.098],[.62,.088,.09],[.7,.1,.107],[.81,.101,.104],[.9,.096,.11],
      [1,.098,.12],[1.1,.104,.118],[1.19,.099,.107],[1.26,.105,.113],

@@ -56,14 +56,19 @@ export function iceMaps(land,noise){
  return {iceCoast:{value:coast},iceFractures:{value:fractures},iceNoise:{value:noise}};
 }
 
-export const iceGLSL=`
- uniform sampler2D iceCoast,iceFractures,iceNoise;
- uniform vec3 sunlight;
- uniform float climate;
+export const driftGLSL=`
+ uniform sampler2D iceNoise;
  float drift(vec2 p){
    vec2 cell=floor(p),f=fract(p);
    return texture2D(iceNoise,(cell+f*f*(3.-2.*f)+.5)/256.,-1.6).r;
  }
+`;
+
+export const iceGLSL=`
+ ${driftGLSL}
+ uniform sampler2D iceCoast,iceFractures;
+ uniform vec3 sunlight;
+ uniform float climate;
  vec3 frozenLake(vec3 ground,vec3 p,float shade){
    vec2 xy=vec2(p.x,-p.z);
    float shore=255.*texture2D(iceCoast,xy/9009.+.5).r;

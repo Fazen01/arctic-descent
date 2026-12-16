@@ -8,7 +8,7 @@
 // Controls: tuck is the throttle, brake brakes and, held at a standstill, backs up.
 // Event: 'summit' the first time a ride reaches the highest point of the elevation data,
 // the top of Nordalsfjäll.
-import {snowmobileTrails,covered,elevation,extent} from './earth.js';
+import {snowmobileTrails,covered,elevation,extent,village,byInfrastructure} from './earth.js';
 import {newRun} from './ski.js';
 import {mount,drive,G} from './vehicles.js';
 
@@ -149,13 +149,38 @@ export function trailLines(step=10){
  }
  return drawn;
 }
-// Where a ride starts: just below the finish of the piste the open course was made for,
-// on the valley floor, looking back up the mountain.
+// Check the first stretch as well as the spawn. Some runs finish
+// right by Malmbanan, with a snow gallery across the natural runout.
+function trainClearance(x,y){
+ for(const line of village.lines)if(line.rail){
+   for(let i=1;i<line.pts.length;i++){
+     const [a,b]=line.pts[i-1],[u,v]=line.pts[i];
+     const dx=u-a,dy=v-b,t=clamp(((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1),0,1);
+     if((x-a-t*dx)**2+(y-b-t*dy)**2<81)return false;
+   }
+ }
+ return true;
+}
 export function snowmobileStart(c){
- const g=c.guide,L=g.trail.length;
- let [east,north]=g.xy(0,L+26);
- if(!covered(east,north,60))[east,north]=c.finish;
- return {east,north,heading:g.bearing(L)+PI};
+ const g=c.guide,L=g.trail.length,[upX,upY]=g.xy(0,L-72);
+ let best=null,low=Infinity;
+ for(const distance of [26,12,0,-12,-23,-33])for(const side of [0,8,-8,16,-16]){
+   const [east,north]=g.xy(side,L+distance);
+   if(!covered(east,north,60)||hypot(east-c.finish[0],north-c.finish[1])>=39)continue;
+   // The final few metres often curve sharply into the lift queue.
+   // Aim back up the slope instead of following that last bend.
+   const heading=atan2(upX-east,upY-north);
+   let cost=abs(side)+.19*(26-distance);
+   for(let s=-6;s<=50;s+=4){
+     const x=east+s*sin(heading),y=north+s*cos(heading);
+     if(!trainClearance(x,y))cost+=500;
+     if(byInfrastructure(x,y,2))cost+=5;
+     if(village.houses.some(([a,b,r])=>(x-a)**2+(y-b)**2<(r+3)**2))cost+=100;
+   }
+   if(cost<low){best={east,north,heading};low=cost}
+   if(!cost)return best;
+ }
+ return best??{east:c.finish[0],north:c.finish[1],heading:g.bearing(L)+PI};
 }
 // A fresh ride. setup.mode is the physics mode. at is {east,north,heading}; the default is snowmobileStart.
 export function newSnowmobile(c,setup={},at){

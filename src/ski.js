@@ -231,7 +231,8 @@ export function simulate(c,p,input,dt=stepSize){
  if(out||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=open?0:ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
- p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m,off)));   // carve.js: how the edge bites
+ const release=free&&grounded&&(steering*p.turn<0||abs(steering)<abs(p.turn))?1.48:1;
+ p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m,off)*release));
  p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
  // input.tuck and input.brake are true or false, or an amount from 0 to 1 from an analogue trigger.
  p.tuck=mix(p.tuck,input.brake?0:amount(input.tuck),1-Math.exp(-dt*6.5));
@@ -251,7 +252,9 @@ export function simulate(c,p,input,dt=stepSize){
    // On flats, pole forward with tuck. Full braking holds both edges on
    // the snow and allows a standing pivot, including on steep approaches.
    accel+=p.tuck*ease(5,0,p.speed)*3.2;
-   if(p.brake>.88)accel=min(accel,-5);
+   // Blend a stop in progressively even on a steep face. The last
+   // bit of lever travel holds stationary skis against gravity.
+   accel=mix(accel,min(accel,-5),ease(.58,.93,p.brake));
  }
  p.speed=clamp(p.speed+(accel+thrust+slipstream(p,m))*dt+rebound,free?0:m.speed[0],topSpeed(p,m,thrust));
  if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
@@ -266,7 +269,7 @@ export function simulate(c,p,input,dt=stepSize){
    // Edges hold only so much sideways force. Asking for more makes the skis skid and scrub speed.
    // skid is how far the skis point away from the line of travel, from 0 (carving) to 1 (sideways).
    const limit=(grounded?mix(m.grip,m.gripDeep,off)*edgeHold(p,m):1.5)/max(p.speed,4)*dt;
-   const slip=abs(clamp(heading,-1.15,1.15)-yaw);
+   const slip=abs(clamp(heading,-1.15,1.15)-yaw)*(free?2.45:1);
    // A turn at the limit of grip is still a carve while the skis point close to the way they
    // travel (m.slip, radians: where a skid starts and where it is complete). Braking in a turn
    // throws the skis across on purpose, so it skids sooner.

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {elevation,edgeDistance,nearestPiste} from './earth.js';
 import {clamp,ease} from './ski.js';
+import {lifts,liftGeometry} from './lifts.js';
 
 // The snow surface near the rider, cut into 64 m tiles on a fixed grid. A tile
 // is drawn fine (one metre between points) where the rider is or may race, and
@@ -52,11 +53,43 @@ function combine(c,onCourse,other){
 }
 export const laneAt=(c,east,north)=>combine(c,c.nearest(east,north),otherPiste(c,east,north));
 
+// Only the uphill strand of a surface lift wears a continuous path.
+// Project onto the same spans and offset as the occupied carriers. Keep
+// signed distances past both ends for a soft fade in the station areas.
+export function towSpans(){
+ const spans=[];
+ for(const lift of lifts)if(lift.tow){
+   const g=liftGeometry(lift);
+   for(let i=0;i<g.n;i++){
+     const a=g.position(1,i*g.step),b=g.position(1,(i+1)*g.step);
+     const len=hypot(b.x-a.x,b.y-a.y);
+     spans.push({x:a.x,y:a.y,u:(b.x-a.x)/len,v:(b.y-a.y)/len,len,
+       start:i*g.step,step:g.step,total:g.total,
+       west:min(a.x,b.x)-14,east:max(a.x,b.x)+14,south:min(a.y,b.y)-14,north:max(a.y,b.y)+14});
+   }
+ }
+ return spans;
+}
+export function towAt(spans,x,y,out,k=0){
+ let best=Infinity;
+ for(const s of spans){
+   const dx=x-s.x,dy=y-s.y,along=dx*s.u+dy*s.v,across=dx*s.v-dy*s.u;
+   const d=across*across+(along-clamp(along,0,s.len))**2;
+   if(d>=best)continue;
+   best=d;
+   const r=s.start+along*s.step/s.len;
+   out[k]=across;out[k+1]=r;out[k+2]=d<100?min(r+5,s.total+4-r):0;
+ }
+}
+
 // Fills one tile, a few rows at a time so a ride is never held up.
-function tileWork(c,a,b,level,landClass){
+function tileWork(c,a,b,level,landClass,spans){
  const {step,n,w,edges,count,skirt}=level,pad=w+2;
  const heights=new Float32Array(pad*pad),lanes=new Float32Array(pad*pad*4),others=new Float32Array(pad*pad*3);
  const position=new Float32Array(count*3),normal=new Float32Array(count*3),color=new Float32Array(count*3),lane=new Float32Array(count*4);
+ const continuous=new Uint8Array(count);
+ const tow=new Float32Array(count*3);
+ const nearby=spans.filter(s=>s.west<a+tileSize&&s.east>a&&s.south<b+tileSize&&s.north>b);
  // Tiles with no groomed piste near skip the search for one. On a fine tile
  // the search runs on every other point and is filled in between.
  let pisted=false;
@@ -90,17 +123,32 @@ function tileWork(c,a,b,level,landClass){
    const onCourse=lanes[k*4]===lanes[k*4]?[lanes[k*4],lanes[k*4+1]]:null;
    lanes.set(combine(c,onCourse,read(k)),k*4);
   }
+  // Fade grooming coordinates before a fork, where the nearest piste
+  // changes abruptly. A one-vertex halo also covers the tile seams.
+  const neighbours=[1,-1,pad,-pad,pad+1,pad-1,1-pad,-pad-1];
   for(let j=0;j<w;j++)for(let i=0;i<w;i++){
    const k=i+j*w,g=i+1+(j+1)*pad,x=a+i*step,y=b+j*step,z=heights[g];
    const east=(heights[g+1]-heights[g-1])/(2*step),north=(heights[g+pad]-heights[g-pad])/(2*step);
    const length=sqrt(east*east+north*north+1);
    position.set([x,z,-y],k*3);normal.set([-east/length,1/length,north/length],k*3);
    lane.set(lanes.subarray(g*4,g*4+4),k*4);
-   // Bare rock shows on steep ground. Both levels of detail measure the slope over the same few metres.
+   if(nearby.length)towAt(nearby,x,y,tow,k*3);
+   if(lanes[g*4+1]<4){
+     let gap=0;
+     for(const d of neighbours){
+       const h=(g+d)*4;
+       gap=max(gap,abs(lanes[g*4]-lanes[h]),abs(lanes[g*4+2]-lanes[h+2]));
+     }
+     continuous[k]=255*(1-ease(1.65,2.4,gap/step));
+   }
+   // Bare rock shows on steep ground, especially on convex, windward
+   // shoulders. Prevailing drift travels east and south in snow.js.
    const edge=lanes[g*4+1],cover=landClass(x,y);
    const slope=edge<=9?0:hypot(east,north);
    const lip=clamp((4*z-heights[g-1]-heights[g+1]-heights[g-pad]-heights[g+pad])/step,-1,1);
-   const exposure=ease(9,24,edge)*max(0,1-1/length+.09*lip+(cover===60?.043:0));
+   const windward=clamp(.923*east-.384*north,-.4,.4);
+   const scour=ease(.01,.19,lip/step)*(.051+.076*windward);
+   const exposure=ease(6,19,edge)*max(0,1-1/length+.09*lip+scour+(cover===60?.043:0));
    const shade=clamp(.055+.02*cos(x*.1-y*.12)+.027*sin(.25*y+.095*x)+slope*.16+(cover===10&&edge>8?.28:0),0,.62);
    // The blue channel transports the exposure to the stone shader.
    color.set([.936-shade*.81,.976-shade*.47,1-exposure],k*3);
@@ -108,10 +156,14 @@ function tileWork(c,a,b,level,landClass){
   }
   edges.forEach((k,e)=>{
    const to=w*w+e;
+   continuous[to]=continuous[k];
+   tow.set(tow.subarray(k*3,k*3+3),to*3);
    position.set(position.subarray(k*3,k*3+3),to*3);position[to*3+1]-=skirt;
    normal.set(normal.subarray(k*3,k*3+3),to*3);color.set(color.subarray(k*3,k*3+3),to*3);lane.set(lane.subarray(k*4,k*4+4),to*4);
   });
   const geometry=new T.BufferGeometry();
+  geometry.setAttribute('continuity',new T.BufferAttribute(continuous,1,true));
+  geometry.setAttribute('tow',new T.BufferAttribute(tow,3));
   for(const [name,data,size] of [['position',position,3],['normal',normal,3],['color',color,3],['lane',lane,4]])geometry.setAttribute(name,new T.BufferAttribute(data,size));
   geometry.setIndex(level.index);
   const half=tileSize/2,rise=(high-low)/2+skirt;
@@ -153,7 +205,8 @@ export function createTerrain(c,material,group,landClass=()=>0){
   m.renderOrder=-2;m.receiveShadow=level===0;m.visible=false;group.add(m);t.meshes[level]=m;
   return m;
  }
- const work=(t,level)=>tileWork(c,t.i*tileSize,t.j*tileSize,levels[level],landClass);
+ const spans=towSpans();
+ const work=(t,level)=>tileWork(c,t.i*tileSize,t.j*tileSize,levels[level],landClass,spans);
  const make=(t,level)=>mesh(t,level,work(t,level)());
  const queue=[];
  function ask(t,level){

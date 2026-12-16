@@ -9,6 +9,7 @@ import {elevation,edgeDistance} from './earth.js';
 import {clamp,ease,mix,seeded} from './ski.js';
 import {distantValley} from './valley.js';
 import {occlusionGLSL,sunPosition} from './sun.js';
+import {daylightGLSL,skyVisibility} from './daylight.js';
 import {settlementGLSL} from './access.js';
 import {iceMaps,iceGLSL} from './ice.js';
 import {cragsGLSL} from './crags.js';
@@ -66,6 +67,7 @@ const fragment=`
 ${occlusionGLSL}
 ${settlementGLSL}
 ${iceGLSL}
+${daylightGLSL}
 ${cragsGLSL}
 varying vec3 worldPos;
 varying vec3 worldNorm;
@@ -91,7 +93,8 @@ void main(){
  float flank=mix(lip,(facet.b*255.-128.)/132.,blend);
  lip=mix(lip,(facet.a*255.-128.)/128.,blend);
  vec3 dir=normalize(worldPos-cameraPosition);
- float air=1.-exp(-d*(.000048+.000033*smoothstep(5000.,18000.,d)));
+ float valley=1.-smoothstep(450.,1150.,worldPos.y);
+ float air=1.-exp(-d*(.000034+.000041*valley+.000067*smoothstep(3400.,17000.,d)));
  vec2 p=worldPos.xz+worldPos.y*vec2(.13,.5);
  float high=noise(p*.000155);
  float grain=noise(p*.00085);
@@ -111,15 +114,19 @@ void main(){
  // Jointed rock is most visible at a break in slope. Keep snow on
  // rounded benches and break up the flanks of the harder bands.
  float shoulder=smoothstep(.12,.56,flank+.31*lip)*smoothstep(.025,.109,steep);
+ // A smooth, steep snow face still holds a continuous apron. Prefer
+ // measured rolls and rims to isolated holes in the middle of the apron.
+ float apron=smoothstep(.058,.17,steep)*(1.-smoothstep(.19,.35,steep))
+            *(1.-smoothstep(.04,.31,flank+.46*lip));
  float exposure=steep+.051*climateMask.z+.068*lip+
-                blend*(.098*breakaway+.095*shoulder+.044*flank+
+                blend*(.082*breakaway+.118*shoulder+.061*flank-.091*apron+
                        fractured*(.29*(stone-.43)+.19*crack.y));
  vec2 rockFace=bedrock(worldPos,exposure);
  vec2 flow=mat2(.932,-.362,.362,.932)*worldPos.xz;
  vec2 driftUV=(flow+vec2(3.*grain,1.4*high+grain)+worldPos.y*vec2(.25,-.32))*vec2(.0038,.0068);
  vec2 driftSlope=texture2D(snowNormal,driftUV,-.65).rg*2.-1.;
  vec2 ripple=texture2D(snowNormal,vec2(.006,.014)*strata.yx,-.4).rg*2.-1.;
- vec2 crust=(driftSlope*.37+ripple*.23)*(.46+.49*fractured+.19*high);
+ vec2 crust=(driftSlope*.29+ripple*.18)*(.42+.51*fractured+.17*high);
  vec2 outcrop=crack*fractured*(.20+rockFace.x*.55);
  vec3 windNormal=normalize(n+vec3(crust.x+outcrop.x,0.,crust.y+outcrop.y));
  // Dither the cover boundary at the scale of a stand of mountain birch.
@@ -129,12 +136,19 @@ void main(){
  float woodland=smoothstep(.08,.86,stand)*smoothstep(0.,.3,climateMask.x);
  float glow=max(0.,dot(dir,sunlight));
  float lambert=dot(windNormal,sunlight);
- float inShade=max(ridgeShade(worldPos),homeShade(worldPos));
- float lit=smoothstep(-.012,.405,lambert+wind)*(1.-inShade*.93);
- vec3 shade=vec3(.124,.209,.356);
- vec3 light=vec3(.936,.93,.928);
- if(climate==1.){shade=vec3(.093,.174,.35);light=vec3(1.,.78,.53);}
- vec3 snow=mix(shade*(.84+.43*n.y+.18*lambert),light,lit*(.55+.45*max(0.,lambert)));
+ vec2 sky=skyView(worldPos);
+ float terrainShadow=max(ridgeShade(worldPos),homeShade(worldPos));
+ float inShade=1.-(1.-terrainShadow)*(1.-cloudShadow(worldPos));
+ float beam=max(0.,lambert+wind)*(1.-inShade);
+ float lit=smoothstep(.0,.48,beam);
+ // Cold diffuse skylight and a low, warmer sun. Let pitch affect the
+ // whole sunlit slope, even beyond the bright edge of a cast shadow.
+ vec3 shade=vec3(.134,.216,.373);
+ vec3 light=vec3(1.59,1.37,1.05);
+ if(climate==1.){shade=vec3(.124,.178,.331);light=vec3(2.07,1.42,.84);}
+ if(climate>1.){shade=vec3(.24,.34,.51);light=vec3(.86,.87,.82);}
+ float bounce=dot(windNormal,vec3(-.44,.85,-.29));
+ vec3 snow=shade*skyFill(sky)*(.36+.34*n.y+.49*bounce+.21*lambert-.1*terrainShadow)+light*beam;
  // Cold, fractured rock with a snow lip above the break and a shaded toe.
  vec3 rock=vec3(.012,.019,.032)+lit*vec3(.081,.088,.101)*(.36+.64*max(0.,lambert));
  rock*=clamp(.08+2.18*stone+.80*crack.x+.46*crack.y,.22,2.35);
@@ -145,17 +159,18 @@ void main(){
  snow*=1.+dot(crust+outcrop,vec2(.31,.44))+.16*lip;
  snow*=1.-vec3(.30,.26,.20)*smoothstep(.125,.37,exposure)*smoothstep(-.24,.31,-crack.y);
  // Leave room for specular snow highlights even on sun-facing ledges.
- float excess=max(0.,max(snow.r,max(snow.g,snow.b))-.74);
- snow*=1.-excess*excess/((.74+excess)*(.28+excess));
+ float excess=max(0.,max(snow.r,max(snow.g,snow.b))-.63);
+ snow*=1.-excess*excess/((.63+excess)*(.45+excess));
  vec3 material=mix(snow,rock*rockFace.y,rockFace.x);
- material=mix(material,vec3(.023,.055,.095)+lit*.046,woodland*(.23+.19*canopy+.24*scrub));
+ material=mix(material,vec3(.023,.043,.071)+lit*.054,woodland*(.28+.24*canopy+.31*scrub));
  material*=.975+wind+.05*grain+.023*(fine-.5);
  material=frozenLake(material,worldPos,inShade);
  material=streetsOnSnow(material,worldPos,fine);
- vec3 horizon=mix(vec3(.39,.605,.83),vec3(.84,.80,.69),pow(glow,13.));
+ vec3 horizon=mix(vec3(.245,.428,.706),vec3(.83,.805,.765),pow(glow,12.));
  if(climate==1.)horizon=mix(vec3(.49,.54,.73),vec3(.95,.67,.42),pow(glow,8.));
- vec3 color=mix(material,horizon,air);
- color+=pow(glow,36.)*vec3(.064,.039,.014);
+ // Cold air in the shade scatters less direct light into view.
+ vec3 color=mix(material,horizon,air*(1.-.33*terrainShadow));
+ color+=pow(glow,41.)*vec3(.067,.056,.043)*smoothstep(0.,4200.,d);
  if(climate==2.)color=mix(color,vec3(.45,.55,.69),1.-exp(-d*.0034));
  if(climate==3.)color*=vec3(.067,.142,.312);
  gl_FragColor=vec4(color,1.);
@@ -174,6 +189,8 @@ export function makeRange(sky,shadows){
  tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;
  tex.generateMipmaps=true;tex.minFilter=T.LinearMipmapLinearFilter;tex.needsUpdate=true;
  const sun=new T.Vector3();
+ shadows.uniforms.horizonMap={value:skyVisibility((x,y)=>
+   x>=skyline.west&&x<=skyline.east&&y>=skyline.south&&y<=skyline.north?eastHeight(x,y):regionalHeight(x,y))};
  // Poly Haven Snow 02 and Rock 3, CC0. Keep data maps in linear space.
  for(const [name,url] of Object.entries({snowNormal,slabColor,slabNormal})){
    const map=new T.TextureLoader().load(url);
@@ -181,6 +198,7 @@ export function makeRange(sky,shadows){
    shadows.uniforms[name]={value:map};
  }
  Object.assign(shadows.uniforms,iceMaps(cover,tex),{sunlight:{value:sun},climate:sky.material.uniforms.climate});
+ sky.material.uniforms.iceNoise=shadows.uniforms.iceNoise;
  const material=new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,
     uniforms:{randomField:{value:tex},reliefAtlas:{value:reliefAtlas()},under:{value:0},...shadows.uniforms}});
  const valley=distantValley(scene,material.uniforms,regionalHeight,landClass,shadows);
@@ -284,6 +302,7 @@ export function makeRange(sky,shadows){
   cam.position.copy(camera.position);cam.quaternion.copy(camera.quaternion);
   cam.fov=camera.fov;cam.aspect=camera.aspect;cam.near=52;cam.far=42000;cam.updateProjectionMatrix();
   sunPosition(orientation,climate,sun);
+  sunPosition(0,climate,sky.material.uniforms.toSun.value);
   shadows.update(renderer,sun,climate);
   renderer.autoClear=false;renderer.clear();renderer.render(scene,cam);renderer.clearDepth();
  };

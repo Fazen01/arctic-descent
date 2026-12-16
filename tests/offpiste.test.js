@@ -181,9 +181,9 @@ test('the run ends at the edge of the elevation data, still inside it',()=>{
    const out=atan2(mid[0]-centre[0],mid[1]-centre[1]),from=[mid[0]-sin(out)*150,mid[1]-cos(out)*150];
    const p=newRun(open);
    open.place(p,...from,out,10);
-   assert.ok(abs(p.edge-150)<3,'starts 150 m from the edge: '+p.edge);
+   assert.ok(abs(p.boundary-150)<3,'starts 150 m from the edge: '+p.boundary);
    run(open,p,toward(out),150);
-   assert.ok(p.done&&p.where.kind==='edge','side '+i+' '+JSON.stringify(p.where)+' edge '+p.edge);
+   assert.ok(p.done&&p.where.kind==='edge','side '+i+' '+JSON.stringify(p.where)+' edge '+p.boundary);
    assert.ok(p.events.includes('edge')&&p.events.includes('finish'));
    assert.ok(covered(p.east,p.north)&&edgeDistance(p.east,p.north)>openRules.edge-2);
    assert.ok(Number.isFinite(p.y)&&abs(p.y-elevation(p.east,p.north))<.01);

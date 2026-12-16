@@ -6,8 +6,8 @@ import * as T from 'three';
 import {settlementField} from './access.js';
 
 export function sunPosition(bearing,climate,out=new T.Vector3()){
- const az=bearing-.45;
- return out.set(Math.sin(az),climate===1?.245:.56,-Math.cos(az)).normalize();
+ const az=bearing-(climate===0?.71:.45);
+ return out.set(Math.sin(az),climate===1?.245:climate===0?.423:.56,-Math.cos(az)).normalize();
 }
 
 function layer(width,height,focus,distance){
@@ -68,7 +68,17 @@ export const occlusionGLSL=`
    return mix(mix(a.x,a.y,f.x),mix(a.z,a.w,f.x),f.y)*smoothstep(0.,.04,min(rim.x,rim.y));
  }
  float ridgeShade(vec3 p){
-   return sunStrength*shadeAt(ridgeDepth,(ridgeTransform*vec4(p,1.)).xyz,vec2(32.,104.)/72000.);
+   vec3 uv=(ridgeTransform*vec4(p,1.)).xyz;
+   vec2 bias=vec2(32.,104.)/72000.;
+   #ifdef CLOSE_SNOW
+   return sunStrength*shadeAt(ridgeDepth,uv,bias);
+   #else
+   // The distant valleys see long penumbras. Average four offset
+   // comparisons to soften the steps in the 12 metre skyline map.
+   vec3 o=vec3(.69/2048.,.69/1024.,0.);
+   return sunStrength*.25*(shadeAt(ridgeDepth,uv+o.xzz,bias)+shadeAt(ridgeDepth,uv-o.xzz,bias)
+                           +shadeAt(ridgeDepth,uv+o.zyz,bias)+shadeAt(ridgeDepth,uv-o.zyz,bias));
+   #endif
  }
  float homeShade(vec3 p){
    return sunStrength*shadeAt(homeDepth,(homeTransform*vec4(p,1.)).xyz,vec2(1.7,4.7)/6200.);

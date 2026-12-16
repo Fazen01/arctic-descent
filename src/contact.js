@@ -16,7 +16,8 @@ export function contactShadows(scene){
  const color=new T.BufferAttribute(new Float32Array(16*n).fill(1),4);
  const uv=new T.BufferAttribute(new Float32Array(8*n),2);
  for(let i=0;i<4*n;i+=4){
-   t.push(i,i+1,i+2,i+2,i+3,i);
+   // Corners run clockwise as seen from above in the XZ plane.
+   t.push(i,i+2,i+1,i+2,i,i+3);
    uv.setXY(i,0,0);uv.setXY(i+1,1,0);uv.setXY(i+2,1,1);uv.setXY(i+3,0,1);
  }
  g.setIndex(t);g.setAttribute('position',pos);g.setAttribute('color',color);g.setAttribute('uv',uv);
@@ -26,7 +27,7 @@ export function contactShadows(scene){
  const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
  return function update(c,p,east,north,angle){
    const {x,s,air}=p;
-   shadow.visible=air<2.8&&!p.onLift;
+   shadow.visible=air<2.8&&!p.onLift?.seated;
    if(!shadow.visible)return;
    const co=Math.cos(angle),si=Math.sin(angle),ground=c.height(x,s);
    const slope=c.height(x+.5,s)-c.height(x-.5,s),grade=c.height(x,s-.5)-c.height(x,s+.5);
@@ -40,15 +41,23 @@ export function contactShadows(scene){
        color.setW(count++,alpha);
      }
    }
-   const board=p.gear==='board',a=p.yaw,fall=p.crash&&p.wreck?.body;
+   const board=p.gear==='board'||p.board,fall=p.crash&&p.wreck?.body;
+   const brake=p.brake||0;
+   const checking=board&&!p.onLift?brake*(1-(p.swung||0))*(p.switch?-1:1):0;
+   const drift=p.exploring&&!board&&!p.vehicle?(p.turn||0)*(.082+brake*.41+(p.skid||0)*.32):0;
+   const a=p.yaw+drift+(board?(p.stance||0)-1.22*checking:0);
    const weight=fall?p.down:0,ride=(1-weight)/(1+air*2);
    if(ride>.005){
-     spot(0,0,.49,.66,.15*ride,a);
-     if(!p.vehicle){
-       if(board)spot(0,0,.226,.92,ride*.44,a);
+     if(p.vehicle){
+       const motor=p.vehicle.kind==='snowmobile';
+       spot(0,0,motor?.82:.55,motor?1.79:1.04,.46*ride,a);
+       if(motor)spot(-.46*Math.sin(a),.46*Math.cos(a),.39,1.12,.52*ride,a);
+     }else{
+       spot(0,0,.57,.72,.24*ride,a);
+       if(board)spot(0,0,.26,.98,ride*.53,a);
        else for(const side of [-1,1]){
-         const foot=side*(.17+.115*(p.brake||0));
-         spot(Math.cos(a)*foot,Math.sin(a)*foot,.117,.94,ride*.41,a-side*(p.brake||0)*.25);
+         const foot=side*(.17+.115*brake);
+         spot(Math.cos(a)*foot,Math.sin(a)*foot,.14,.97,ride*.53,a-side*brake*.25);
        }
      }
    }

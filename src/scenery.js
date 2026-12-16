@@ -7,7 +7,7 @@
 // from its place alone, so it is the same on every visit, and trees and rocks are reported to
 // feel.js (mark) so they are as solid as they look.
 import * as T from 'three';
-import {elevation,covered,nearestPiste,pistes,pisteWidth,liftLines,village,snowmobileTrails} from './earth.js';
+import {elevation,covered,nearestPiste,pistes,pisteWidth,byInfrastructure,liftLines,village,snowmobileTrails} from './earth.js';
 import {mark} from './feel.js';
 import {buildings,perimeter,registerBuilding} from './resort.js';
 import {seeded,ease,mix} from './ski.js';
@@ -50,6 +50,15 @@ export function clearOf(east,north,room=4){
 // --- What grows and lies in a tile. landClass(east,north) is the land cover code
 // (10 trees, 30 grass and heath, 60 bare, 80 water, 100 moss and lichen), height the ground.
 const hash=(i,j)=>(Math.imul(i,73856093)^Math.imul(j,19349663))>>>0;
+// Estimate wind stripping, in the same east/south direction as the
+// snow shader. A local hump on a broader shoulder sheds snow more
+// readily than equally steep ground below a protecting ridge.
+export function windExposure(height,x,y,slope,rise){
+ const z=height(x,y);
+ const crown=d=>z-(height(x+d,y)+height(x-d,y)+height(x,y+d)+height(x,y-d))*.25;
+ const wind=Math.min(.38,(z-height(x-14.77,y+6.14))/16);
+ return .32*slope+.53*rise+.56*crown(3)+.12*crown(16)+.25*wind;
+}
 export function sceneryIn(i,j,landClass,height=elevation){
  const rand=seeded(hash(i,j)+11),x0=i*sceneryTile,y0=j*sceneryTile;
  const trees=[],bushes=[],rocks=[];
@@ -97,26 +106,34 @@ export function sceneryIn(i,j,landClass,height=elevation){
   const slope=hypot(l-right,d-u)/12;
   const rise=height(east,north)-(l+right+d+u)*.25;
   const exposed=slope+.37*min(1.3,rise)+(cover===60?.31:cover===70?-.14:0);
-  if(exposed<.62+r*.52||slope<.24||!clearOf(east,north,5))return;
+  const shoulder=exposed<.62+r*.52||slope<.24;
+  if(shoulder){
+    if(rise<.085||slope<.105||slope>.54||!covered(east,north,17))return;
+    const scour=windExposure(height,east,north,slope,rise);
+    if(scour+(cover===60?.06:0)<.36+.26*r)return;
+  }
+  if(!clearOf(east,north,5))return;
   const turn=atan2(l-right,u-d),tx=cos(turn),ty=sin(turn);
   const rng=seeded(hash(floor(east),floor(north))+1701);
-  const radius=(1.55+2.85*q)*min(1,exposed);
+  const radius=shoulder?.91+1.62*q:(1.55+2.85*q)*min(1,exposed);
   function place(along,fall,size){
     const x=east+tx*along+ty*fall,y=north+ty*along-tx*fall;
     if(tileOf(x)!==i||tileOf(y)!==j||!covered(x,y,6)||[10,openWood,20,50,80].includes(landClass(x,y))||!clearOf(x,y,size+2))return;
     const h=height(x,y);
     if(abs(h-height(east,north))>3+abs(fall)*slope)return;
-    rocks.push({east:x,north:y,height:h,size,turn:turn+(rng()-.5)*1.12,solid:size>=.45,slope,burial:.12+rng()*.37});
+    const angle=turn+(rng()-.5)*(shoulder?.58:1.12);
+    const burial=shoulder?.22+rng()*.19:.095+rng()*.32;
+    rocks.push({east:x,north:y,height:h,size,turn:angle,solid:size>=.45,slope,burial,shoulder});
   }
   place(0,0,radius);
   for(const side of [-1,1]){
-    const spread=.6+1.1*rng(),count=1+floor(3*rng());
+    const spread=.6+1.1*rng(),count=1+floor((shoulder?2:3)*rng());
     for(let n=0;n<count;n++){
       const step=side*(.8+n*.68)*spread;
       place(step*radius,(rng()-.5)*radius,radius*(.39+.61*rng())*(1.-n*.21));
     }
     // Chips sit at the foot of the wall, never scattered across open snow.
-    for(let n=0;n<5;n++)place(side*(.3+rng()*2.2)*radius,radius*(.38+rng()*.84),.14+.3*rng());
+    for(let n=0;n<(shoulder?3:5);n++)place(side*(.3+rng()*2.2)*radius,radius*(.38+rng()*.84),.14+.3*rng());
   }
  });
  return {trees,bushes,rocks};
@@ -141,29 +158,62 @@ export function fixedScenery(){
   const [x,y]=line.at(d);
   if(covered(x,y,8))slot(x,y).pieces.push({line,d});
  }
- const named=new Map();
+ const named=new Map(),placed=[],markers=[];
+ // Share one set of markers across the whole network, including the
+ // selected route. Leave openings at intersections and beside tow lanes.
+ function flank(piste,d){
+   const path=piste.path,a=path[max(0,d-3)],b=path[min(piste.length,d+3)];
+   const angle=atan2(b[0]-a[0],b[1]-a[1]);
+   return offset=>[path[d][0]+cos(angle)*offset,path[d][1]-sin(angle)*offset];
+ }
  for(const piste of pistes){
   if(!piste.groomed||!piste.path)continue;
   const grade=grades[piste.difficulty]??1,L=piste.length;
-  for(let d=9;d<L;d+=18){
-   const w=pisteWidth(piste,d);
-   const a=piste.path[max(0,d-2)],b=piste.path[min(L,d+2)],p=piste.path[d],l=hypot(b[0]-a[0],b[1]-a[1])||1,tx=(b[0]-a[0])/l,ty=(b[1]-a[1])/l;
+  for(let d=L<36?Math.round(.59*L):9;d<L;d+=18){
+   const edge=flank(piste,d);
    for(const side of [-1,1]){
-    const east=p[0]+ty*side*w,north=p[1]-tx*side*w,other=nearestPiste(east,north);
-    // No pole where another piste joins or crosses, or on the inside of a tight bend: it would stand on groomed snow.
-    if(covered(east,north,4)&&!(other&&abs(other.x)<other.halfWidth-1.5))slot(east,north).poles.push({east,north,grade,side,piste:piste.id});
+    const [east,north]=edge(side*(pisteWidth(piste,d)+.64)),other=nearestPiste(east,north);
+    if(!covered(east,north,4)||!other||abs(other.x)<other.halfWidth-.25||abs(other.x)>other.halfWidth+2.4)continue;
+    if(byInfrastructure(east,north,1.3)||markers.some(p=>(p.east-east)**2+(p.north-north)**2<16))continue;
+    const pole={east,north,grade,side,piste:piste.id};
+    markers.push(pole);
+    slot(east,north).poles.push(pole);
    }
   }
   if(piste.number==null&&!piste.name)continue;
-  const label=(piste.number!=null?piste.number+'   ':'')+piste.name,seen=named.get(label);
-  if(!seen||piste.topHeight>seen.topHeight)named.set(label,piste);
+  const label=(piste.number!=null?piste.number+'   ':'')+piste.name;
+  if(!named.has(label))named.set(label,[]);
+  named.get(label).push(piste);
  }
- for(const [label,piste] of named){
-  if(piste.length<40)continue;
-  const p=piste.path[14],a=piste.path[10],b=piste.path[18],l=hypot(b[0]-a[0],b[1]-a[1])||1,tx=(b[0]-a[0])/l,ty=(b[1]-a[1])/l;
-  const east=p[0]+ty*(piste.halfWidth-.4),north=p[1]-tx*(piste.halfWidth-.4);
-  if(covered(east,north,4))slot(east,north).signs.push({east,north,label,grade:grades[piste.difficulty]??1,heading:atan2(tx,ty),piste:piste.id});
+ for(const [label,segments] of named){
+  // Search both shoulders downhill from the top. At a shared start
+  // wait until the actual branch separates from its neighbours.
+  let best=null,score=Infinity;
+  for(const piste of segments.sort((a,b)=>b.topHeight-a.topHeight)){
+   if(best)break;
+   for(let d=17;d<piste.length-8&&d<score;d+=5){
+    const edge=flank(piste,d),from=piste.path[max(0,d-21)];
+    for(const offset of [2.8,4.6,6.4])for(const side of [1,-1]){
+     const [east,north]=edge(side*(pisteWidth(piste,d)+offset));
+     if(!covered(east,north,6)||!clearOf(east,north,2.4)||placed.some(s=>hypot(s.east-east,s.north-north)<20))continue;
+     // Aim at the approaching skier. Check the full panel, not just
+     // the post, and favour sites where both feet sit on even snow.
+     const heading=atan2(east-from[0],north-from[1]);
+     const dx=1.8*cos(heading),dy=-1.8*sin(heading);
+     if(!clearOf(east-dx,north-dy,.54)||!clearOf(east+dx,north+dy,.54))continue;
+     const tilt=abs(elevation(east-dx,north-dy)-elevation(east+dx,north+dy));
+     const cost=d+offset*4+tilt*24;
+     if(tilt>.99||cost>=score)continue;
+     score=cost;
+     best={east,north,label,grade:grades[piste.difficulty]??1,heading,piste:piste.id};
+    }
+   }
+  }
+  if(best){
+   placed.push(best);slot(best.east,best.north).signs.push(best);
+  }
  }
+ for(const tile of fixed.values())tile.poles=tile.poles.filter(p=>!placed.some(s=>(p.east-s.east)**2+(p.north-s.north)**2<10));
  return fixed;
 }
 
@@ -271,11 +321,13 @@ export function rockShape(seed=1,detail=1){
    const joint=abs(sin(seed*8+y*9.4-x*3.1+z*.8))-.5;
    const chip=sin(seed+y*21-z*19+x*28);
    r*=1.+(.17*split+.15*crack+.1*joint+.038*chip)*(1.-.84*crown);
-   const drift=.15*crown;
+   // A soft overhanging pillow on top of a fissured slab. Bury one
+   // side in a deeper drift, exposing a dark lip on the other.
+   const drift=(.135+.07*cos(seed*.7+x*2)+.052*z)*crown;
    const a=x*r+skew*y,b=width*z*r;
    const h=.68*y*r+.11*a-.09*b+drift;
    vertices.push(a,h,b);
-   const blanket=ease(.32,.76,y+.19*crack-.16*x);
+   const blanket=ease(.52,.81,y+.22*crack-.17*x+.105*cos(z*5.+seed));
    const shade=.91+.32*split+.52*joint+.16*chip;
    colors.push(mix(.043*shade,.79,blanket),mix(.055*shade,.88,blanket),mix(.076*shade,.99,blanket));
  }
@@ -302,11 +354,10 @@ function fading(near,far,side=T.FrontSide){
 }
 
 // kit holds what mountain.js already has for drawing: {material, landClass, height(east,north),
-// Batch, cabin, roadPiece, sign}. c is the course the marks go to; skip lists piste ids whose
-// poles and sign the course draws itself.
-export function createScenery(c,group,kit,skip=[]){
+// Batch, cabin, roadPiece, sign}. c is the course the marks go to.
+export function createScenery(c,group,kit){
  const {landClass,height}=kit,tiles=new Map(),queue=[];
- const birches=[3,8,19,77].map(birchShape),scrub=scrubShape(),rock=[rockShape(2,1),rockShape(5,1)],stone=rockShape(3,0);
+ const birches=[3,8,19,77].map(birchShape),scrub=scrubShape(),rock=[2,5,17,31].map(seed=>rockShape(seed,1)),stone=rockShape(3,0);
  const reach={trees:[150,235],small:[140,205]};
  const treeMaterial=fading(...reach.trees,T.DoubleSide),smallMaterial=fading(...reach.small,T.DoubleSide),rockMaterial=kit.rockMaterial??kit.material;
  const marked=c.sceneryMarked??=new Set();
@@ -334,10 +385,11 @@ export function createScenery(c,group,kit,skip=[]){
   // Transfer diffuse occlusion to the snow even beyond the shadow map.
   t.outcrops=[...solid,...data.trees.map(o=>({...o,size:.43*o.tall,strength:88})),
     ...data.bushes.map(o=>({...o,strength:52}))];
-  t.rocks=[0,1].map(k=>instanced(g,rock[k],rockMaterial,solid.filter((_,n)=>n%2===k),r=>{
-   at.set(r.east,r.height-(.09+r.burial)*r.size,-r.north);
+  t.rocks=rock.map((shape,k)=>instanced(g,shape,rockMaterial,solid.filter((_,n)=>n%rock.length===k),r=>{
+   const thickness=(r.shoulder?.73:.8)+.31*sin(r.turn*11)**2;
+   at.set(r.east,r.height-(.09+r.burial)*r.size*thickness,-r.north);
    quaternion.setFromEuler(euler.set(min(.66,r.slope*(.32+r.burial)),r.turn,.17*cos(r.turn*7),'YXZ'));
-   size.set(r.size,r.size*(.67+.4*sin(r.turn*11)**2),r.size*(.51+.45*sin(r.turn*8)**2));
+   size.set(r.size,r.size*thickness,r.size*(.51+.45*sin(r.turn*8)**2));
   })).filter(Boolean);
   // Buildings, road, railway, piste poles and signs.
   const things=fixedScenery().get(key);
@@ -346,18 +398,22 @@ export function createScenery(c,group,kit,skip=[]){
    for(const house of things.houses)kit.cabin(b,house,height,true,kit.plaque?.(g));
    for(const piece of things.pieces)kit.roadPiece(b,piece.line,piece.d,height);
    for(const pole of things.poles){
-    if(skip.includes(pole.piste))continue;
     const y=height(pole.east,pole.north);
     b.line(gradeColors[pole.grade],[pole.east,y-.26,pole.north],[pole.east,y+1.62,pole.north],.04);
     // The right-hand pole of a pair carries an orange top, as on the mountain.
     b.box(pole.side>0?0xff8a1f:0xf5faff,pole.east,y+1.5,pole.north,.091,.26,.091);
    }
    for(const s of things.signs){
-    if(skip.includes(s.piste))continue;
     const y=height(s.east,s.north),holder=new T.Group();
     holder.course={xy:(x,n)=>[x,n],bearing:()=>s.heading};g.add(holder);
-    b.box(0x25384c,s.east,y+1.15,s.north,.13,2.57,.14);
-    kit.sign(holder,s.label,s.east,y+2.56,s.north,4.75,['#088454','#0675c8','#cc2e2c','#112239'][s.grade]);
+    const tx=sin(s.heading),ty=cos(s.heading);
+    for(const side of [-1,1]){
+     const e=s.east+side*1.14*ty,n=s.north-side*1.14*tx;
+     b.line(0x465059,[e,height(e,n)-.45,n],[e,y+2.28,n],.061);
+    }
+    b.box(0x546877,s.east,y+2.04,s.north,3.54,.765,.105,0,-s.heading);
+    b.box(0xe4eff7,s.east,y+2.44,s.north,3.59,.055,.14,0,-s.heading);
+    kit.sign(holder,s.label,s.east-tx*.058,y+2.04,s.north-ty*.058,3.5,['#088454','#0675c8','#cc2e2c','#112239'][s.grade]);
    }
    if(b.pos.length)g.add(b.mesh(kit.material));
    if(first)for(const house of things.houses)registerBuilding(c,house);

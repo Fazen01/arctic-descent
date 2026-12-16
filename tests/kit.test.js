@@ -7,8 +7,31 @@ import {stepRagdoll} from '../src/ragdoll.js';
 import {newRun} from '../src/ski.js';
 import {slope} from './helpers.js';
 import {boardStance} from '../src/boardlook.js';
+import {guestLook} from '../src/kit.js';
 
 const c={...slope(s=>-.31*s,3000),axis:0};
+test('different guest jackets and heights survive reuse without recolouring the player',()=>{
+ const player=makeRider(new T.Scene()),guest=makeRider(new T.Scene(),false,true);
+ const colours=model=>{
+   const set=new Set();
+   model.root.traverse(o=>{const rgb=o.geometry?.attributes.color;if(rgb)for(let i=0;i<rgb.count;i++)set.add(new T.Color().fromBufferAttribute(rgb,i).getHex())});
+   return set;
+ };
+ const original=colours(player),heights=[],styles=new Set();
+ for(let i=0;i<12;i++){
+   const coat=0xd82517;
+   guest.dress(coat,i);
+   const look=guestLook(coat,i);
+   assert.ok(colours(guest).has(coat));
+   heights.push(guest.root.scale.y);
+   styles.add([...look.colours.values()].slice(0,5).join(','));
+ }
+ assert.ok(Math.max(...heights)>1.09&&Math.min(...heights)<1);
+ assert.ok(styles.size>=5);
+ player.dress(0xd82517,0);
+ assert.equal(player.root.scale.y,1);
+ assert.deepEqual(colours(player),original);
+});
 test('kit has finite sewn panels, two ski boots and a full deck across the bindings',()=>{
  for(const guest of [true,false]){
    const rider=makeRider(new T.Scene(),false,guest);

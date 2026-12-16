@@ -52,7 +52,8 @@ export const rigValues=p=>p.vehicle.rig[modeOf(p.mode).id];
 export function mount(c,p,rig,at){
  if(!c.open)throw new Error('Vehicles are ridden on the open mountain');
  p.vehicle={kind:rig.kind,rig,v:0,steer:0,throttle:0,brake:0,slip:0,load:0,skid:0,pitch:0,bank:0,travel:0,
-   reverse:false,held:0,wall:false,trail:null,tipping:0,rest:0,push:0,walking:false};
+   reverse:false,held:0,wall:false,trail:null,tipping:0,rest:0,push:0,walking:false,
+   slide:0,compression:0,damper:0,lock:0};
  if(at)c.place(p,at.east,at.north,at.heading,0);
  p.speed=0;p.record=[];p.tuck=0;
  const k=rigValues(p);
@@ -81,13 +82,16 @@ export function drive(c,p,input={},dt=1/120){
  // Deep snow everywhere except on groomed pistes, and on whatever else the rig knows is packed.
  const off=rig.snow?rig.snow(c,p,c.powder(x,s)):c.powder(x,s);
  p.off=off>.65;
- V.steer=mix(V.steer,clamp(input.steer||0,-1,1),blend(grounded?k.steerRate:k.steerRate*.3));
- V.throttle=mix(V.throttle,k.thrust&&input.tuck&&!input.brake?1:0,blend(6));
- V.brake=mix(V.brake,input.brake?1:0,blend(9));
+ const motor=V.kind==='snowmobile',steer=clamp(input.steer||0,-1,1);
+ const response=motor&&(abs(steer)<abs(V.steer)||steer*V.steer<0)?1.58:1;
+ V.steer=mix(V.steer,steer,blend(k.steerRate*(grounded?response:.3)));
+ const gas=clamp(+input.tuck||0,0,1),braking=clamp(+input.brake||0,0,1);
+ V.throttle=mix(V.throttle,k.thrust&&!braking?gas:0,blend(6));
+ V.brake=mix(V.brake,braking,blend(9));
  // Holding the brake at a standstill backs a machine with a reverse gear up.
- V.held=input.brake&&abs(V.v)<.5?V.held+dt:0;
+ V.held=braking>.56&&abs(V.v)<.5?V.held+dt:0;
  if(k.reverse&&V.held>.4)V.reverse=true;
- if(!input.brake)V.reverse=false;
+ if(braking<.18)V.reverse=false;
  p.turn=V.steer;p.brake=grounded&&!V.reverse?V.brake:0;
  p.tuck=mix(p.tuck,rig.crouch?rig.crouch(V,input):0,blend(6.5));
  // The real slope under the machine: along the heading and across it, in drop per metre.
@@ -114,10 +118,21 @@ export function drive(c,p,input={},dt=1/120){
  let rate=0;
  if(grounded&&!out){
    const grip=mix(k.grip,k.gripDeep,off),speed=max(abs(V.v),.01);
-   rate=V.v/k.wheelbase*tan(V.steer*k.lock);
-   const most=abs(V.steer)*grip/speed;
+   // Weight transfers onto the front skis as the rider backs off.
+   // At speed a small steering angle is enough to exhaust their grip.
+   V.lock=V.steer*k.lock/(motor?1+.0046*speed*speed:1);
+   rate=V.v/k.wheelbase*tan(V.lock);
+   const bite=motor?1-.12*V.throttle*min(1,speed/12)-.17*V.brake:1;
+   const most=abs(V.steer)*grip*bite/speed;
    V.skid=mix(V.skid,abs(rate)>most&&speed>6?min(1,abs(V.steer)*(.35+V.brake)):0,blend(8));
    rate=clamp(rate,-most,most);
+   if(motor){
+     // Carry the tail outwards on a hard turn, especially under
+     // braking. The track straightens as the steering is released.
+     const slide=-sign(rate)*V.skid*min(3.6,speed*.18)*(.68+.32*off);
+     V.slide=mix(V.slide,slide,blend(5.8));
+     V.v-=sign(V.v)*min(speed,abs(V.slide)*.64*dt);
+   }
    // Slower than a walk, the rider of a sled turns it round on the spot with the feet.
    if(k.pivot&&speed<k.walk)rate+=V.steer*k.pivot*(1-speed/k.walk);
  }else if(!out){rate=V.steer*(k.airTurn??0);V.skid*=exp(-dt*6)}
@@ -137,10 +152,11 @@ export function drive(c,p,input={},dt=1/120){
    p.yaw=p.line=c.fallLine(x,s).yaw;V.v*=.3;V.slip=0;p.events.push('roll');
  }
  const run=V.v*flat*dt,sy=sin(p.yaw),cy=cos(p.yaw);
- let nx=x+run*sy+V.slip*dt*cy,ns=s+run*cy-V.slip*dt*sy;
+ const lateral=V.slip+(grounded&&motor?V.slide:0);
+ let nx=x+run*sy+lateral*dt*cy,ns=s+run*cy-lateral*dt*sy;
  if(k.wall){
    // The snowmobile cannot leave the map: heading for the edge of the data it slows to a stop.
-   const edge=(c.edgeDistance??edgeDistance)(...c.xy(nx,ns)),outward=edge<(p.edge??Infinity);
+   const edge=(c.edgeDistance??edgeDistance)(...c.xy(nx,ns)),outward=edge<(p.boundary??Infinity);
    const stopped=V.wall;
    V.wall=false;
    if(outward&&edge<vehicleRules.wall+40){
@@ -204,6 +220,14 @@ export function drive(c,p,input={},dt=1/120){
  // How the machine sits on the ground, for the model.
  V.pitch=mix(V.pitch,grounded?atan(-fall):clamp(atan2(p.vy,max(4,p.speed)),-.7,.5),blend(grounded?9:3));
  V.bank=mix(V.bank,grounded?atan(cross):0,blend(7));
+ if(motor){
+   // A damped suspension follows the height difference between the
+   // runners and the track. Both rider and chassis use this travel.
+   const bump=c.height(p.x+sy*.9,p.s+cy*.9)+c.height(p.x-sy*.9,p.s-cy*.9)-2*floor;
+   const target=grounded?clamp(.36*bump+.074*p.spring+.016*V.brake,-.035,.09):-.03;
+   V.damper+=(200*(target-V.compression)-18*V.damper)*dt;
+   V.compression+=V.damper*dt;
+ }
  // The course keeps the world position, warns of the edge and says where a descent ends.
  const arrived=c.arrive(p);
  if(rig.arrive?rig.arrive(c,p,arrived,dt):arrived){p.done=true;p.events.push('finish')}

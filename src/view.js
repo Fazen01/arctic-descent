@@ -6,7 +6,7 @@ import {makeRider} from './rider.js';
 import {buildMountain,createSky} from './mountain.js';
 import {angleDiff,elevation,edgeDistance} from './earth.js';
 import {makeRange} from './range.js';
-import {createTracks} from './tracks.js';
+import {createTracks,skiPrints} from './tracks.js';
 import {weathers,gust,airColor,auroraPulse} from './weather.js';
 import {createSnowfall} from './snowfall.js';
 import {snowWeather,snowLamp} from './snow.js';
@@ -14,7 +14,7 @@ import {createSpeed,calm} from './speed.js';
 import {createAvalancheView,traceSlide,slideAt} from './avalancheview.js';
 
 function effects(scene){
- const n=352,rand=seeded(109);
+ const n=512,rand=seeded(109);
  const positions=new Float32Array(3*n),spray=new Float32Array(2*n),puffs=[];
  for(let i=0;i<n;i++)puffs.push({age:0});
  const g=new T.BufferGeometry();
@@ -22,20 +22,25 @@ function effects(scene){
  g.setAttribute('spray',new T.BufferAttribute(spray,2));
  const mat=new T.ShaderMaterial({transparent:true,depthWrite:false,
   uniforms:{resolution:{value:640},tint:{value:new T.Color()}},
-  vertexShader:`attribute vec2 spray;uniform float resolution;varying float strength;
+  vertexShader:`attribute vec2 spray;uniform float resolution;varying float strength,cloud;
    void main(){
      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
      strength=spray.y*smoothstep(.35,1.3,gl_Position.w);
-     gl_PointSize=clamp(spray.x*resolution*projectionMatrix[1][1]/max(.5,gl_Position.w),1.,138.);
+     cloud=step(.12,spray.x);
+     gl_PointSize=clamp(spray.x*resolution*projectionMatrix[1][1]/max(.5,gl_Position.w),1.,184.);
    }`,
-  fragmentShader:`varying float strength;uniform vec3 tint;
+  fragmentShader:`varying float strength,cloud;uniform vec3 tint;
    void main(){
      vec2 q=gl_PointCoord*2.-1.;
-     gl_FragColor=vec4(tint,strength*(1.-smoothstep(.02,1.,dot(q,q))));
+     float r=dot(q,q);
+     float edge=1.-smoothstep(.21*(1.-cloud),1.,r);
+     // Blue light along the dense foot, brighter grains in the sun.
+     vec3 shade=mix(vec3(1.),vec3(.65,.78,.96),cloud*smoothstep(-.4,.74,q.y));
+     gl_FragColor=vec4(tint*shade,strength*edge*mix(1.,edge,cloud));
    }`
  });
  const snow=new T.Points(g,mat);snow.frustumCulled=false;scene.add(snow);
- const tracks=createTracks(scene),skis=[tracks.emitter(),tracks.emitter()],board=tracks.emitter();
+ const tracks=createTracks(scene,6000,2),skis=skiPrints(tracks),board=tracks.emitter();
  let emit=0;
  const bursts=[];
  // A puff of loose snow thrown up at a point, for example where the rider brushed past a rock.
@@ -44,13 +49,13 @@ function effects(scene){
    tracks.reset();emit=0;bursts.length=0;
    puffs.forEach(p=>p.age=0);snow.visible=false;
  }
- function tick(c,p,dt,resolution,climate){
+ function tick(c,p,dt,resolution,climate,limbs,groundAt){
    mat.uniforms.resolution.value=resolution*.5;
    mat.uniforms.tint.value.setRGB(...[[1,1,1],[1,.965,.94],[.95,.98,1],[.53,.71,1]][climate]);
    const {x,y,s,yaw,speed,air,brake,lean}=p;
    // 0 on the groomed piste, 1 in the deep snow beside it.
    const deep=c.powder?c.powder(x,s):clamp((Math.abs(x-c.center(s))-c.span(s)+1)/3,0,1);
-   if(air>.03||p.vehicle||p.onLift?.seated||p.crash){skis.forEach(e=>e.lift());board.lift()}   // a vehicle cuts its own tracks (vehicleview.js)
+   if(air>.03||p.vehicle||p.onLift?.seated||p.crash){skis.lift();board.lift()}   // a vehicle cuts its own tracks (vehicleview.js)
    else{
      const edge=(u,back)=>{
       const xx=x-back*Math.sin(yaw)+u*Math.cos(yaw),z=s-back*Math.cos(yaw)-u*Math.sin(yaw);
@@ -58,19 +63,29 @@ function effects(scene){
       return [wx,c.height(xx,z),-wn];
      };
      if(p.gear==='board'||p.board){
+      skis.lift();
       // A board cuts one line on its edge and smears wide when it skids.
-      const half=mix(.05+brake*.3+Math.abs(lean)*.03,.17+brake*.2,deep),u=lean*.1;
+      const smear=Math.abs(Math.sin(1.22*brake))*.58+.13*(p.skid||0);
+      const half=mix(.087-.048*Math.abs(lean),.16,deep)+smear,u=lean*.1*(1-brake);
       board.mark(edge(u-half,.2),edge(u+half,.2),deep);
-     }else skis.forEach((e,i)=>{
-      const u=(.176+brake*.2)*(i*2-1),half=mix(.04+brake*.12+Math.abs(lean)*.016,.13+brake*.1,deep);
-      e.mark(edge(u-half,.57),edge(u+half,.57),deep);
-     });
+     }else{
+      board.lift();
+      // Repeated passes pack the tow lane even where it crosses powder.
+      const onTow=p.onLift&&p.onLift.kind!=='chair'&&p.onLift.phase==='ride';
+      skis.mark(limbs,groundAt,onTow?0:deep,p.skid||0);
+     }
    }
    snow.visible=true;
-   const cut=Math.min(1,Math.abs(lean)*.8+brake+p.spring+p.off*.5);
-   const amount=speed*(2.5+17*cut+deep*5+12*(p.down||0));
+   const cut=Math.min(1,Math.abs(lean)*.8+brake+p.spring+p.off*.5+.35*(p.skid||0));
+   const motor=p.vehicle?.kind==='snowmobile';
+   const amount=p.onLift?0:speed*(2.5+24*cut+deep*9+12*(p.down||0))*(motor?.52:1);
    if(air===0)emit+=dt*amount;
    const [east,north]=c.xy(x,s),angle=c.bearing(s);
+   const dir=angle+yaw,co=Math.cos(dir),si=Math.sin(dir);
+   // Spray leaves the edges at snow level, including on steep pitches
+   // where a point at boot height well behind the skis would be buried.
+   const dx=c.height(x+.5,s)-c.height(x-.5,s),ds=c.height(x,s+.5)-c.height(x,s-.5);
+   const forward=dx*Math.sin(yaw)+ds*Math.cos(yaw),across=dx*Math.cos(yaw)-ds*Math.sin(yaw);
    for(let i=0;i<n;i++){
      const a=puffs[i];
      if(a.age<=0&&bursts.length){
@@ -78,23 +93,31 @@ function effects(scene){
       a.x=b.x+(rand()-.5)*.5;a.y=b.y+rand()*.7;a.z=b.z+(rand()-.5)*.5;a.life=a.age=.3+rand()*.45;
       a.size=rand()<.5?.03+rand()*.05:.2+rand()*.3;
       a.vx=b.vx+(rand()-.5)*4;a.vy=1+rand()*3.4;a.vz=b.vz+(rand()-.5)*4;
+      a.drag=0;
      }else if(a.age<=0&&emit>=1){
-      emit--;const d=rand()>.5?1:-1,dir=angle+yaw;
-      a.x=east+d*.16*Math.cos(dir)-.4*Math.sin(dir);a.z=-north+.4*Math.cos(dir)+d*.16*Math.sin(dir);
-      a.y=y+.09;a.life=a.age=.18+rand()*.26+.13*deep;
-      a.size=(rand()<.56?.019+rand()*.037:.18+rand()*.28)*(.47+cut+.18*deep);
-      const side=d*(.26+rand()*(1.3+cut*2))-lean*3.2;
-      a.vy=rand()*(1.65+2.35*cut);
-      const behind=speed*(.06+rand()*.22);
-      a.vx=side*Math.cos(dir)+behind*Math.sin(dir);a.vz=-behind*Math.cos(dir)+side*Math.sin(dir);
+      emit--;const d=rand()>.5+.38*lean?1:-1;
+      const tail=motor?1.16:.15+rand()*.52;
+      const lateral=d*(p.gear==='board'?.115+.43*brake:.18+.12*brake);
+      a.x=east+lateral*co-tail*si;a.z=-north+tail*co+lateral*si;
+      a.y=y+.064+across*lateral-forward*tail;
+      const dust=rand()<.47+.16*deep;
+      a.life=a.age=.23+rand()*.23+.12*deep;
+      a.size=dust?(.31+rand()*.48)*(.42+cut+.21*deep):.011+rand()*.035;
+      const side=d*(.46+rand()*(1.2+cut*3.3))-lean*3.7;
+      const run=speed*(motor?-.25:.32+rand()*.35);
+      a.vy=.58+rand()*(.83+2.25*cut+.92*deep)+forward*run+across*side;
+      a.vx=side*co+run*si;a.vz=-run*co+side*si;
+      a.drag=dust?3.7:1.55;
      }
      a.age-=dt;
      if(a.age>0){
-      a.vy-=dt*8.6;a.y+=a.vy*dt;a.x+=a.vx*dt;a.z+=a.vz*dt;
+      const drag=1/(1+dt*a.drag);
+      a.vx*=drag;a.vz*=drag;a.vy=a.vy*drag-dt*9.81;
+      a.y+=a.vy*dt;a.x+=a.vx*dt;a.z+=a.vz*dt;
       positions[3*i]=a.x;positions[3*i+1]=a.y;positions[3*i+2]=a.z;
       const life=a.age/a.life;
-      spray[2*i]=a.size*(1.7-life);
-      spray[2*i+1]=(a.size<.11?.92:.34)*life;
+      spray[2*i]=a.size*(1.9-life*1.14);
+      spray[2*i+1]=(a.size<.11?.92:.42)*life;
      }else positions[3*i+1]=-3000;
    }
    emit=Math.min(emit,1);g.attributes.position.needsUpdate=true;g.attributes.spray.needsUpdate=true;
@@ -198,6 +221,9 @@ export function createView(root){
    sky.material.uniforms.climate.value=climate;sky.material.uniforms.glow.value=w.glow;
    scene.fog=new T.Fog(w.fog,28,reach());
    light.color.set(w.sun);hemi.color.set(w.air);
+   // Bright snow bounces daylight into the underside of jackets,
+   // chair seats and helmets. Keep the much weaker night fill.
+   hemi.groundColor.set(climate===3?0x8097cb:climate===1?0xd4c0bf:0xd9e5fc);
    light.intensity=w.sunPower;hemi.intensity=w.airPower;
  }
  // How far the near ground is drawn before it fades into the haze.
@@ -227,8 +253,8 @@ export function createView(root){
   sky.material.uniforms.pulse.value=auroraPulse(elapsed);
   const helmet=options.view===2;
   athlete.root.visible=!helmet;
-  if(!helmet)athlete.update(p,c);
-  fx.tick(c,p,dt,renderer.domElement.height,climate);
+  if(!helmet||(!p.vehicle&&p.gear!=='board'))athlete.update(p,c);
+  fx.tick(c,p,dt,renderer.domElement.height,climate,athlete.parts.limbs,groundAt);
   // An avalanche (p.slide, set by the mountain agent's logic): see avalancheview.js.
   slides.update(p.slide||null,dt,groundAt,climate,scene.fog);
   // On an open course (offpiste.js) the rider holds a line of their own, p.line, and p.yaw is the

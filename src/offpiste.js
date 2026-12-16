@@ -109,8 +109,13 @@ export function openMountain(guide,descent=null){
      // Keep the new heading when the player releases the edge.
      if(p.exploring&&!p.vehicle){
        const pivot=clamp(1-p.speed/8,0,1);
+       const board=p.gear==='board';
+       const rolling=ease(4,13,p.speed);
+       // Short edge changes stay precise. A sustained carve tightens
+       // once loaded, while powder and a tucked stance open the radius.
+       const bite=1+rolling*(.12*p.carve-.14*(1-abs(p.turn))-depth*(board?.052:.12));
        const response=(1.34+1.42*pivot-.46*clamp((p.speed-13)/20,0,1))*
-         (1+.28*p.brake-.09*p.tuck)*(p.gear==='board'?1.09:1);
+         (1+.28*p.brake-.09*p.tuck)*bite*(board?1.09+.066*p.edge:1);
        rate=rate*.25+p.turn*(response-.25*openRules.sweep);
        groomed=1-(1-groomed)*.32*(1-pivot);
      }
@@ -118,7 +123,11 @@ export function openMountain(guide,descent=null){
      p.line=angleDiff(p.line+rate*dt,0);
      p.steep=steep;
      const lead=angleDiff(p.line,p.yaw);
-     if(abs(lead)>openRules.lead)p.line=angleDiff(p.yaw+sign(lead)*openRules.lead,0);
+     // Unload the previous edge when changing direction. Otherwise a
+     // long turn at the grip limit can keep steering for another second.
+     const limit=p.exploring&&!p.vehicle
+       ? .08+(.22+.17*p.brake)*max(0,p.turn*sign(lead)) : openRules.lead;
+     if(abs(lead)>limit)p.line=angleDiff(p.yaw+sign(lead)*limit,0);
    }
    return p.line;
  }
@@ -134,7 +143,8 @@ export function openMountain(guide,descent=null){
    const east=e0+p.x*ca+p.s*sa,north=n0-p.x*sa+p.s*ca;
    p.east=east;p.north=north;p.heading=axis+p.yaw;
    p.toGo=hypot(east-e1,north-n1);
-   const edge=p.edge=edgeDistance(east,north);
+   // p.edge is the snowboard edge pressure, always in [-1,1].
+   const edge=p.boundary=edgeDistance(east,north);
    if(edge<openRules.warn&&!p.warned){p.warned=true;p.events.push('edge')}
    else if(edge>openRules.warn+60)p.warned=false;
    // A natural jump coming up (jumps.js): say so once, while the rider can still choose.
@@ -184,7 +194,7 @@ export function openMountain(guide,descent=null){
  function begin(p){
    p.leavingFinish=false;
    p.line=p.yaw=angleDiff(descent?.heading??guide.bearing(0),axis);
-   Object.assign(p,{dist:0,steep:0,where:null,warned:false,called:null,east:e0,north:n0,heading:axis+p.yaw,toGo:length,edge:edgeDistance(e0,n0)});
+   Object.assign(p,{dist:0,steep:0,where:null,warned:false,called:null,east:e0,north:n0,heading:axis+p.yaw,toGo:length,boundary:edgeDistance(e0,n0)});
    if(descent?.kind==='avalanche'&&descent.slide)startEscape(p,descent.slide);
  }
  // Put the rider anywhere on the mountain, for example at the top of a lift.
@@ -193,7 +203,7 @@ export function openMountain(guide,descent=null){
    [p.x,p.s]=nearest(east,north);
    p.line=p.yaw=angleDiff(heading,axis);
    p.y=p.ground=height(p.x,p.s);p.lift=p.air=0;p.vy=-13;p.speed=speed;
-   Object.assign(p,{east,north,heading,toGo:hypot(east-e1,north-n1),edge:edgeDistance(east,north)});
+   Object.assign(p,{east,north,heading,toGo:hypot(east-e1,north-n1),boundary:edgeDistance(east,north)});
    // Parking a snowmobile in a finish area is a valid starting point.
    // The finish arms on leaving it, then works normally on re-entry.
    p.leavingFinish=inFinish(east,north,p.x,p.s,p.toGo);

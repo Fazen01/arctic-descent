@@ -2,7 +2,43 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {snowField,snowShader,snowMaterial} from '../src/snow.js';
-import {createTracks} from '../src/tracks.js';
+import {createTracks,skiPrints} from '../src/tracks.js';
+import {snowpack,snowSize} from '../src/snowpack.js';
+import {contactShadows} from '../src/contact.js';
+
+test('the worked snow has recessed tracks, raised rims and continuous wind lips',()=>{
+ const m=snowpack(),n=snowSize;
+ assert.equal(m.length,n*n*4);
+ for(const [ch,zero] of [[2,128],[3,96]]){
+   let high=0,low=0,edge=0,interior=0;
+   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+     const k=4*(i+n*j)+ch;
+     if(m[k]<zero-16)low++;
+     if(m[k]>zero+16)high++;
+     if(j===0)edge+=Math.abs(m[k]-m[k+(n-1)*n*4]);
+     else interior+=Math.abs(m[k]-m[k-n*4]);
+   }
+   assert.ok(high>n&&low>n);
+   assert.ok(edge<2*interior/(n-1),'no straight seam where the marks repeat');
+ }
+});
+
+test('contact shadow triangles face uphill towards the camera, including in performance mode',()=>{
+ const root=new T.Group(),update=contactShadows(root),mesh=root.children[0];
+ const c={height:(x,s)=>814+.23*x-.37*s};
+ for(const extra of [{},{gear:'board',brake:1},{vehicle:{kind:'snowmobile'}},{onLift:{seated:false}}]){
+   update(c,{x:0,s:0,yaw:.7,air:0,...extra},10,12,1.42);
+   const g=mesh.geometry;
+   assert.ok(mesh.visible&&g.drawRange.count>0);
+   const point=i=>new T.Vector3().fromBufferAttribute(g.attributes.position,g.index.getX(i));
+   for(let k=0;k<g.drawRange.count;k+=3){
+     const a=point(k),b=point(k+1),d=point(k+2);
+     assert.ok(b.sub(a).cross(d.sub(a)).y>0);
+   }
+ }
+ update(c,{x:0,s:0,air:0,onLift:{seated:true}},0,0,0);
+ assert.equal(mesh.visible,false);
+});
 
 test('snow detail texture tiles and uses its full range',()=>{
  const size=64,data=snowField(size);
@@ -31,6 +67,36 @@ test('snow shader fits the three.js Lambert shader',()=>{
  const material=snowMaterial();
  assert.ok(material.vertexColors&&material.transparent);
  material.dispose();
+});
+
+test('ski marks follow the animated bases, stay at takeoff and break for an unloaded foot',()=>{
+ const group=new T.Group(),capacity=12,tracks=createTracks(group,capacity,2),prints=skiPrints(tracks);
+ const limbs=[-1,1].map(side=>{
+   const ski=new T.Group();ski.position.x=side*.28;ski.rotation.y=side*.24;
+   group.add(ski);return {ski,recovery:0};
+ });
+ const ground=(x,n)=>9+.2*x-.13*n,mark=()=>prints.mark(limbs,ground,.4,0);
+ const pos=tracks.mesh.geometry.attributes.position,first=6*capacity;
+ mark();mark();
+ assert.equal(tracks.count,0,'resting prints do not consume history');
+ for(let i=0;i<2;i++){
+   const v=first+i*18;
+   for(const [z,j,k] of [[.69,6,11],[0,7,8],[-.75,13,14]]){
+     const center=new T.Vector3(0,0,z).applyMatrix4(limbs[i].ski.matrixWorld);
+     assert.ok(Math.abs((pos.getX(v+j)+pos.getX(v+k))/2-center.x)<1e-5);
+     assert.ok(Math.abs((pos.getZ(v+j)+pos.getZ(v+k))/2-center.z)<1e-5);
+     assert.ok(Math.abs(pos.getY(v+j)-ground(pos.getX(v+j),-pos.getZ(v+j))-.025)<1e-5);
+   }
+ }
+ for(const {ski} of limbs)ski.position.z--;
+ mark();assert.equal(tracks.count,2);
+ limbs[0].recovery=1;mark();
+ assert.equal(tracks.count,4,'tail to binding and binding to tip are retained');
+ assert.ok(pos.getZ(3*6+1)<-1.6);
+ assert.ok(pos.array.subarray(first*3,first*3+54).every(x=>x===0));
+ limbs[0].ski.position.z--;limbs[0].recovery=0;mark();
+ assert.equal(tracks.count,4,'no connecting streak across the recovery');
+ tracks.reset();assert.equal(tracks.count,0);assert.ok(pos.array.every(x=>x===0));
 });
 
 test('tracks join into strokes, break on lift and wrap around the ring',()=>{

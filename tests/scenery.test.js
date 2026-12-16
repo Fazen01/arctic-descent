@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import * as T from 'three';
 import {buildings,obstructs} from '../src/resort.js';
 import {readFileSync} from 'node:fs';
-import {loadTerrain,elevation,covered,nearestPiste,pistes,liftLines,village,extent} from '../src/earth.js';
-import {sceneryIn,sceneryTile,clearOf,fixedScenery,createScenery,birchShape,scrubShape,rockShape,gradeColors} from '../src/scenery.js';
+import {loadTerrain,elevation,covered,nearestPiste,pistes,liftLines,village,extent,byInfrastructure} from '../src/earth.js';
+import {sceneryIn,sceneryTile,clearOf,fixedScenery,createScenery,birchShape,scrubShape,rockShape,gradeColors,windExposure} from '../src/scenery.js';
 
 loadTerrain(readFileSync(new URL('../assets/terrain.bin',import.meta.url)));
 const cover=readFileSync(new URL('../assets/land.bin',import.meta.url));
@@ -53,6 +53,16 @@ test('birch grows where the land cover maps trees, scrub on the low heath, rock 
  for(const item of [...trees,...bushes])assert.notEqual(landClass(item.east,item.north),80);
 });
 
+test('exposure favours ridges over hollows and clear windward ground over a sheltered pocket',()=>{
+ const lip=(x,y)=>700-.004*(x*x+y*y),basin=(x,y)=>1400-lip(x,y);
+ const score=h=>windExposure(h,0,0,.2,.1);
+ assert.ok(score(lip)>score(basin));
+ assert.ok(score(lip)>score((x,y)=>lip(x,y)+(x< -12?6:0)));
+ const near=all.flatMap(t=>t.rocks).filter(r=>r.shoulder&&r.solid&&nearestPiste(r.east,r.north)?.piste.number===7);
+ assert.ok(near.length>2&&near.length<70,'a few ledges beside Blåbärsbacken');
+ for(const r of near)assert.ok(clearOf(r.east,r.north,r.size+1));
+});
+
 test('nothing solid stands on a groomed piste, under a lift, on the road or the railway, or in a building',()=>{
  const solid=all.flatMap(t=>[...t.trees.map(x=>({...x,r:.16})),...t.rocks.filter(r=>r.solid).map(x=>({...x,r:x.size*.55}))]);
  for(const item of solid){
@@ -92,10 +102,15 @@ test('every real building, the road, the railway and every groomed piste is in t
   const hit=nearestPiste(pole.east,pole.north);
   assert.ok(hit&&Math.abs(Math.abs(hit.x)-hit.halfWidth)<2.5,'on the edge of a piste: '+hit?.x);
   assert.ok(pole.grade>=0&&pole.grade<gradeColors.length);
+  assert.ok(!byInfrastructure(pole.east,pole.north,1.3));
  }
  assert.ok(ids.size>=groomed.length-2,ids.size+' of '+groomed.length+' pistes have poles');
  // One name sign for each named piste, with its number as printed on the resort map.
  const signs=[...fixed.values()].flatMap(t=>t.signs).map(s=>s.label);
+ for(const t of fixed.values())for(const s of t.signs){
+   assert.ok(clearOf(s.east,s.north,2.4),s.label);
+   for(const d of [-1.8,1.8])assert.ok(clearOf(s.east+d*Math.cos(s.heading),s.north-d*Math.sin(s.heading),.54),s.label);
+ }
  assert.equal(new Set(signs).size,signs.length);
  for(const name of ['1   Skimastern','2   Kanan','14   Smygarn','7   Blåbärsbacken'])assert.ok(signs.includes(name),name+' in '+signs.join(' | '));
 });
