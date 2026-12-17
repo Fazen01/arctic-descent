@@ -37,8 +37,8 @@ export const openRules={
 // elevation data itself. Within a groomed piste it is the mean of the elevation at the
 // point and 3 m to each side, and the two blend over the 8 m across the piste's edge, so
 // the surface has no steps anywhere.
-export function surface(east,north,source){
- const ground=source??elevation(east,north),hit=nearestPiste(east,north);
+export function surface(east,north,source,hit=nearestPiste(east,north)){
+ const ground=source??elevation(east,north);
  if(!hit)return ground;
  const groomed=1-ease(-1,7,abs(hit.x)-hit.halfWidth);
  if(groomed<=0)return ground;
@@ -218,7 +218,7 @@ export function openMountain(guide,descent=null){
  // Scenery built along the guide reports its trees, pylons and rocks to the same list.
  guide.hazards=hazards;guide.seeded=true;
  const c={open:true,free:true,trail,guide,descent,length,axis,start:[e0,n0],finish:[e1,n1],
-   xy,nearest,bearing,base,height,powder,slope,fallLine,follow,arrive,begin,place,grade,remaining,progress,
+   xy,nearest,bearing,base,height,worldSurface:surface,powder,slope,fallLine,follow,arrive,begin,place,grade,remaining,progress,
    pts:guide.pts,pieces:guide.pieces,gates:[],bumps:[],rocks,huts,obstacles:[...rocks,...huts],hazards,
    center:()=>0,span:()=>1e6,lip:()=>0};
  c.radar=(g,p,w,h)=>radar(c,g,p,w,h);

@@ -85,7 +85,10 @@ export function towAt(spans,x,y,out,k=0){
 // Fills one tile, a few rows at a time so a ride is never held up.
 function tileWork(c,a,b,level,landClass,spans){
  const {step,n,w,edges,count,skirt}=level,pad=w+2;
- const heights=new Float32Array(pad*pad),lanes=new Float32Array(pad*pad*4),others=new Float32Array(pad*pad*3);
+ const heights=new Float32Array(pad*pad),lanes=new Float32Array(pad*pad*4);
+ // On the open mountain the world-space piste sample is already the
+ // final lane. Only a race needs a second set of course coordinates.
+ const race=c.open?null:new Float32Array(pad*pad*2);
  const position=new Float32Array(count*3),normal=new Float32Array(count*3),color=new Float32Array(count*3),lane=new Float32Array(count*4);
  const continuous=new Uint8Array(count);
  const tow=new Float32Array(count*3);
@@ -98,30 +101,55 @@ function tileWork(c,a,b,level,landClass,spans){
   pisted=!!found&&abs(found.x)<found.halfWidth+32;
  }
  const sparse=step===1;
- let row=0,low=Infinity,high=-Infinity;
+ let row=0,low=Infinity,high=-Infinity,groomed=false;
  function measure(j){
   const y=b+(j-1)*step;
   for(let i=0;i<pad;i++){
-   const x=a+(i-1)*step,k=i+j*pad,ground=elevation(x,y),q=c.nearest(x,y);
-   heights[k]=q?c.height(q[0],q[1],ground):ground;
-   others.set(!pisted?open:sparse&&(i&1||j&1)?[NaN,0,0]:otherPiste(c,x,y),k*3);
-   if(q&&!c.open)lanes.set([q[0],q[1]],k*4);else lanes[k*4]=NaN;
+   const x=a+(i-1)*step,k=i+j*pad,ground=elevation(x,y);
+   const sample=pisted&&(!sparse||!(i&1||j&1));
+   const hit=(c.worldSurface||sample)?nearestPiste(x,y):null;
+   if(c.worldSurface){
+     // Reuse the search for the groomed height and the shader. No
+     // round trip through the local skier coordinate system.
+     heights[k]=c.worldSurface(x,y,ground,hit);
+   }else{
+     const q=c.nearest(x,y);
+     heights[k]=q?c.height(q[0],q[1],ground):ground;
+     if(race){race[k*2]=q?q[0]:NaN;race[k*2+1]=q?q[1]:0}
+   }
+   if(sample&&hit&&(!race||!c.trail.ways?.includes(hit.piste.id))){
+     lanes[k*4]=hit.x;lanes[k*4+1]=abs(hit.x)-hit.halfWidth;lanes[k*4+2]=hit.s;
+   }else lanes[k*4+1]=open[1];
   }
  }
  function finish(){
-  const read=k=>[others[k*3],others[k*3+1],others[k*3+2]];
+  // Interpolate the same two or four neighbours directly in the
+  // typed buffer. Avoid building arrays per vertex while skiing.
+  const horizontal=[-1,1],vertical=[-pad,pad],diagonal=[-pad-1,-pad+1,pad-1,pad+1];
   if(pisted&&sparse)for(let j=0;j<pad;j++)for(let i=0;i<pad;i++){
    const k=i+j*pad;
    if(!(i&1||j&1))continue;
-   const around=i&1&&j&1?[k-pad-1,k-pad+1,k+pad-1,k+pad+1]:i&1?[k-1,k+1]:[k-pad,k+pad];
-   const values=around.map(read),across=values.map(v=>v[0]),outside=values.map(v=>v[1]);
+   const around=i&1&&j&1?diagonal:i&1?horizontal:vertical;
+   let u=0,v=0,s=0,minU=Infinity,minV=Infinity,maxU=-Infinity,maxV=-Infinity;
+   for(let d=0;d<around.length;d++){
+     const off=(k+around[d])*4,across=lanes[off],outside=lanes[off+1];
+     u+=across;v+=outside;s+=lanes[off+2];
+     minU=min(minU,across);maxU=max(maxU,across);
+     minV=min(minV,outside);maxV=max(maxV,outside);
+   }
    // Where the neighbours lie on different pistes an average means nothing, so ask.
-   if(max(...across)-min(...across)>4||max(...outside)-min(...outside)>4)others.set(otherPiste(c,a+(i-1)*step,b+(j-1)*step),k*3);
-   else for(let d=0;d<3;d++)others[k*3+d]=values.reduce((sum,v)=>sum+v[d],0)/values.length;
+   if(maxU-minU>4||maxV-minV>4)lanes.set(otherPiste(c,a+(i-1)*step,b+(j-1)*step),k*4);
+   else{
+     lanes[k*4]=u/around.length;lanes[k*4+1]=v/around.length;lanes[k*4+2]=s/around.length;
+   }
   }
-  for(let k=0;k<pad*pad;k++){
-   const onCourse=lanes[k*4]===lanes[k*4]?[lanes[k*4],lanes[k*4+1]]:null;
-   lanes.set(combine(c,onCourse,read(k)),k*4);
+  if(race)for(let k=0;k<pad*pad;k++){
+   const x=race[k*2],s=race[k*2+1];
+   if(Number.isNaN(x))continue;
+   const edge=abs(x-c.center(s))-c.span(s);
+   if(edge<18&&edge<=lanes[k*4+1]){
+     lanes[k*4]=x;lanes[k*4+1]=edge;lanes[k*4+2]=s;lanes[k*4+3]=1;
+   }
   }
   // Fade grooming coordinates before a fork, where the nearest piste
   // changes abruptly. A one-vertex halo also covers the tile seams.
@@ -130,9 +158,13 @@ function tileWork(c,a,b,level,landClass,spans){
    const k=i+j*w,g=i+1+(j+1)*pad,x=a+i*step,y=b+j*step,z=heights[g];
    const east=(heights[g+1]-heights[g-1])/(2*step),north=(heights[g+pad]-heights[g-pad])/(2*step);
    const length=sqrt(east*east+north*north+1);
-   position.set([x,z,-y],k*3);normal.set([-east/length,1/length,north/length],k*3);
-   lane.set(lanes.subarray(g*4,g*4+4),k*4);
+   position[k*3]=x;position[k*3+1]=z;position[k*3+2]=-y;
+   normal[k*3]=-east/length;normal[k*3+1]=1/length;normal[k*3+2]=north/length;
+   for(let d=0;d<4;d++)lane[k*4+d]=lanes[g*4+d];
    if(nearby.length)towAt(nearby,x,y,tow,k*3);
+   // Wind can move the grooming edge by up to 3.8 m. Include that
+   // margin even where the narrower continuity mask is already zero.
+   if(lanes[g*4+1]<7)groomed=true;
    if(lanes[g*4+1]<4){
      let gap=0;
      for(const d of neighbours){
@@ -151,17 +183,24 @@ function tileWork(c,a,b,level,landClass,spans){
    const exposure=ease(6,19,edge)*max(0,1-1/length+.09*lip+scour+(cover===60?.043:0));
    const shade=clamp(.055+.02*cos(x*.1-y*.12)+.027*sin(.25*y+.095*x)+slope*.16+(cover===10&&edge>8?.28:0),0,.62);
    // The blue channel transports the exposure to the stone shader.
-   color.set([.936-shade*.81,.976-shade*.47,1-exposure],k*3);
+   color[k*3]=.936-shade*.81;color[k*3+1]=.976-shade*.47;color[k*3+2]=1-exposure;
    low=min(low,z);high=max(high,z);
   }
   edges.forEach((k,e)=>{
    const to=w*w+e;
    continuous[to]=continuous[k];
-   tow.set(tow.subarray(k*3,k*3+3),to*3);
-   position.set(position.subarray(k*3,k*3+3),to*3);position[to*3+1]-=skirt;
-   normal.set(normal.subarray(k*3,k*3+3),to*3);color.set(color.subarray(k*3,k*3+3),to*3);lane.set(lane.subarray(k*4,k*4+4),to*4);
+   tow.copyWithin(to*3,k*3,k*3+3);
+   position.copyWithin(to*3,k*3,k*3+3);position[to*3+1]-=skirt;
+   normal.copyWithin(to*3,k*3,k*3+3);color.copyWithin(to*3,k*3,k*3+3);lane.copyWithin(to*4,k*4,k*4+4);
   });
   const geometry=new T.BufferGeometry();
+  // Constant across each draw, including skirts. A whole tile can
+  // skip fine material layers which have already faded to zero.
+  const tile=new Int16Array(count*3),flags=(groomed?1:0)+(nearby.length?2:0);
+  for(let i=0;i<tile.length;i+=3){
+    tile[i]=a+tileSize/2;tile[i+1]=-b-tileSize/2;tile[i+2]=flags;
+  }
+  geometry.setAttribute('tileInfo',new T.BufferAttribute(tile,3));
   geometry.setAttribute('continuity',new T.BufferAttribute(continuous,1,true));
   geometry.setAttribute('tow',new T.BufferAttribute(tow,3));
   for(const [name,data,size] of [['position',position,3],['normal',normal,3],['color',color,3],['lane',lane,4]])geometry.setAttribute(name,new T.BufferAttribute(data,size));

@@ -49,6 +49,23 @@ export function createTracks(parent,capacity=6000,feet=0){
  position.setUsage(T.DynamicDrawUsage);track.setUsage(T.DynamicDrawUsage);
  const geometry=new T.BufferGeometry();
  geometry.setAttribute('position',position);geometry.setAttribute('track',track);
+ // Draw only written history, then the live bases. A short moving
+ // tail of indices keeps the alpha order without moving either buffer.
+ const live=feet*18;
+ const Index=slots*6>65535?Uint32Array:Uint16Array;
+ const order=live?new T.BufferAttribute(new Index(slots*6),1).setUsage(T.DynamicDrawUsage):null;
+ if(order)geometry.setIndex(order);
+ function range(used){
+   const end=used*6;
+   geometry.setDrawRange(0,end+live);
+   if(!order)return;
+   const start=Math.max(0,end-6);
+   for(let j=start;j<end;j++)order.array[j]=j;
+   for(let j=0;j<live;j++)order.array[end+j]=capacity*6+j;
+   order.addUpdateRange(start,end+live-start);
+   order.needsUpdate=true;
+ }
+ range(0);
  const uniforms={sunlit:{value:new T.Color(1,1,1)},shaded:{value:new T.Color(.3,.46,.7)},newest:{value:0},capacity:{value:capacity},far:{value:445}};
  const material=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,transparent:true,depthWrite:false,side:T.DoubleSide,
   polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4});
@@ -65,7 +82,10 @@ export function createTracks(parent,capacity=6000,feet=0){
   });
   position.addUpdateRange(slot*18,18);track.addUpdateRange(slot*24,24);
   position.needsUpdate=track.needsUpdate=true;
-  if(slot<capacity)uniforms.newest.value=++count;
+  if(slot<capacity){
+    uniforms.newest.value=++count;
+    if(count<=capacity)range(count);
+  }
  }
  // An emitter is one ski, board or runner. Call mark with the left and right
  // edge of the cut on the snow, as [east, height, -north], and how deep the
@@ -121,6 +141,7 @@ export function createTracks(parent,capacity=6000,feet=0){
   position.clearUpdateRanges();track.clearUpdateRanges();
   position.needsUpdate=track.needsUpdate=true;
   count=0;uniforms.newest.value=0;
+  order?.clearUpdateRanges();range(0);
  }
  // towardSun is the horizontal direction to the sun as (east, north).
  function light(towardSun,sunlit,shaded,far){

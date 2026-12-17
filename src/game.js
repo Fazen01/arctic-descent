@@ -380,6 +380,7 @@ function start(hop=false,opts={}){
   try{
    if(!view)view=createView(world);
    ridersView??=createRidersView(view.scene);
+   view.onRiders=drawRiders;
    ride=skier=watchers=null;cuedPush=false;
    if(racing){
     // A mass-start race: the rivals line up beside the player on the same piste, without gates.
@@ -406,7 +407,7 @@ function start(hop=false,opts={}){
    $('gates').dataset.value='';
    $('notice').textContent='';$('count').textContent=goTime?'3':'';$('hint').innerHTML=hintHtml(controlRows(rig?.kind??p.gear,{rocket:!!p.rocket}),device());hintPage=0;
    touchLabels(rig?.kind??p.gear,{rocket:!!p.rocket});
-   drawRiders();vehicleView.update(p,c);drawHud();view.draw(p,0,settings,elapsed);dismiss();
+   vehicleView.update(p,c);drawHud();view.draw(p,0,settings,elapsed);dismiss();
    state=goTime?'ready':'race';previous=performance.now();if(goTime)audio.play('count');
   }catch(error){
     console.error(error);state='error';home.hidden=false;hud.hidden=world.hidden=true;
@@ -864,16 +865,16 @@ function frame(now){
    }
  }
  flash-=dt;if(flash<=0)$('notice').style.opacity=0;
- drawRiders();vehicleView?.update(p,c);view.draw(p,dt,settings,elapsed);drawHud();
+ vehicleView?.update(p,c);view.draw(p,dt,settings,elapsed);drawHud();
 }
-function drawRiders(){
+function drawRiders(visible){
  if(!ridersView)return;
  if(p.onLift){
-   if(watchers)ridersView.update(watchers,...c.xy(p.x,p.s),settings.performance?220:340);else ridersView.hide();
+   if(watchers)ridersView.update(watchers,...c.xy(p.x,p.s),settings.performance?220:340,visible);else ridersView.hide();
    return;
  }
  if(!traffic){ridersView.hide();return}
- ridersView.update(traffic,...c.xy(p.x,p.s),settings.performance?130:190);
+ ridersView.update(traffic,...c.xy(p.x,p.s),settings.performance?130:190,visible);
 }
 function liftCue(){
  if(!p.exploring||p.done)return;
@@ -895,7 +896,7 @@ function liftFrame(dt){
  const events=p.events.splice(0);
  audio.update(p);
  flash-=dt;if(flash<=0)$('notice').style.opacity=0;
- liftView.update(p,c);drawRiders();view.draw(p,dt,settings,elapsed);drawHud();
+ liftView.update(p,c);view.draw(p,dt,settings,elapsed);drawHud();
  for(const e of events)liftEvent(e);
 }
 document.addEventListener('click',event=>{

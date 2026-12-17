@@ -15,31 +15,36 @@ export function passengerLook(lift,id){
 
 export function createPassengers(group){
  const pool=[],active=new Map();
- function acquire(key,lift,id){
+ function acquire(key,look){
    if(active.has(key))return active.get(key);
    const actor=pool.pop()??{model:makeRider(group,false,true),grip:createLiftView(group)};
-   const look=passengerLook(lift,id);
    actor.model.dress(look.coat,look.style);
-   actor.gear=look.gear;
+   actor.look=look;
    active.set(key,actor);
    return actor;
  }
- function line(course,at,time,rider,x,y){
+ function line(course,at,time,rider,x,y,visible){
    const {geo,lift}=course;
    for(const {id,u,empty} of cableSlots(lift,at,time,rider,164)){
      if(u< -14||u>=geo.total+10)continue;
      const pos=geo.position(1,u);
      if((pos.x-x)**2+(pos.y-y)**2>133**2)continue;
-     const key=lift.id+'/'+id,actor=acquire(key,lift,id);
+     const key=lift.id+'/'+id,look=active.get(key)?.look??passengerLook(lift,id);
+     const p=passenger(course,u,look.gear,empty),L=p.onLift;
+     const exit=Math.max(0,L.off-1);
+     const slide=.13*exit*exit;
+     const east=L.east+slide*Math.cos(L.bearing),north=L.north-slide*Math.sin(L.bearing);
+     // Keep the entire carrier and its passenger, including the offset
+     // between skier and grip during loading and the glide away.
+     const car=L.carrier;
+     if(visible&&!visible(east,p.y+.8,north,4)&&
+       !visible(car.x,(car.z+p.y)*.5,car.y,4+Math.abs(car.z-p.y)*.5))continue;
+     const actor=acquire(key,look);
      actor.used=true;
-     const p=passenger(course,u,actor.gear,empty),L=p.onLift;
      p.stature=actor.model.root.scale.y;
      actor.grip.update(p);
      actor.model.root.visible=!empty;
      if(!actor.model.root.visible)continue;
-     const exit=Math.max(0,L.off-1);
-     const slide=.13*exit*exit;
-     const east=L.east+slide*Math.cos(L.bearing),north=L.north-slide*Math.sin(L.bearing);
      actor.model.update(p,{xy:()=>[east,north],bearing:()=>L.bearing+Math.min(1.25,exit*.2),
        height:(_,s)=>s*L.slope});
    }

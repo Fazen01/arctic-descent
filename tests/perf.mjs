@@ -1,6 +1,7 @@
 // Measure how the built game runs, for before-and-after comparisons. Not part of `npm test`.
 //   node tests/perf.mjs [key=value ...]
-// Options: trail=<index> free=0|1 perf=0|1 climate=0..4 w=<px> h=<px> warm=<ms> time=<ms> keys=<codes held>
+// Options: file=<local build, defaults to index.html> trail=<index> free=0|1 perf=0|1 climate=0..4
+//          w=<px> h=<px> warm=<ms> time=<ms> keys=<codes held>
 //          options=<JSON merged into the saved settings> at=<east>,<north>,<heading> (Free ski: start there)
 //          run=<JS run once before measuring, with d (the debug handle) in scope, for experiments>
 // Prints frames per second, the time three.js and the game's own code take per frame (with the
@@ -26,7 +27,7 @@ try{
   set('options',{sound:false,climate:o.climate,view:0,performance:!!o.perf,...o.extra});
   set('selected',o.trail);set('free',!!o.free);
  },{trail:num('trail',1),free:num('free',1),climate:num('climate',0),perf:num('perf',0),extra:opt.options?JSON.parse(opt.options):{}});
- await page.goto(pathToFileURL(resolve('index.html')).href+'#debug');
+ await page.goto(pathToFileURL(resolve(opt.file||'index.html')).href+'#debug');
  await page.evaluate(()=>document.fonts.ready);
  const clicked=Date.now();
  await page.locator('button[data-action="start"]:visible').last().click();
@@ -54,5 +55,11 @@ try{
   return {fps:round(frames/seconds),frames,threeMs:round(renderTime/frames),gameMs:round((drawTime-renderTime)/frames),gameWorstMs:round(Math.max(...own)),gameSlowFrames:own.filter(v=>v>8).length,calls:Math.round(calls/frames),triangles:Math.round(triangles/frames),
    passes:round(passes/frames,1),geometries:renderer.info.memory.geometries,textures:renderer.info.memory.textures,pixels:renderer.domElement.width+'x'+renderer.domElement.height,speed:round(d.p.speed*3.6,0)};
  },{time:num('time',12000),low:!!num('perf',0),at:opt.at?opt.at.split(',').map(Number):null,run:opt.run||''});
- console.log(JSON.stringify({ready,...result,errors:errors.length}));
+ // Check the rendering backend outside the timed section. Software and
+ // hardware runs have very different bottlenecks and can't be compared.
+ const backend=await page.evaluate(()=>{
+   const gl=window.arcticDebug.renderer.getContext(),info=gl.getExtension('WEBGL_debug_renderer_info');
+   return gl.getParameter(info?info.UNMASKED_RENDERER_WEBGL:gl.RENDERER);
+ });
+ console.log(JSON.stringify({ready,...result,backend,errors:errors.length}));
 }finally{await browser.close()}

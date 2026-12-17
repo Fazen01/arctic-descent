@@ -321,7 +321,7 @@ function finishCrowd(b,c,rng){
 function liftCars(c,mat,group,everywhere,height){
  const lines=[],passengers=createPassengers(group);
  for(const l of liftLines){
-   const b=new Batch(),{length:L,tow}=l;
+   const {tow}=l;
    // On the open mountain every lift stands; a race builds only the ones near its piste.
    const near=everywhere||c.pieces.some((a,i)=>i%8===0&&l.pts.some(([x,y])=>(x-a.x)**2+(y-a.y)**2<400**2));
    if(!near)continue;
@@ -329,22 +329,31 @@ function liftCars(c,mat,group,everywhere,height){
    const geo=liftGeometry(l),{towers,n,step,position}=geo,lift=liftById(l.id);
    if(everywhere)stationName(towers[0],lift,group);
    const wheels=[towers[0],towers[n]].map(t=>bullwheel(t,mat,group));
-   for(const t of towers){
+   // A single bounding sphere for a kilometre of cable forced all the
+   // towers into both the colour and shadow passes. Split at supports,
+   // keeping the exact original sag samples on each side of the join.
+   const frames=new T.Group();group.add(frames);
+   const stride=3;
+   for(let first=0;first<n;first+=stride){
+    const b=new Batch(),last=min(first+stride,n);
+    for(let i=first;i<last+(last===n?1:0);i++){
+     const t=towers[i];
      const {x,y,ground,h,angle}=t;
      const q=c.nearest(x,y);
      const clear=(!q||abs(q[0])>c.span(q[1]))&&!groomedElsewhere(c,x,y);
      if(t.station)terminal(b,t,tow,clear,height);
      else if(clear)tower(b,x,y,ground,h-.18,angle,tow,height);
-   }
-   for(const d of [-1,1]){
-    let prev=null;
-    for(let i=0;i<=n*5;i++){
-     const {x,y,z}=position(d,i*step/5);
-     if(prev)b.line(ink,prev,[x,z,y],tow?.022:.027);
-     prev=[x,z,y];
     }
+    for(const d of [-1,1]){
+     let prev=null;
+     for(let i=first*5;i<=last*5;i++){
+       const {x,y,z}=position(d,i*step/5);
+       if(prev)b.line(ink,prev,[x,z,y],tow?.022:.027);
+       prev=[x,z,y];
+     }
+    }
+    frames.add(b.mesh(mat));
    }
-   const frames=b.mesh(mat);group.add(frames);
    // Reuse the same carrier geometry on the return side. Empty
    // chairs face downhill with the bar up and the tow line retracted.
    const cars=[];
@@ -358,7 +367,7 @@ function liftCars(c,mat,group,everywhere,height){
        const car=carrierMesh('chair',lift.seats);group.add(car);cars.push({car});
      }
    }
-   lines.push((ex,ny,time,limit,rider)=>{
+   lines.push((ex,ny,time,limit,rider,visible)=>{
     let m=Infinity,at=0;
     for(let i=0;i<=n;i++){
      const a=towers[i],r=(a.x-ex)**2+(a.y-ny)**2;
@@ -376,12 +385,13 @@ function liftCars(c,mat,group,everywhere,height){
     const emptyLength=Math.round(2*(geo.total+arc)/spacing)*spacing-geo.total-2*arc;
     const scale=geo.total/emptyLength;
     const offset=(travel+arc)%spacing;
-    if(m<170**2)passengers.line({geo,lift},at,time,rider,ex,ny);
+    if(m<170**2)passengers.line({geo,lift},at,time,rider,ex,ny,visible);
     cars.forEach(({car,handle,stem,cord},i)=>{
      const d=-1,s=(spacing*(Math.round((at/scale+offset)/spacing)+i-7)-offset)*scale;
      car.visible=s>=0&&s<n*step&&m<170**2;
      if(!car.visible)return;
      const {x,y,z,angle}=position(d,s);
+     if(visible&&!visible(x,z-1.8,y,3)){car.visible=false;return}
      car.position.set(x,z,-y);car.rotation.y=PI-angle;
      if(tow){
        const reach=clamp(z-height(x,y)-.83,1.66,2.3);
@@ -586,9 +596,9 @@ export function buildMountain(c,parent,shadows){
  const lift=liftCars(c,mat,parent,open,drawn);
  parent.add(jumpMarkers(whole));   // poles beside the natural jumps (jumps.js)
  // s and across place the rider on the course. The ground is drawn around that point.
- return (s,time,eco,across=0,rider)=>{
+ return (s,time,eco,across=0,rider,visible)=>{
    const [x,y]=whole.xy(across,s),limit=eco?255:445;
-   lift(x,y,time,limit,rider);ground.update(x,y,limit);scenery?.update(x,y,limit);
+   lift(x,y,time,limit,rider,visible);ground.update(x,y,limit);scenery?.update(x,y,limit);
    // On an open course s is not a distance along the piste, so its sections stay switched on.
    for(const {section,start,end} of sections)section.visible=whole!==c||(end>s-15&&start<s+(eco?240:440));
  };
@@ -684,8 +694,11 @@ export function createSky(){
     }
     gl_FragColor=vec4(col,1.);
     #include <colorspace_fragment>
-  }`,side:T.BackSide,depthWrite:false,depthTest:false
+  }`,side:T.BackSide,depthWrite:false,depthTest:true
  });
  const sky=new T.Mesh(new T.SphereGeometry(100,48,28),material);
- sky.renderOrder=-2;sky.frustumCulled=false;return sky;
+ // The vertex shader pins the dome to the far plane. Let the opaque
+ // mountains reject the covered pixels before shading clouds or aurora.
+ // Transparent birches are still composited over the finished background.
+ sky.renderOrder=10;sky.frustumCulled=false;return sky;
 }

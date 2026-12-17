@@ -7,6 +7,7 @@ import {buildMountain,createSky} from './mountain.js';
 import {angleDiff,elevation,edgeDistance} from './earth.js';
 import {makeRange} from './range.js';
 import {createTracks,skiPrints} from './tracks.js';
+import {riderVisibility} from './visibility.js';
 import {weathers,gust,airColor,auroraPulse} from './weather.js';
 import {createSnowfall} from './snowfall.js';
 import {snowWeather,snowLamp} from './snow.js';
@@ -75,7 +76,6 @@ function effects(scene){
       skis.mark(limbs,groundAt,onTow?0:deep,p.skid||0);
      }
    }
-   snow.visible=true;
    const cut=Math.min(1,Math.abs(lean)*.8+brake+p.spring+p.off*.5+.35*(p.skid||0));
    const motor=p.vehicle?.kind==='snowmobile';
    const amount=p.onLift?0:speed*(2.5+24*cut+deep*9+12*(p.down||0))*(motor?.52:1);
@@ -86,6 +86,7 @@ function effects(scene){
    // where a point at boot height well behind the skis would be buried.
    const dx=c.height(x+.5,s)-c.height(x-.5,s),ds=c.height(x,s+.5)-c.height(x,s-.5);
    const forward=dx*Math.sin(yaw)+ds*Math.cos(yaw),across=dx*Math.cos(yaw)-ds*Math.sin(yaw);
+   let lastActive=-1;
    for(let i=0;i<n;i++){
      const a=puffs[i];
      if(a.age<=0&&bursts.length){
@@ -111,6 +112,7 @@ function effects(scene){
      }
      a.age-=dt;
      if(a.age>0){
+      lastActive=i;
       const drag=1/(1+dt*a.drag);
       a.vx*=drag;a.vz*=drag;a.vy=a.vy*drag-dt*9.81;
       a.y+=a.vy*dt;a.x+=a.vx*dt;a.z+=a.vz*dt;
@@ -120,7 +122,10 @@ function effects(scene){
       spray[2*i+1]=(a.size<.11?.92:.42)*life;
      }else positions[3*i+1]=-3000;
    }
-   emit=Math.min(emit,1);g.attributes.position.needsUpdate=true;g.attributes.spray.needsUpdate=true;
+   emit=Math.min(emit,1);
+   snow.visible=lastActive>=0;
+   g.setDrawRange(0,lastActive+1);
+   if(snow.visible)g.attributes.position.needsUpdate=g.attributes.spray.needsUpdate=true;
  }
  return {tick,reset,tracks,burst};
 }
@@ -162,6 +167,7 @@ export function createView(root){
  // The drawn ground at a world point: the course's own surface where it has one, the elevation data elsewhere.
  const groundAt=(east,north)=>{const q=c.nearest(east,north),h=elevation(east,north);return q?c.height(q[0],q[1],h):h};
  const contact=contactShadows(scene);
+ const visibility=riderVisibility();
  let group,tick,c,eco=false,heading=0,pitch=0,bounce=0,roll=0,first=true,dpr=1,climate=0;
  // A look behind while an avalanche is coming down on the rider: a small picture in the corner.
  const rear=new T.PerspectiveCamera(60,16/9,.3,740),mirror=document.createElement('div');
@@ -242,7 +248,6 @@ export function createView(root){
  function draw(p,dt,options,elapsed){
   const {s,x,y,air,speed}=p;
   if(debug)Object.assign(debug,{p,c,camera,scene,renderer,view:api,traceSlide,slideAt});
-  tick(s,elapsed,eco,x,p.onLift);
   sky.material.uniforms.time.value=elapsed;
   // The weather of the moment: gusts close the view in during snowfall, the
   // northern lights tint the light on the snow, the wind moves loose snow.
@@ -297,6 +302,9 @@ export function createView(root){
   contact(c,p,east,north,angle);
   light.target.position.set(east+12*Math.sin(angle),y-3,-north-12*Math.cos(angle));
   sunPosition(orientation,climate,light.position).multiplyScalar(68).add(light.target.position);
+  const visible=visibility(camera,light,renderer.shadowMap.enabled,danger?.show);
+  tick(s,elapsed,eco,x,p.onLift,visible);
+  api.onRiders?.(visible);
   fx.tracks.light(towardSun.set(light.position.x-light.target.position.x,light.target.position.z-light.position.z),
     trackLight[climate][0],trackLight[climate][1],scene.fog.far);
   // The rider's lamp points the way the rider faces.
@@ -318,6 +326,6 @@ export function createView(root){
  // scene and camera let other modules (lift carrier, vehicles, other riders) add their own objects.
  // tracks lets them cut their own tracks in the snow (see src/tracks.js).
  // burst(x,y,z,amount,vx,vz) throws up a puff of loose snow at a point (three.js coordinates).
- const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null,tracks:fx.tracks,burst:fx.burst};
+ const api={draw,load,resize,quality,weather,resetCamera:()=>first=true,scene,camera,onCamera:null,onRiders:null,tracks:fx.tracks,burst:fx.burst};
  return api;
 }

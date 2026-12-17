@@ -5,6 +5,22 @@ import {snowField,snowShader,snowMaterial} from '../src/snow.js';
 import {createTracks,skiPrints} from '../src/tracks.js';
 import {snowpack,snowSize} from '../src/snowpack.js';
 import {contactShadows} from '../src/contact.js';
+import {riderVisibility} from '../src/visibility.js';
+
+test('rider culling keeps shadows, camera edges and the avalanche inset',()=>{
+ const camera=new T.PerspectiveCamera(57,1,.065,740),light=new T.DirectionalLight();
+ light.position.set(0,8,30);light.target.position.set(0,0,20);
+ const prepare=riderVisibility(),eyes=prepare(camera,light,false,false);
+ assert.ok(eyes(0,0,20,2));
+ assert.ok(eyes(12,0,20,2),'body intersects the edge of the view');
+ assert.equal(eyes(0,0,-20,2),false);
+ const casters=prepare(camera,light,true,false);
+ assert.ok(casters(0,0,-20,2),'behind camera but inside shadow volume');
+ assert.equal(casters(200,0,-20,2),false);
+ assert.equal(prepare(camera,light,true,true),null);
+ camera.rotation.y=Math.PI;
+ assert.ok(prepare(camera,light,false,false)(0,0,-20,2));
+});
 
 test('the worked snow has recessed tracks, raised rims and continuous wind lips',()=>{
  const m=snowpack(),n=snowSize;
@@ -79,6 +95,14 @@ test('ski marks follow the animated bases, stay at takeoff and break for an unlo
  const pos=tracks.mesh.geometry.attributes.position,first=6*capacity;
  mark();mark();
  assert.equal(tracks.count,0,'resting prints do not consume history');
+ const geometry=tracks.mesh.geometry;
+ assert.equal(geometry.drawRange.count,36,'only the live ski bases');
+ const checkOrder=()=>{
+   const end=6*Math.min(tracks.count,capacity);
+   assert.equal(geometry.drawRange.count,end+36);
+   for(let i=0;i<end+36;i++)assert.equal(geometry.index.getX(i),i<end?i:first+i-end);
+ };
+ checkOrder();
  for(let i=0;i<2;i++){
    const v=first+i*18;
    for(const [z,j,k] of [[.69,6,11],[0,7,8],[-.75,13,14]]){
@@ -90,13 +114,21 @@ test('ski marks follow the animated bases, stay at takeoff and break for an unlo
  }
  for(const {ski} of limbs)ski.position.z--;
  mark();assert.equal(tracks.count,2);
+ checkOrder();
  limbs[0].recovery=1;mark();
  assert.equal(tracks.count,4,'tail to binding and binding to tip are retained');
  assert.ok(pos.getZ(3*6+1)<-1.6);
  assert.ok(pos.array.subarray(first*3,first*3+54).every(x=>x===0));
  limbs[0].ski.position.z--;limbs[0].recovery=0;mark();
  assert.equal(tracks.count,4,'no connecting streak across the recovery');
+ checkOrder();
+ for(let i=0;i<10;i++){
+   for(const {ski} of limbs)ski.position.z--;
+   mark();checkOrder();
+ }
+ assert.ok(tracks.count>capacity);
  tracks.reset();assert.equal(tracks.count,0);assert.ok(pos.array.every(x=>x===0));
+ checkOrder();
 });
 
 test('tracks join into strokes, break on lift and wrap around the ring',()=>{
@@ -104,6 +136,7 @@ test('tracks join into strokes, break on lift and wrap around the ring',()=>{
  const mark=(e,n)=>ski.mark([e-.05,100,-n],[e+.05,100,-n],.5);
  mark(0,0);
  assert.equal(tracks.count,0,'one cross-section is not a track yet');
+ assert.equal(tracks.mesh.geometry.drawRange.count,0);
  mark(0,.1);
  assert.equal(tracks.count,0,'closer than the spacing');
  mark(0,1);mark(0,2);
@@ -114,6 +147,7 @@ test('tracks join into strokes, break on lift and wrap around the ring',()=>{
  assert.equal(tracks.count,4,'a jump in position is not bridged');
  for(let i=0;i<20;i++)mark(50,52+i);
  assert.equal(tracks.count,24);
+ assert.equal(tracks.mesh.geometry.drawRange.count,8*6);
  const position=tracks.mesh.geometry.attributes.position,track=tracks.mesh.geometry.attributes.track;
  assert.equal(position.count,8*6);
  // The slot of the newest quad holds its sequence number and both edges.
@@ -123,6 +157,7 @@ test('tracks join into strokes, break on lift and wrap around the ring',()=>{
  assert.ok(Math.abs(position.getY(slot*6)-100.03)<1e-4);
  tracks.reset();
  assert.equal(tracks.count,0);
+ assert.equal(tracks.mesh.geometry.drawRange.count,0);
  assert.ok(position.array.every(v=>v===0));
 });
 
@@ -166,6 +201,15 @@ test('drawn ground matches the elevation data and every groomed piste is marked'
  const edgeHeights=new Map();
  for(const m of shown){
   const position=m.geometry.attributes.position,lane=m.geometry.attributes.lane,normal=m.geometry.attributes.normal;
+  const {tileInfo,tow,continuity}=m.geometry.attributes,flags=tileInfo.getZ(0);
+  assert.equal(tileInfo.count,position.count);
+  assert.equal(tileInfo.getX(0),m.geometry.boundingSphere.center.x);
+  assert.equal(tileInfo.getY(0),m.geometry.boundingSphere.center.z);
+  for(let k=0;k<position.count;k++){
+    assert.equal(tileInfo.getZ(k),flags);
+    if(tow.getZ(k)>0)assert.ok(flags&2);
+    if(continuity.getX(k)>0||lane.getY(k)<6.6)assert.ok(flags&1);
+  }
   const step=m.receiveShadow?1:4,w=tileSize/step+1;
   for(let k=0;k<w*w;k+=m.receiveShadow?7:1){
    const east=position.getX(k),north=-position.getZ(k),height=position.getY(k),source=elevation(east,north);
