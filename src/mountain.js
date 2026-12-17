@@ -2,6 +2,8 @@ import * as T from 'three';
 import {elevation,liftLines,village,nearestPiste} from './earth.js';
 import {landClass} from './range.js';
 import {createPassengers} from './passengers.js';
+import {guard} from './liftmodels.js';
+import {carrierMesh} from './carriers.js';
 import {liftById,liftGeometry,liftMotion,cableTravel,spacingOf} from './lifts.js';
 import {clamp, ease, seeded, mix} from './ski.js';
 import {snowMaterial,snowWeather} from './snow.js';
@@ -165,15 +167,23 @@ function gate(b,c,g,i){
    b.box(col,x+.15,c.height(x+.15,s)+.026,s,.37,.025,.13);
  }
 }
-function tower(b,x,s,y,h,angle,tow){
+function tower(b,x,s,y,h,angle,tow,height){
  if(riding)mark(riding,'pylon',x,s,tow?.22:.4);
  const at=(d,z,f=0)=>[x+cos(angle)*d+sin(angle)*f,z,s-sin(angle)*d+cos(angle)*f];
  const zinc=0x87919b,iron=0x343b44;
  if(tow){
    b.line(iron,at(0,y-.8),at(0,h),.138);
-   // Service ladder and its standoffs.
-   for(const d of [-.145,.145])b.line(zinc,at(d,y+.42,.23),at(d,h+.39,.23),.019);
-   for(let z=y+.54;z<h;z+=.39)b.line(zinc,at(-.15,z,.23),at(.15,z,.23),.021);
+   // Galvanised ladder on the uphill side, starting above the cushion.
+   for(const d of [-.154,.154])b.line(zinc,at(d,y+1.79,.325),at(d,h+.39,.325),.019);
+   for(let z=y+1.91;z<h;z+=.31)b.line(zinc,at(-.162,z,.325),at(.162,z,.325),.019);
+   for(const z of [y+1.94,y+3.46,h-.34]){
+     b.line(steel,at(0,z-.054),at(0,z+.054),.156);
+     b.line(zinc,at(0,z+.032),at(0,z+.05),.161);
+     for(const side of [-1,1]){
+       b.line(iron,at(.072*side,z,.084),at(.154*side,z,.325),.023);
+       b.line(zinc,at(.068*side,z,-.107),at(.068*side,z,-.16),.024);
+     }
+   }
  }else{
    // Open, tapering steel trestle with alternating diagonals.
    const corner=(d,f,t)=>at(d*(.66-.42*t),mix(y-.45,h,t),f*(.57-.36*t));
@@ -190,17 +200,23 @@ function tower(b,x,s,y,h,angle,tow){
  }
  b.box(iron,x,h,s,4.95,.22,.38,0,-angle);
  b.box(zinc,x,h+.13,s,5.08,.06,.47,0,-angle);
- const pad=tow?.55:1.55;
- b.box(0xd75024,x,y+.55,s,pad,2.4,pad,0,-angle);
- for(const z of [.33,1.29])b.box(0x752f25,x,y+z,s,pad+.02,.061,pad+.02,0,-angle);
+ guard(b,x,y,s,angle,tow?'tow':'trestle',height);
  for(const d of [-1,1]){
    b.line(iron,at(0,h-1.6),at(1.7*d,h),.075);
-   const p=at(2.1*d,h-.08);
-   b.box(iron,p[0],p[1],p[2],.24,.13,1.62,0,-angle);
+   // Two pivoting rocker beams hold the sheaves. The exposed hub and
+   // rubber groove stay visible on both sides of the cable.
+   for(const f of [-.408,.408]){
+     b.box(steel,...at(2.1*d,h-.21,f),.22,.09,.76,0,-angle);
+     b.line(iron,at(1.94*d,h-.19,f),at(2.24*d,h-.19,f),.078);
+     b.line(zinc,at(1.92*d,h-.19,f),at(2.28*d,h-.19,f),.044);
+   }
    for(const k of [-.61,-.205,.205,.61]){
      const z=h+.006;
      b.line(ink,at(2.1*d-.087,z,k),at(2.1*d+.087,z,k),.174);
      b.line(zinc,at(2.1*d-.106,z,k),at(2.1*d+.106,z,k),.113);
+     b.line(steel,at(2.1*d-.127,z,k),at(2.1*d+.127,z,k),.065);
+     b.line(zinc,at(2.1*d-.14,z,k),at(2.1*d+.14,z,k),.031);
+     b.line(iron,at(2.1*d,z-.1,k),at(2.1*d,h-.2,k*.67),.034);
    }
    for(const f of [-.63,.63]){
      b.line(zinc,at(d*1.65,h,f),at(d*1.65,h+.82,f),.024);
@@ -210,7 +226,7 @@ function tower(b,x,s,y,h,angle,tow){
 }
 // A low return wheel spans the two cable ends. If a groomed approach
 // crosses the terminal, keep the posts out of the approach.
-function terminal(b,t,tow,clear){
+function terminal(b,t,tow,clear,height){
  const {x,y,h,angle}=t,r=liftMotion.offset;
  const at=(u,v,z)=>[x+cos(angle)*u+sin(angle)*v,h+z,y-sin(angle)*u+cos(angle)*v];
  b.box(steel,x,h+.19,y,1.27,.53,1.66,0,-angle);
@@ -231,13 +247,23 @@ function terminal(b,t,tow,clear){
  }
  const [e,,n]=post,z=elevation(e,n);
  b.line(steel,post,[e,z-.8,n],tow?.25:.39);
- b.box(0xdd522b,e,z+.77,n,.91,1.93,.91,0,-angle);
- for(const a of [.13,1.14])b.box(steel,e,z+a,n,.94,.062,.94,0,-angle);
+ guard(b,e,z,n,angle,tow?'drive':'chairDrive',height);
+ for(const a of [1.84,2.48]){
+   b.line(metal,[e,z+a-.04,n],[e,z+a+.04,n],tow?.268:.407);
+   b.line(steel,[e,z+a,n],[e,z+a+.014,n],tow?.273:.412);
+ }
  // Bolted gear case, vents, a shallow lip of snow over the housing.
  const w=tow?2.45:5,d=tow?1.83:4.7;
  for(const side of [-1,1]){
-   for(let i=0;i<6;i++)b.box(steel,...at(0,side*(d/2+.012),.42+.062*i),w*.42,.03,.045,0,-angle);
-   b.line(metal,at(side*w*.48,-d/2,.27),at(side*w*.48,-d/2,1.02),.043);
+   // Put the ventilation grilles on the sides, clear of the nameplate.
+   b.box(ink,...at(side*(w/2+.01),0,.628),.025,.385,d*.57,0,-angle);
+   for(let i=0;i<6;i++)b.box(metal,...at(side*(w/2+.03),0,.48+.058*i),.048,.024,d*.56,0,-angle);
+   b.box(steel,...at(0,side*(d/2+.012),.926),w*1.04,.061,.084,0,-angle);
+   b.box(0x5d2924,...at(0,side*(d/2+.01),.31),w,.052,.043,0,-angle);
+   for(const j of [-1,1]){
+     b.line(metal,at(side*w*.48,j*d*.495,.27),at(side*w*.48,j*d*.495,.965),.035);
+     b.line(white,at(side*w*.46,j*d*.5,.828),at(side*w*.46,j*(d*.5+.036),.828),.023);
+   }
    b.line(metal,at(side*r-.2,0,-.17),at(side*r+.2,0,-.17),.16);
  }
 }
@@ -264,7 +290,7 @@ function bullwheel(t,mat,group){
 // Mount the name on the fixed drive housing, leaving both sides of
 // the loading area open. The wheel turns underneath it.
 function stationName(t,lift,parent){
- const d=lift.tow?.934:2.37;
+ const d=lift.tow?.976:2.416;
  const x=t.x-sin(t.angle)*d,n=t.y-cos(t.angle)*d;
  plaque(parent)(lift.name,[x,n,t.h+.61],-t.angle,lift.tow?2.16:2.84);
 }
@@ -292,7 +318,7 @@ function finishCrowd(b,c,rng){
    }
  }
 }
-function liftCars(c,mat,group,everywhere=false){
+function liftCars(c,mat,group,everywhere,height){
  const lines=[],passengers=createPassengers(group);
  for(const l of liftLines){
    const b=new Batch(),{length:L,tow}=l;
@@ -307,47 +333,30 @@ function liftCars(c,mat,group,everywhere=false){
      const {x,y,ground,h,angle}=t;
      const q=c.nearest(x,y);
      const clear=(!q||abs(q[0])>c.span(q[1]))&&!groomedElsewhere(c,x,y);
-     if(t.station)terminal(b,t,tow,clear);
-     else if(clear)tower(b,x,y,ground,h-.18,angle,tow);
+     if(t.station)terminal(b,t,tow,clear,height);
+     else if(clear)tower(b,x,y,ground,h-.18,angle,tow,height);
    }
    for(const d of [-1,1]){
     let prev=null;
     for(let i=0;i<=n*5;i++){
      const {x,y,z}=position(d,i*step/5);
-     if(prev)b.line(ink,prev,[x,z,y],.038);
+     if(prev)b.line(ink,prev,[x,z,y],tow?.022:.027);
      prev=[x,z,y];
     }
    }
    const frames=b.mesh(mat);group.add(frames);
-   // The unoccupied return side uses lightweight static carriers.
-   const count=15,cars=[];
-   for(let i=0;i<count;i++){
-    const seat=new Batch(),d=-1;
-    if(tow){
-     seat.line(steel,[0,.68,0],[0,2.08,0],.027);
-     seat.line(ink,[0,1.84,0],[0,2.12,0],.106);
-     if(lift.kind==='platter')seat.line(red,[0,.615,0],[0,.68,0],.175);
-     else seat.box(ink,0,.68,0,1.05,.078,.09);
-    }else{
-     seat.line(metal,[0,0,0],[0,-1.31,0],.053);
-     seat.box(metal,0,-1.26,0,2.68,.084,.085);
-     for(const side of [-1,1])seat.line(metal,[side*1.31,-1.26,0],[side*1.31,-3.04,0],.051);
-     seat.box(ink,0,-3.03,0,2.74,.19,.66);
-     seat.box(steel,0,-2.61,d*.32,2.64,.72,.11);
-     seat.box(red,0,-2.4,d*.32,2.64,.125,.13);
-     for(const i of [-1,0,1]){
-       seat.box(0x35485c,i*.837,-2.92,0,.803,.09,.63);
-       seat.box(ink,i*.837,-2.64,d*.25,.803,.42,.09);
+   // Reuse the same carrier geometry on the return side. Empty
+   // chairs face downhill with the bar up and the tow line retracted.
+   const cars=[];
+   for(let i=0;i<15;i++){
+     if(tow){
+       const car=carrierMesh('reel'),handle=carrierMesh(lift.kind),stem=carrierMesh('stem');
+       const cord=new T.Mesh(new T.CylinderGeometry(.013,.013,1,6),new T.MeshLambertMaterial({color:ink}));
+       car.add(handle,stem,cord);group.add(car);
+       cars.push({car,handle,stem,cord});
+     }else{
+       const car=carrierMesh('chair',lift.seats);group.add(car);cars.push({car});
      }
-     seat.line(metal,[-1.28,-2.42,-.45*d],[1.28,-2.42,-.45*d],.035);
-     for(const side of [-1,1])seat.line(metal,[1.28*side,-2.42,-.45*d],[1.28*side,-2.42,.3*d],.035);
-     seat.box(steel,0,0,0,.19,.16,.56);
-    }
-    const car=seat.mesh(mat);group.add(car);cars.push(car);
-    if(tow){
-     const cable=new T.Mesh(new T.CylinderGeometry(.017,.017,1,5).translate(0,.5,0),new T.MeshLambertMaterial({color:ink}));
-     cable.position.y=2;car.add(cable);
-    }
    }
    lines.push((ex,ny,time,limit,rider)=>{
     let m=Infinity,at=0;
@@ -368,18 +377,19 @@ function liftCars(c,mat,group,everywhere=false){
     const scale=geo.total/emptyLength;
     const offset=(travel+arc)%spacing;
     if(m<170**2)passengers.line({geo,lift},at,time,rider,ex,ny);
-    cars.forEach((car,i)=>{
+    cars.forEach(({car,handle,stem,cord},i)=>{
      const d=-1,s=(spacing*(Math.round((at/scale+offset)/spacing)+i-7)-offset)*scale;
      car.visible=s>=0&&s<n*step&&m<170**2;
      if(!car.visible)return;
      const {x,y,z,angle}=position(d,s);
-     let h=z;
+     car.position.set(x,z,-y);car.rotation.y=PI-angle;
      if(tow){
-       const q=c.nearest(x,y);
-       h=max(z-2.95,(q?c.height(q[0],q[1],elevation(x,y)):elevation(x,y))+.25);
-       car.children[0].scale.y=max(.1,z-h-2);
+       const reach=clamp(z-height(x,y)-.83,1.66,2.3);
+       const free=reach-1.1-.478;
+       handle.position.y=-reach;
+       stem.position.y=.55-reach;stem.scale.y=1.1;
+       cord.position.y=-.478-free*.5;cord.scale.y=free;
      }
-     car.position.set(x,h,-y);car.rotation.y=-angle;
     });
    });
  }
@@ -465,7 +475,16 @@ export function buildMountain(c,parent,shadows){
   `);
   shader.fragmentShader='uniform vec4 snowWeather; uniform sampler2D snowNormal;\n'+vary+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
    #include <emissivemap_fragment>
-   if(lamp < -2.5){
+   if(lamp < -3.5){
+     // Creased PVC catches a soft, wide glint at glancing angles.
+     vec3 eye=normalize(vViewPosition);
+     vec2 uv=vec2(site.x+.63*site.z,site.y+.12*site.z);
+     vec2 grain=texture2D(snowNormal,uv*.45).rg-.5;
+     float edging=pow(1.-abs(dot(eye,normal)),3.);
+     normal=normalize(normal+.11*(viewMatrix[0].xyz*grain.x+viewMatrix[1].xyz*grain.y));
+     diffuseColor.rgb*=.96+.16*grain.g;
+     totalEmissiveRadiance+=vec3(.09,.095,.11)*edging*(1.-snowWeather.z);
+   }else if(lamp < -2.5){
      vec2 drift=texture2D(snowNormal,site.xz*.19).rg-.5;
      float wind=sin(site.x*.81+site.z*.73+.47*sin(site.z));
      diffuseColor.rgb*=.978+.032*wind+.39*drift.g;
@@ -564,7 +583,7 @@ export function buildMountain(c,parent,shadows){
    if(slabs.pos.length)section.add(slabs.mesh(rockMaterial));
    if(b.pos.length)section.add(b.mesh(mat));
  }
- const lift=liftCars(c,mat,parent,open);
+ const lift=liftCars(c,mat,parent,open,drawn);
  parent.add(jumpMarkers(whole));   // poles beside the natural jumps (jumps.js)
  // s and across place the rider on the course. The ground is drawn around that point.
  return (s,time,eco,across=0,rider)=>{

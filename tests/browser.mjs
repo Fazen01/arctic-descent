@@ -20,6 +20,8 @@ try{
  const key=k=>page.keyboard.press(k);
  const visible=(selector,timeout)=>page.waitForSelector(selector,{state:'visible',...(timeout?{timeout}:{})});
  const pic=name=>page.screenshot({path:'.check/'+name+'.jpg',quality:94});
+ // The old music preference is retired even for returning players.
+ await page.addInitScript(()=>localStorage.setItem('arctic-2:options',JSON.stringify({music:true})));
  await page.goto(pathToFileURL(resolve('index.html')).href+'#debug');
  await page.evaluate(()=>document.fonts.ready);
  // How to play lists the controls of every ride for keyboard, gamepad and touch.
@@ -31,6 +33,9 @@ try{
  assert.match(await page.locator('#dialog.help').innerText(),/fast-forward[\s\S]*Fast[\s\S]*Skip/i);
  await key('Escape');
  await click('settings');await page.locator('[data-key="performance"]').click();
+ assert.equal(await page.locator('[data-key="music"]').count(),0);
+ assert.equal(await page.locator('[data-key="sound"]').count(),1);
+ assert.ok(await page.evaluate(()=>!('music' in JSON.parse(localStorage.getItem('arctic-2:options')))));
  await page.locator('[data-key="metric"]').click();await key('Escape');
  await click('next');await click('prev');
  await click('map');await visible('.mapBody');

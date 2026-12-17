@@ -20,7 +20,7 @@ try{
  page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(-600))});
  await page.addInitScript(o=>{
   const old=JSON.parse(localStorage.getItem('arctic-2:options')||'{}');
-  localStorage.setItem('arctic-2:options',JSON.stringify({...old,sound:false,music:false,...o}));
+  localStorage.setItem('arctic-2:options',JSON.stringify({...old,sound:false,...o}));
  },opt.options?JSON.parse(opt.options):{});
  await page.goto(pathToFileURL(resolve('index.html')).href+'#debug');
  await page.evaluate(()=>document.fonts.ready);

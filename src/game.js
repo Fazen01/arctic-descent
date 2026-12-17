@@ -34,7 +34,8 @@ const row=(label,value)=>'<div class="row"><span>'+label+'</span>'+value+'</div>
 const close='<button class="round close" aria-label="Close" data-action="back">'+icon('close')+'</button>';
 const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('arctic-2:'+key))??fallback}catch{return fallback}};
 function save(key,value){try{localStorage.setItem('arctic-2:'+key,JSON.stringify(value));return true}catch{return false}}
-const settings={sound:true,music:true,metric:true,performance:false,view:0,climate:0,physics:'fun',gear:'ski',rocket:false,rivals:5,raceLevel:'medium',...read('options',{})};
+const settings={sound:true,metric:true,performance:false,view:0,climate:0,physics:'fun',gear:'ski',rocket:false,rivals:5,raceLevel:'medium',...read('options',{})};
+delete settings.music;
 const setup=()=>({mode:settings.physics,gear:gearOf(settings.gear).id,rocket:!!settings.rocket});
 // What the rider can choose to ride: skis and snowboard (board.js), and the vehicles (vehicles.js).
 // settings.gear holds the id. A vehicle is ridden on the open mountain, whatever kind of run is chosen.
@@ -203,7 +204,7 @@ function helpScreen(on=helpOn||(state==='paused'?(p.onLift?'lift':p.vehicle?.kin
 function settingsScreen(){
  const toggle=(key,val,on)=>'<button data-action="option" data-key="'+key+'" class="'+(on?'on':'')+'">'+val+icon('right')+'</button>';
  panel('settings',close+'<h2 id="heading">Settings</h2>'+
- [['sound','Game sound'],['music','Music']].map(([k,label])=>row(label,toggle(k,settings[k]?'On':'Off',settings[k]))).join('')+
+ row('Game sound',toggle('sound',settings.sound?'On':'Off',settings.sound))+
  row('Camera',toggle('view',views[settings.view]))+row('Conditions',toggle('climate',weather[settings.climate]))+row('Units',toggle('metric',settings.metric?'Metric':'Imperial'))+
  row('Scenic view (H)',toggle('scenic',settings.scenic?'On':'Off',settings.scenic))+
  row('Graphics',toggle('performance',settings.performance?'Performance':'Auto'))+

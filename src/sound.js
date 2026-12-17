@@ -1,6 +1,6 @@
 // Local, synthesised audio. Terrain, edging and speed drive two filtered noise bands.
 export function audioEngine(settings){
- let ctx,out,wind,edge,windFilter,edgeFilter,lastBeat=-1;
+ let ctx,out,wind,edge,windFilter,edgeFilter;
  function layer(buffer,kind,q){
   const n=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
   filter.type=kind;filter.Q.value=q;
@@ -39,7 +39,7 @@ export function audioEngine(settings){
     case 'land':tone(98,.25,.19,0,36);break;
     case 'jump':tone(197,.24,.046,0,462);break;
     case 'hit':tone(104,.48,.22,0,28,'triangle');break;
-    case 'finish':[330,494,660,831,988,1320].forEach((f,i)=>tone(f,1.35,.116,i*.096));break;
+    case 'finish':tone(880,.3,.11);break;
   }
  }
  function update(p){
@@ -50,14 +50,6 @@ export function audioEngine(settings){
    windFilter.setTargetAtTime(190+s*540+Math.sin(now*1.7)*31,now,.12);
    const amount=p&&!p.air?s*(.061+.14*Math.abs(p.lean)+.21*p.brake+.18*p.spring):0;
    edge.setTargetAtTime(amount,now,.055);edgeFilter.setTargetAtTime(1350+s*1650,now,.11);
-   if(!settings.music||!p)return;
-   const beat=Math.floor(p.time*2.8);
-   if(lastBeat===beat)return;
-   lastBeat=beat;
-   const key=[220,165,196,146.83][Math.floor(beat/16)%4];
-   if(beat%4===0)tone(key*.5,1.5,.083,0,key*.5,'triangle');
-   let f=key*[1,1.5,2,3,2,1.5,2,2.25][beat%8];
-   tone(f,1.15,.036);tone(f*2,.64,.016,.06);
  }
  return {open,play,update,mute(){if(ctx)out.gain.setTargetAtTime(settings.sound?.52:0,ctx.currentTime,.025)}};
 }

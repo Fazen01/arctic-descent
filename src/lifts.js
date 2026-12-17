@@ -17,7 +17,8 @@ export const lifts=osm.lifts.map(l=>{
  // The survey only says drag_lift for Nordalsliften. Use a single
  // rider button there and retain the double T on Vinkelliften.
  const line=route([l.id]),kind=l.id===97207540?'platter':kinds[l.type]||'tbar';
- return {id:l.id,name:l.name,type:l.type,kind,tow:kind!=='chair',line,length:line.length,
+ const seats=kind==='chair'?(l.id===97207529?2:3):0;
+ return {id:l.id,name:l.name,type:l.type,kind,seats,tow:kind!=='chair',line,length:line.length,
    bottom:line.at(0),top:line.at(line.length)};
 });
 export const liftById=id=>lifts.find(l=>l.id===id);
@@ -107,7 +108,7 @@ export function newLiftRide(course,clock=0,setup={}){
  const spacing=spacingOf(lift),travel=cableTravel(clock,spacing);
  const serial=floor((startOfPush(lift.kind)-travel)/spacing);
  p.record=[];p.speed=0;
- p.onLift={id:lift.id,name:lift.name,kind:lift.kind,seated:false,phase:'wait',spacing,
+ p.onLift={id:lift.id,name:lift.name,kind:lift.kind,seats:lift.seats,seated:false,phase:'wait',spacing,
    serial,u:travel+serial*spacing,r:queueAt,v:0,lat:0,catch:0,vlat:0,look:0,off:0,falls:0,total:geo.total,clearance:0,slope:0,
    carrier:{x:0,y:0,z:0,angle:0,visible:false},grip:{x:0,y:0,z:0}};
  place(course,p);
@@ -149,7 +150,7 @@ export function passenger(course,u,gear,empty=false){
  const duration=approachDuration(4),t=clamp(1+(u-start)/(duration*liftMotion.speed),0,1);
  const phase=off?'unload':pose.ready?'ride':t<1?'approach':'wait';
  const entering=1-approachFraction(t);
- const L={id:lift.id,kind,phase,u,carrier:{},grip:{},off,look:0,
+ const L={id:lift.id,kind,seats:lift.seats,total:geo.total,empty,phase,u,carrier:{},grip:{},off,look:0,
    catch:pose.catch,r:pose.ready?u-slack(kind):pose.r-4*entering,lat:0};
  const p={onLift:L,yaw:0,x:0,s:0,time:phase==='approach'?t*duration:u/liftMotion.speed,gear,
    speed:pose.v+4*(1+2*t-3*t*t)/duration};

@@ -23,7 +23,7 @@ try{
  page.on('pageerror',err=>errors.push(err.message));
  await page.addInitScript(o=>{
   const set=(k,v)=>localStorage.setItem('arctic-2:'+k,JSON.stringify(v));
-  set('options',{sound:false,music:false,climate:o.climate,view:0,performance:!!o.perf,...o.extra});
+  set('options',{sound:false,climate:o.climate,view:0,performance:!!o.perf,...o.extra});
   set('selected',o.trail);set('free',!!o.free);
  },{trail:num('trail',1),free:num('free',1),climate:num('climate',0),perf:num('perf',0),extra:opt.options?JSON.parse(opt.options):{}});
  await page.goto(pathToFileURL(resolve('index.html')).href+'#debug');

@@ -6,6 +6,8 @@ import {trails,measureTrails} from '../src/ski.js';
 import {lifts,liftCourse,liftGeometry,newLiftRide,stepLift,skipLift,junction,trailEnd,liftHeights,liftMotion,liftProgress,cableSlots,passenger,engagement} from '../src/lifts.js';
 import {passengerLook} from '../src/passengers.js';
 import {towAt,towSpans} from '../src/terrain.js';
+import {guardGeometry} from '../src/liftmodels.js';
+import {barAngle,carrierGeometry} from '../src/carriers.js';
 
 loadTerrain(read(new URL('../assets/terrain.bin',import.meta.url)));
 measureTrails();
@@ -25,6 +27,42 @@ function ride(course,input={},limit=120*900){
  }
  return {p,events,seconds:steps/120};
 }
+test('the tower wraps surround their posts, narrow under both belts and have continuous outward normals',()=>{
+ for(const type of ['tow','trestle','drive','chairDrive']){
+   for(let variant=0;variant<4;variant++){
+     const {position:p,normal:n}=guardGeometry(type,variant).attributes;
+     let waist=0,body=0,front=0;
+     for(let i=0;i<p.count;i++){
+       const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+       assert.ok(Number.isFinite(x+y+z+n.getX(i)+n.getY(i)+n.getZ(i)));
+       if(Math.abs(x)<.01&&z>0&&y<1.6){
+         assert.ok(n.getZ(i)>0);
+         if(Math.abs(y-.4)<.03||Math.abs(y-1.235)<.03)waist=Math.max(waist,z);
+         if(Math.abs(y-.815)<.04)body=Math.max(body,z);
+         front++;
+       }
+     }
+     assert.ok(waist>.24&&body>waist+.008&&front>12);
+   }
+ }
+});
+
+test('Nedre uses the narrow double, Övre the triple, with bars raised at each terminal',()=>{
+ const [lower,upper]=['Nedre','Övre'].map(name=>lifts.find(l=>l.name.startsWith(name)));
+ assert.deepEqual([lower.seats,upper.seats],[2,3]);
+ const widths=[lower,upper].map(lift=>{
+   const course=liftCourse(lift);
+   const angle=(u,empty=false)=>barAngle(passenger(course,u,'ski',empty).onLift);
+   assert.ok(angle(0)>1.5&&angle(4)>angle(6)&&angle(6)>angle(8));
+   assert.equal(angle(21),0);
+   assert.ok(angle(course.geo.total-1)>1.5&&angle(21,true)>1.5);
+   const geo=carrierGeometry('chair',lift.seats);
+   geo.computeBoundingBox();
+   return geo.boundingBox.max.x-geo.boundingBox.min.x;
+ });
+ assert.ok(widths[1]-widths[0]>.6);
+});
+
 test('worn tracks follow the uphill carriers of every surface lift, including between pylons',()=>{
  const spans=towSpans(),out=new Float32Array(3);
  assert.equal(spans.length,lifts.filter(l=>l.tow).reduce((n,l)=>n+liftGeometry(l).n,0));
