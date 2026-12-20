@@ -53,6 +53,8 @@ Use **Settings** to choose clear sky, low sun, snowfall or aurora, change units 
 
 On a phone, drag the right thumb pad sideways to turn, up to tuck or accelerate, and down to brake. Diagonal drags combine both actions. Swipe vertically from Jump to flip or sideways to roll. Grab and Spin appear in the air. On a snowboard, Switch takes the place of Spin on the ground. Tap Rocket for a short burst while you return your thumb to the pad. Braking cancels the burst.
 
+On a lift, tap **Fast** once to fast-forward. Tap again to return to normal speed. Each ride starts at normal speed. **Skip** takes you straight to the top.
+
 The map and speed are on the left. **Settings → Controls** cycles between right hand, left hand and separate buttons. The fullscreen icon opens fullscreen where supported. On iPhone, open the hosted game in Safari, use **Share → Add to Home Screen**, enable **Open as Web App** if offered and launch from the new icon.
 
 ## Terrain and course measurements

@@ -98,8 +98,34 @@ try{
  const radar=await box('.radar');
  assert.ok(radar.y+radar.height<(await box('#speed')).y);
  await shot('boost');
+ // A tap latches fast-forward after the finger is released. Each new ride
+ // starts at normal speed, even when skipping off a fast lift.
+ const fast='#touch [role=switch]';
+ for(const index of [4,0]){
+   await tap('#travelButton');await tap('[data-action=travelLift][data-index="'+index+'"]');
+   await page.waitForFunction(()=>!!arcticDebug.p.onLift);
+   assert.ok(await visible(fast));
+   assert.equal(await page.locator(fast).getAttribute('aria-checked'),'false');
+   assert.equal(await page.locator(jump).textContent(),'Skip');
+   await tap(fast);
+   await page.waitForFunction(()=>document.querySelector('#gates').textContent.includes('Fast-forward'));
+   assert.equal(await page.locator(fast).getAttribute('aria-checked'),'true');
+   if(index===4){
+     await shot('lift-fast');
+     await tap('.hudtop [data-action=pause]');await tap('#dialog [data-action=resume]');
+     assert.equal(await page.locator(fast).getAttribute('aria-checked'),'true');
+     await tap(fast);
+     await page.waitForFunction(()=>document.querySelector('#gates').textContent.includes('Top'));
+     assert.equal(await page.locator(fast).getAttribute('aria-checked'),'false');
+     await tap(fast);
+   }
+   await tap(jump);
+   await page.waitForFunction(()=>!arcticDebug.p.onLift);
+   assert.ok(!await visible(fast));
+   assert.equal(await page.locator('#pushLabel').textContent(),'Tuck');
+ }
  assert.deepEqual(errors,[]);
- console.log('Passed portrait, landscape, touch steering, simultaneous speed control, jump, air buttons, fullscreen, left hand and snowboard checks.');
+ console.log('Passed portrait, landscape, touch steering, simultaneous speed control, jump, air buttons, fullscreen, left hand, snowboard and lift switch checks.');
 }finally{
  if(errors.length)console.error(errors);
  await browser.close();

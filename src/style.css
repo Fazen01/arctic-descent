@@ -458,6 +458,12 @@ p{font-size:15px;line-height:1.46;color:#d4e4f0}
  #hud[data-hand=buttons] #touch>div{flex-wrap:wrap-reverse;gap:5px}
  #hud[data-hand=buttons] #touch button{width:clamp(45px,11vw,61px)}
  #hud[data-hand=buttons] #touch>div:last-child{max-width:55vw;justify-content:flex-end}
+ #hud[data-ride=lift] #touch button[role=switch]{display:flex;flex-direction:column;gap:4px;width:clamp(54px,14vmin,68px);font-size:15px;box-shadow:0 3px 9px #132f5140}
+ #touch [role=switch]::after{content:"";width:30px;height:15px;border-radius:12px;background:radial-gradient(circle at 7.5px 50%,white 5px,transparent 6px) #ffffff50}
+ #hud[data-ride=lift] #touch [aria-checked=true]{background:var(--gold);color:var(--ink);border-color:#ffe19b;text-shadow:none}
+ #touch [role=switch][aria-checked=true]::after{background:radial-gradient(circle at 22.5px 50%,white 5px,transparent 6px) var(--ink)}
+ #hud[data-ride=lift] #touch button[data-key=Space]{background:#071f3ccc;color:white;border-color:#fff9}
+ #hud[data-ride=lift] #touch button[data-key=ArrowDown]{display:none}
  #hud[data-hand=buttons] #speed{bottom:calc(var(--safeB) + 66px)}
  #hud[data-hand=buttons] .radar{bottom:calc(var(--safeB) + 132px)}
  #hud #boardHere{top:max(27dvh,126px);bottom:auto;max-width:88vw}

@@ -52,7 +52,7 @@ export const controlSets={
    {does:'Get off, once stopped: ski from there, take a lift or drive on',hint:'Get off',keys:'Enter / Space',pad:'A',touch:'Get_off',button:['Space','Get off']},
    camera,pause,restart]},
  lift:{id:'lift',name:'Lifts',rows:o=>[
-   {does:'Fast-forward the ride while held',hint:'Hold to fast-forward',keys:'↑ / W',pad:'RT / D-pad_↑',touch:'Fast',button:['ArrowUp','Fast']},
+   {does:o.touch?'Tap to switch fast-forward on or off':'Fast-forward the ride while held',hint:o.touch?'Tap to toggle fast-forward':'Hold to fast-forward',keys:'↑ / W',pad:'RT / D-pad_↑',touch:'Fast',button:['ArrowUp','Fast']},
    {does:'Skip to the top',hint:'Skip to the top',keys:'Space',pad:'A',touch:'Skip',button:['Space','Skip']},
    o.drag===undefined?steer('Chairlift: look around. Drag lift: keep your balance and stay in the track'):steer(o.drag?'Keep your balance and stay in the track':'Look around',o.drag?'Balance':'Look around'),
    camera,pause]}

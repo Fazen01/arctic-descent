@@ -82,6 +82,7 @@ const thumb=thumbControl($('pad'),document.querySelector('#touch [data-key="Spac
 const hands={right:'Right thumb',left:'Left thumb',buttons:'Buttons'};
 const airGrab=document.querySelector('#touch [data-key="KeyG"]');
 const airSpin=document.querySelector('#touch [data-key="KeyX"]');
+const touchUp=document.querySelector('#touch [data-key="ArrowUp"]');
 const touchMode=()=>matchMedia('(pointer:coarse)').matches;
 const input={steer:0,tuck:false,brake:false,jump:false,swap:false,boost:false,hold:false,flip:0,side:0};
 const pad={steer:0,buttons:[],squeeze:[1,1],x:0,y:0,flip:0,side:0,live:false};   // live: the gamepad was the last thing the player touched
@@ -213,12 +214,12 @@ function helpScreen(on=helpOn||(state==='paused'?(p.onLift?'lift':p.vehicle?.kin
   '<div class="choice wrap" role="group" aria-label="Riding">'+controlList.map(k=>tab('helpOn','on',k.id,k.name,k===set)).join('')+'</div>'+
   '<p>'+about+'</p>'+
   '<div class="choice" role="group" aria-label="Controls for">'+devices.map(d=>tab('helpWith','with',d.id,d.name,d.id===using)).join('')+'</div>'+
-  (using==='touch'&&settings.hand!=='buttons'?'<p class="note">Drag the pad sideways to turn. Slide up to accelerate or down to brake. Swipe from Jump to flip or roll. Tap Rocket for a short burst or hold for a longer one.</p>':'')+
-  controlRows(set.id,{rocket:true}).map(r=>'<div class="row keys"><span>'+r.does+'</span><span>'+caps(using==='touch'&&settings.hand!=='buttons'?thumbHelp(r):r,using)+'</span></div>').join('')+
+  (using==='touch'&&settings.hand!=='buttons'&&set.id!=='lift'?'<p class="note">Drag the pad sideways to turn. Slide up to accelerate or down to brake. Swipe from Jump to flip or roll. Tap Rocket for a short burst or hold for a longer one.</p>':'')+
+  controlRows(set.id,{rocket:true,touch:using==='touch'}).map(r=>'<div class="row keys"><span>'+r.does+'</span><span>'+caps(using==='touch'&&settings.hand!=='buttons'?thumbHelp(r):r,using)+'</span></div>').join('')+
   '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
 }
 function thumbHelp(r){
- const touch={'‹ ›':'Drag_sideways',Tuck:'Slide_up',Push:'Slide_up',Gas:'Slide_up',Brake:'Slide_down',Fast:'Fast_↑',
+ const touch={'‹ ›':'Drag_sideways',Tuck:'Slide_up',Push:'Slide_up',Gas:'Slide_up',Brake:'Slide_down',
  'Tuck Brake':'Jump_+_↑_↓','Jump_+_‹ ›':'Jump_+_←_→'}[r.touch]??r.touch;
  return {...r,touch};
 }
@@ -501,9 +502,19 @@ function hops(j){
 function touchLabels(ride,o={}){
  const used=touchButtons(controlRows(ride,o));
  hud.dataset.ride=ride;
- $('pushLabel').textContent=used.get('ArrowUp')||'';
+ const lifting=ride==='lift';
+ if(lifting){
+   touchUp.setAttribute('role','switch');
+   touchUp.setAttribute('aria-checked','false');
+   touchUp.setAttribute('aria-label','Fast-forward lift');
+ }else{
+   touchUp.removeAttribute('role');
+   touchUp.removeAttribute('aria-checked');
+   touchUp.removeAttribute('aria-label');
+ }
+ $('pushLabel').textContent=lifting?(o.drag?'Balance':'Look'):used.get('ArrowUp')||'';
  $('stopLabel').textContent=used.get('ArrowDown')||'';
- $('pad').setAttribute('aria-label','Drag sideways to steer, up for '+$('pushLabel').textContent+($('stopLabel').textContent?' and down to brake':''));
+ $('pad').setAttribute('aria-label',lifting?'Drag sideways to '+(o.drag?'balance':'look around'):'Drag sideways to steer, up for '+$('pushLabel').textContent+($('stopLabel').textContent?' and down to brake':''));
  thumb.clear();
  let extras=false;
  for(const b of document.querySelectorAll('#touch [data-key]')){
@@ -534,7 +545,7 @@ function boardLift(lift){
  $('trailHud').innerHTML=icon('lift')+lift.name;
  $('gates').dataset.value='';$('notice').textContent='';$('count').textContent='';
  const drag=lift.kind!=='chair';
- $('hint').innerHTML=hintHtml(controlRows('lift',{drag}),device());
+ $('hint').innerHTML=hintHtml(controlRows('lift',{drag,touch:touchMode()}),device());
  touchLabels('lift',{drag});clearInput();
 }
 function liftEvent(e){
@@ -772,7 +783,8 @@ function readInput(){
  // A key, a touch button or the D-pad is all or nothing. A gamepad trigger says how far it is
  // squeezed, so the rider can feather the brake or tuck part of the way (ski.js takes an amount).
  input.brake=held('ArrowDown','KeyS')||!!pad.buttons[13]||(pad.buttons[6]?pad.squeeze[0]:thumb.brake);
- input.tuck=held('ArrowUp','KeyW')||!!pad.buttons[12]||(pad.buttons[7]?pad.squeeze[1]:thumb.tuck);
+ const touchTuck=p.onLift?!!ride.touchFast:thumb.tuck;
+ input.tuck=held('ArrowUp','KeyW')||!!pad.buttons[12]||(pad.buttons[7]?pad.squeeze[1]:touchTuck);
  // Flips, see tricks.js. In the air a fresh press of tuck or brake is a front flip or a backflip.
  // Q and E, the shoulder buttons, or jump held with left or right, are side flips.
  input.hold=held('Space')||!!pad.buttons[0];
@@ -933,7 +945,7 @@ function liftCue(){
  const {lift}=liftDirection(p);
  if(canBoard(p,lift))boardLift(lift);
 }
-// A lift ride. Holding tuck runs the whole scene as a time-lapse, so the other chairs keep pace.
+// Fast-forward runs the whole scene as a time-lapse, so the other chairs keep pace.
 function liftFrame(dt){
  readInput();
  rate=mix(rate,input.tuck&&p.onLift.phase!=='approach'?16:1,1-Math.exp(-dt*2.6));
@@ -974,8 +986,15 @@ for(const name of ['contextmenu','selectstart','dragstart']){
       (touchMode()||e.target.closest?.('#touch,#hud')))e.preventDefault();
  });
 }
+// The switch belongs to this lift ride. Pausing keeps it on, dismounting discards it.
+touchUp.addEventListener('click',()=>{
+ if(state!=='lift')return;
+ ride.touchFast=!ride.touchFast;
+ touchUp.setAttribute('aria-checked',String(ride.touchFast));
+});
 for(const b of document.querySelectorAll('#touch button')){
  b.addEventListener('pointerdown',e=>{
+   if(b===touchUp&&state==='lift')return;
    // Tap to fire a short pulse while returning the thumb to the pad.
    // Keeping the button held burns normally until release.
    if(b.dataset.key==='ShiftLeft'&&p?.rocket&&!p.crash&&!p.rocket.spent)p.rocket.pulse=.85;
