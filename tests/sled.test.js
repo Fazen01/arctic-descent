@@ -184,13 +184,13 @@ test('hitting a cabin at speed throws the rider off; a slow bump only stops the 
    assert.ok(Math.hypot(q.x,q.s-12)>=5+sled[mode].body-.01);
  }
 });
-test('it takes off where the ground drops away, and a big drop throws the rider only in Realistic',()=>{
+test('a straight sled landing uses the runners to take the impact',()=>{
  for(const mode of modes){
    const c=field((x,s)=>(s<60?500:494)-s*deg(10)),p=onField(c,mode,10);
    const events=run(stepSled,c,p,lean,9);
    assert.ok(p.airtime>.4&&p.airs===1,mode+' flew for '+p.airtime+' s');
-   if(mode==='fun')assert.ok(events.includes('land')&&!events.includes('slam'));
-   else assert.ok(events.includes('slam')&&p.crashes===1,'Realistic: '+[...new Set(events)]);
+   assert.ok(events.includes('land')&&!events.includes('slam'));
+   if(mode==='realistic')assert.ok(events.includes('heavy'));
  }
 });
 test('the rocket pack pushes a sled too: faster while it burns, and the tank runs down',()=>{

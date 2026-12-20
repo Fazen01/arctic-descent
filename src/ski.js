@@ -1,5 +1,5 @@
 import {survey,route,elevation,angleDiff,nearestPiste,byInfrastructure,smygarn,approachWidth} from './earth.js';
-import {modeOf,pace,trialOf} from './modes.js';
+import {modeOf,pace,trialOf,downhillForce} from './modes.js';
 import {feel,startFeel,slipstream} from './feel.js';
 import {startTricks,airTricks,landTricks,settleTricks} from './tricks.js';
 import {startCrash,crash,fallen,slide,strike,stunned,touch} from './crash.js';
@@ -174,7 +174,7 @@ export function course(trail,free=false,level){
 export const openCourse=(trail,descent)=>openMountain(course(trail,true),descent);
 export const stepSize=1/120;
 const limp={steer:0},amount=v=>v===true?1:clamp(+v||0,0,1);
-// setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). Fun is the default.
+// setup.mode is the physics mode, 'fun' or 'realistic' (see modes.js). The game supplies the selected mode.
 // setup.gear is 'ski' or 'board' (see board.js). Skis are the default.
 // setup.rocket straps on the rocket pack (see rocket.js). It is off by default.
 // The time-trial difficulty comes from the course (course(trail,false,level)) and is kept as state.level.
@@ -212,7 +212,10 @@ export function simulate(c,p,input,dt=stepSize){
  // The rocket (rocket.js). Tuck and brake together also fire it, and then neither tucks nor brakes.
  const boost=boosting(p,input);
  if(boost&&input.tuck&&input.brake)input={...input,tuck:false,brake:false};
- p.spring*=Math.exp(-dt*8);
+ // Load the knees over several frames, then extend. The response peaks
+ // roughly 90 ms after landing instead of snapping into a squat.
+ p.spring=(p.spring+(p.compressionRate||0)*dt)*Math.exp(-dt*11);
+ if(p.compressionRate)p.compressionRate*=Math.exp(-dt*11);
  const grounded=p.air<=.001;
  const free=open&&p.exploring&&!p.escape;
  // A short buffer tolerates input just before contact and small gaps over
@@ -231,8 +234,17 @@ export function simulate(c,p,input,dt=stepSize){
  if(out||(!grounded&&input.hold))steering=0;   // jump held in the air: steering becomes a side flip
  const returnForce=open?0:ease(w+1,w+9,abs(dx));
  steering=mix(steering,-Math.sign(dx),returnForce);
- const release=free&&grounded&&(steering*p.turn<0||abs(steering)<abs(p.turn))?1.48:1;
- p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*m.steer(p.speed)*bite(p,m,off)*release));
+ // Unload the old edge promptly. A reversal should cross neutral
+ // before building pressure on the opposite ski, even at speed.
+ const realRide=free&&m.id==='realistic';
+ const release=free&&grounded&&(steering*p.turn<0||abs(steering)<abs(p.turn));
+ const response=realRide?max(m.steer(p.speed),m.board?5.8:7.8):m.steer(p.speed);
+ const pressure=realRide?mix(1,bite(p,m,off),.6):bite(p,m,off);
+ const change=release?(realRide?1.82:1.55):1;
+ if(release&&(abs(steering)<.03||steering*p.turn<0)){
+   p.line=angleDiff(p.yaw+angleDiff(p.line,p.yaw)*Math.exp(-dt*12),0);
+ }
+ p.turn=mix(p.turn,steering,1-Math.exp(-dt*control*response*pressure*change));
  p.lean=mix(p.lean,p.turn*bank(p,m),1-Math.exp(-dt*m.leanRate));
  // input.tuck and input.brake are true or false, or an amount from 0 to 1 from an analogue trigger.
  p.tuck=mix(p.tuck,input.brake?0:amount(input.tuck),1-Math.exp(-dt*6.5));
@@ -251,12 +263,13 @@ export function simulate(c,p,input,dt=stepSize){
  if(free&&grounded&&!out){
    // On flats, pole forward with tuck. Full braking holds both edges on
    // the snow and allows a standing pivot, including on steep approaches.
-   accel+=p.tuck*ease(5,0,p.speed)*3.2;
+   if(realRide)accel=downhillForce(p,m,fall,off);
+   else accel+=p.tuck*ease(5,0,p.speed)*3.2;
    // Blend a stop in progressively even on a steep face. The last
    // bit of lever travel holds stationary skis against gravity.
    accel=mix(accel,min(accel,-5),ease(.58,.93,p.brake));
  }
- p.speed=clamp(p.speed+(accel+thrust+slipstream(p,m))*dt+rebound,free?0:m.speed[0],topSpeed(p,m,thrust));
+ p.speed=clamp(p.speed+(accel+thrust+slipstream(p,m))*dt+(realRide?0:rebound),free?0:m.speed[0],topSpeed(p,m,thrust));
  if(thrust&&p.air>0)p.vy+=thrust*m.rocket.lift*dt;   // in the air it carries the rider further
  if(open)p.yaw=line+yaw;
  const homestretch=open?0:ease(t.length-65,t.length-10,s);
@@ -264,7 +277,7 @@ export function simulate(c,p,input,dt=stepSize){
  // On the open mountain, integrate the turn into the rider's line.
  // Returning the stick to centre releases the edge without undoing it.
  const heading=free?0:mix(p.turn*(.84+.22*p.brake-.10*p.tuck)*arcOf(p,m),finishSteer,Math.abs(finishSteer));
- let swing=(clamp(heading,-1.15,1.15)-yaw)*(1-Math.exp(-dt*(grounded?10:m.airYaw)));
+ let swing=(clamp(heading,-1.15,1.15)-yaw)*(1-Math.exp(-dt*(grounded?(free?17:10):m.airYaw)));
  if(m.grip){
    // Edges hold only so much sideways force. Asking for more makes the skis skid and scrub speed.
    // skid is how far the skis point away from the line of travel, from 0 (carving) to 1 (sideways).
@@ -285,7 +298,10 @@ export function simulate(c,p,input,dt=stepSize){
  p.yaw+=swing;
  if(open){
    // The frame is straight, so the rider simply moves along their heading, wherever it points.
-   const run=p.speed*dt/sqrt(1+fall*fall);
+   // In flight the ground angle can change underneath the rider.
+   // Preserve the launch direction of the horizontal velocity.
+   if(realRide&&grounded)p.horizontal=1/sqrt(1+fall*fall);
+   const run=p.speed*dt*(realRide&&p.horizontal?p.horizontal:1/sqrt(1+fall*fall));
    p.s+=run*cos(p.yaw);p.x+=run*sin(p.yaw);p.dist+=run;
    p.yaw=angleDiff(p.yaw,0);
  }else{
@@ -302,13 +318,20 @@ export function simulate(c,p,input,dt=stepSize){
    p.jumpBuffer=0;
    // Launch relative to the moving surface. Taking the vertical component
    // of the actual speed avoids losing the jump on a steep descent.
-   p.vy=free?m.hop+clamp(drop,-p.speed,p.speed):m.hop-fall*p.speed*(open?1:cos(p.yaw));
+   // Preserve the launch velocity on a lip. Do not copy the sudden
+   // downward motion of a cliff into a last-moment takeoff.
+   const base=grounded?max(drop,-fall*p.speed/sqrt(1+fall*fall)-.55):p.vy;
+   const vertical=free?clamp(base,-p.speed,p.speed):-fall*p.speed*(open?1:cos(p.yaw))/sqrt(1+fall*fall);
+   p.vy=vertical+m.hop+(realRide?.36:0);
    p.lift=max(p.lift,m.reach+.055);p.lock=free?.23:.62;p.jumps++;p.launch=1;p.events.push('jump');
  }
  if(p.lift>0||p.vy-m.gravity*dt>drop){
    // In flight, or the real ground is dropping away faster than gravity can follow.
    // lift is the height of the rider's weight above the snow. Legs reach down over the
    // first part of it, so the skis only leave the snow (air) beyond that.
+   // A short extension through takeoff adds a little pop to a held
+   // jump. There is no second impulse after the launch window.
+   if(free&&p.launch&&input.hold&&p.flight<.14)p.vy+=dt*8*(1-p.flight/.14);
    p.vy-=m.gravity*dt;
    p.lift=max(0,p.lift+(p.vy-drop)*dt);
    p.air=max(0,p.lift-m.reach);
@@ -324,14 +347,21 @@ export function simulate(c,p,input,dt=stepSize){
      // The harder the rider meets the snow, the more it costs. A landing slope that falls away is soft.
      // landed is the verdict on the rider's rotation: 0 clean, 1 sketchy, 2 not on their feet.
      // What counts is the speed into the snow, at right angles to the slope the rider lands on.
-     const run=max(1,p.speed/sqrt(1+fall*fall)),impact=max(0,drop-p.vy)/sqrt(1+(drop/run)**2);
-     const landed=p.crash?0:landTricks(p,m,impact>(free?min(m.slam,12.5):m.slam));   // a rider already down just lands in a heap
-     p.spring=max(p.spring,min(1,impact/4.5));
+     const run=max(1,hypot(p.x-x,p.s-s)/dt),impact=max(0,drop-p.vy)/Math.hypot(1,drop/run);
+     // Speed normal to the snow sets compression and lost energy.
+     // Orientation alone decides whether the rider can stay up.
+     const landed=p.crash?0:landTricks(p,m);
+     const load=ease(1,10,impact);
+     p.compressionRate=max(p.compressionRate||0,30*(.23*ease(0,3,impact)+.77*load));
      if(p.flight>.25||landed){
        if(!p.launch&&p.flight>.25)p.airs++;   // air from the real terrain, not from a jump
-       if(landed>1){crash(p,'slam');p.events.push('slam')}
+       if(landed>1){crash(p,'slam',{impact});p.events.push('slam')}
        else{
-         if(impact>m.heavy||landed){p.speed*=m.heavyKeep;p.lock=.5;p.events.push(landed?'sketchy':'heavy')}
+         if(impact>m.heavy||landed){
+           const loss=max(landed?.76:0,ease(m.heavy,m.heavy+8,impact));
+           p.speed*=mix(1,m.heavyKeep,loss);
+           p.lock=max(p.lock,.12+.31*loss);p.events.push(landed?'sketchy':'heavy');
+         }
          p.events.push('land');
        }
      }

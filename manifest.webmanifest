@@ -1,0 +1,11 @@
+{
+ "name": "Riksgränsen · Arctic Descent",
+ "short_name": "Arctic Descent",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "display_override": ["fullscreen", "standalone"],
+ "background_color": "#082c4b",
+ "theme_color": "#082c4b",
+ "icons": [{"src":"arctic.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}

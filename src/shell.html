@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Arctic Descent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#082c4b">
 <title>Riksgränsen • Arctic Descent</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' fill='%23092b4b' rx='10'/%3E%3Ccircle cx='33' cy='14' r='8' fill='%23ffbf36'/%3E%3Cpath d='M3 38L20 9l8 14 4-5 13 20z' fill='ivory'/%3E%3C/svg%3E">
@@ -84,12 +88,17 @@
  <div class="hudtop">
   <div class="panel clock"><div id="trailHud"></div><div id="time"></div><div id="gates"></div></div>
   <div class="progress"><div id="barFill"></div><i data-icon="flag"></i></div>
-  <div class="tools"><button id="travelButton" class="round" data-action="explore" aria-label="Explore mountain" title="Explore mountain (T)" hidden><i data-icon="map"></i></button><button class="round" data-action="camera" aria-label="Change camera" title="Camera (C)"><i data-icon="cam"></i></button><button class="round" data-action="pause" aria-label="Pause" title="Pause (Esc)"><i data-icon="pause"></i></button></div>
+  <div class="tools"><button id="travelButton" class="round" data-action="explore" aria-label="Explore mountain" title="Explore mountain (T)" hidden><i data-icon="map"></i></button><button class="round" data-action="camera" aria-label="Change camera" title="Camera (C)"><i data-icon="cam"></i></button><button class="round" id="rideScreen" data-action="expand" aria-label="Full screen" title="Full screen (F)"><i data-icon="expand"></i></button><button class="round" data-action="pause" aria-label="Pause" title="Pause (Esc)"><i data-icon="pause"></i></button></div>
  </div>
  <div id="speed"><div><span id="velocity">0</span> <small id="units">km/h</small></div><div class="meter"><div></div></div></div>
  <div class="radar"><div id="altitude"></div><canvas id="route" width="216" height="420"></canvas><div id="remaining"></div></div>
  <div id="notice"></div><div id="count"></div><div id="hint"></div>
  <div class="panel" hidden id="boardHere"></div>
+ <div id="thumb" role="group" aria-label="One-hand controls">
+   <button id="pad" aria-label="Drag left or right to steer, up to tuck and down to brake">
+    <span id="pushLabel">Tuck</span><i data-icon="left"></i><b></b><i data-icon="right"></i><span id="stopLabel">Brake</span>
+   </button>
+ </div>
  <div id="touch">
   <div><button data-key="ArrowLeft" aria-label="Left"><i data-icon="left"></i></button><button data-key="ArrowRight" aria-label="Right"><i data-icon="right"></i></button></div>
   <div><button data-key="ArrowDown">Brake</button><button data-key="Space">Jump</button><button data-key="ArrowUp">Tuck</button><button data-key="KeyG" class="extra" hidden>Grab</button><button data-key="KeyX" class="extra" hidden>Spin</button><button data-key="ShiftLeft" class="extra" hidden>Rocket</button></div>

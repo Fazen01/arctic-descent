@@ -2,7 +2,7 @@
 // travels up them and which runs and lifts connect at each end.
 // Pure logic. No rendering, so the Node tests can exercise it.
 import osm from '../assets/pistes-osm.json' with {type:'json'};
-import {route,elevation,survey,katterTow} from './earth.js';
+import {route,elevation,survey,katterTow,smygarn} from './earth.js';
 import {newRun,clamp,mix,ease} from './ski.js';
 
 const {floor,ceil,sin,cos,atan2,hypot,abs,max,min,PI,exp}=Math;
@@ -88,6 +88,14 @@ export function engagement(L){
  const t=clamp(((L.catch??0)-.66)/.34,0,1);
  return t*t*(3-2*t);
 }
+// An occupied handle is a property of the moving cable, not of a
+// camera slot. Leave irregular gaps, including an occasional pair.
+export function occupied(lift,id){
+ const group=floor(id/5),offset=id-5*group;
+ let n=Math.imul(group^lift.id,0x45d9f3b);
+ n=(n^(n>>>16))>>>0;
+ return offset===n%5||offset===(n%5+2+(n>>>8)%2)%5;
+}
 export function cableSlots(lift,at,time,rider,reach){
  const spacing=spacingOf(lift),here=rider?.id===lift.id?rider:null;
  const travel=here?here.u-here.serial*spacing:cableTravel(time,spacing);
@@ -96,7 +104,7 @@ export function cableSlots(lift,at,time,rider,reach){
    // On the approach the guest assigned to this carrier stays out of
    // the queue. The player supplies the same grip once in position.
    if(id===here?.serial&&here.phase!=='approach')continue;
-   slots.push({id,u:travel+id*spacing,empty:id===here?.serial||id===here?.vacant});
+   slots.push({id,u:travel+id*spacing,empty:id===here?.serial||id===here?.vacant||!occupied(lift,id)});
  }
  return slots;
 }
@@ -114,9 +122,45 @@ export function newLiftRide(course,clock=0,setup={}){
  place(course,p);
  return p;
 }
+// Positions along the exit arc use the same local axes as the lift.
+// Continue straight for the first two metres to clear the wheel.
+const exitLength=11;
+function exitArc(lift,a,d){
+ const bend=lift.id===katterTow?-1.38:1.5;
+ const r=(exitLength-2)/bend,f=max(0,d-2)/r;
+ const along=min(2,d)+r*sin(f),side=r*(1-cos(f));
+ return {x:a.x+along*sin(a.angle)+side*cos(a.angle),
+   y:a.y+along*cos(a.angle)-side*sin(a.angle),angle:a.angle+f};
+}
+// After unloading, guests join a mapped piste. Sample the curved link
+// by distance so a longer connection doesn't make them accelerate.
+const routes=new Map();
+function departure(course,d){
+ const {geo,lift}=course;
+ const start=geo.position(1,geo.total-slack(lift.kind));
+ if(d<=exitLength)return exitArc(lift,start,d);
+ if(!routes.has(lift.id)){
+   const ways={[katterTow]:smygarn,34386473:34386482,97207529:1157359315,
+     97207540:1157359320,97207544:97207535,1157359322:1157359323};
+   const piste=route([ways[lift.id]]),e=exitArc(lift,start,exitLength);
+   const p0=[e.x,e.y],p3=piste.at(36),back=piste.at(19);
+   const tangent=min(38,hypot(p3[0]-e.x,p3[1]-e.y)*.45);
+   const p1=[e.x+sin(e.angle)*tangent,e.y+cos(e.angle)*tangent];
+   const points=[];
+   for(let j=0;j<=60;j++){
+     const t=j/60,h=1-t;
+     points.push(p0.map((v,k)=>h**3*v+3*h*h*t*p1[k]+3*h*t*t*back[k]+t**3*p3[k]));
+   }
+   for(let j=38;j<=min(600,piste.length);j+=2)points.push(piste.at(j));
+   routes.set(lift.id,route([points]));
+ }
+ const path=routes.get(lift.id),s=d-exitLength;
+ const [x,y]=path.at(s),[u,v]=path.at(s+1.5),[a,b]=path.at(s-1.5);
+ return {x,y,angle:atan2(u-a,v-b)};
+}
 function place(course,p){
  const L=p.onLift,{geo}=course,chair=L.kind==='chair';
- const car=geo.position(1,L.u),here=geo.position(1,L.r);
+ const car=geo.position(1,L.u),here=L.off>0?departure(course,L.off):geo.position(1,L.r);
  // Bring the incoming grip around the lower bullwheel, tangent to the
  // departing cable. It should never approach through the queue.
  const radius=liftMotion.offset;
@@ -125,7 +169,11 @@ function place(course,p){
    car.x=t.x+radius*cos(t.angle-a);car.y=t.y-radius*sin(t.angle-a);
    car.z=t.h;car.angle=t.angle-a;
  }
- Object.assign(L.carrier,{x:car.x,y:car.y,z:car.z,angle:car.angle,visible:L.u>=-PI*radius&&L.u<geo.total+6&&L.off<2.8});
+ if(L.u>=geo.total){
+   const t=geo.towers.at(-1),a=t.angle-min(PI,(L.u-geo.total)/radius);
+   car.x=t.x+radius*cos(a);car.y=t.y-radius*sin(a);car.angle=a;
+ }
+ Object.assign(L.carrier,{x:car.x,y:car.y,z:car.z,angle:car.angle,visible:L.u>=-PI*radius&&L.u<geo.total+PI*radius});
  const east=here.x+cos(here.angle)*L.lat,north=here.y-sin(here.angle)*L.lat;
  const ground=elevation(east,north),q=course.nearest?.(east,north);
  if(q){p.x=q[0];p.s=q[1]}
@@ -146,19 +194,22 @@ function place(course,p){
 // as the player. Between stations they stay balanced on the tow.
 export function passenger(course,u,gear,empty=false){
  const {geo,lift}=course,kind=lift.kind,start=startOfPush(kind);
- const pose=loadingPose(kind,u),off=max(0,u-geo.total);
+ const pose=loadingPose(kind,u),beyond=max(0,u-geo.total);
+ const glide=max(0,beyond-exitLength);
+ const off=beyond+min(glide,11)**2*.12+max(0,glide-11)*2.64;
  const duration=approachDuration(4),t=clamp(1+(u-start)/(duration*liftMotion.speed),0,1);
  const phase=off?'unload':pose.ready?'ride':t<1?'approach':'wait';
  const entering=1-approachFraction(t);
  const L={id:lift.id,kind,seats:lift.seats,total:geo.total,empty,phase,u,carrier:{},grip:{},off,look:0,
    catch:pose.catch,r:pose.ready?u-slack(kind):pose.r-4*entering,lat:0};
  const p={onLift:L,yaw:0,x:0,s:0,time:phase==='approach'?t*duration:u/liftMotion.speed,gear,
-   speed:pose.v+4*(1+2*t-3*t*t)/duration};
+   speed:off?liftMotion.speed*(1+.24*min(glide,11)):pose.v+4*(1+2*t-3*t*t)/duration};
  place(course,p);
  if(empty){L.phase='wait';L.catch=0}
- if(off){
-   const t=geo.towers.at(-1),r=liftMotion.offset,a=t.angle-min(PI,off/r);
-   Object.assign(L.carrier,{x:t.x+r*cos(a),y:t.y-r*sin(a),angle:a,visible:off<PI*r});
+ if(off>0){
+   const a=departure(course,max(0,off-.6)),b=departure(course,off+.6);
+   L.slope=(elevation(b.x,b.y)-elevation(a.x,a.y))/1.2;
+   p.lean=clamp(sin(b.angle-a.angle)*p.speed*.45,-.58,.58);
  }
  return p;
 }
@@ -212,16 +263,16 @@ export function stepLift(course,p,input={},dt=1/120){
        L.phase='fall';L.falls++;L.serial--;L.u-=L.spacing;p.crash=1.35;p.events.push('fall');
      }
    }
-   if(L.u>=L.total&&L.phase==='ride'){L.phase='unload';L.off=0;L.r=max(L.r,L.total-2.5);p.events.push('unload')}
+   if(L.u>=L.total&&L.phase==='ride'){L.phase='unload';L.off=L.u-L.total;L.r=max(L.r,L.total-2.5);L.vlat=0;p.events.push('unload')}
  }else if(L.phase==='unload'){
-   // Glide clear of the unloading point and stop.
-   L.v=max(1.1,L.v-.55*dt);L.r+=L.v*dt;L.off+=L.v*dt;
+   L.v=speed;L.r+=L.v*dt;L.off=min(exitLength,L.off+L.v*dt);
    L.lat=mix(L.lat,0,1-exp(-dt*2));L.look=mix(L.look,0,1-exp(-dt*3));
-   if(L.off>=11){L.phase='done';L.v=0;p.done=true;p.events.push('top')}
+   if(L.off>=exitLength){L.phase='done';p.done=true;p.events.push('top')}
  }
  place(course,p);
  p.speed=L.v;p.top=max(p.top,p.speed);
  p.turn=p.lean=chair?0:clamp(L.vlat*.35+L.lat*.08,-.6,.6);
+ if(L.off>2)p.lean=(L.id===katterTow?-.16:.16)*ease(2,4,L.off)*ease(11,9,L.off);
  p.yaw=chair?0:clamp(atan2(L.vlat,max(1,L.v)),-.5,.5);
  p.tuck=mix(p.tuck,chair&&L.seated?.3:0,1-exp(-dt*5));
  p.brake=0;p.off=false;

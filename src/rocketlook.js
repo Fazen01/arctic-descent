@@ -4,6 +4,7 @@
 import * as T from 'three';
 
 const {sin,PI}=Math;
+let plumeLayers;
 // body is the rider's torso group, so the pack leans and tucks with it. mesh(group,geometry,colour)
 // is the rider model's own mesh maker, so the ghost gets its ghost material.
 export function makeRocketLook(body,mesh,ghost=false){
@@ -11,12 +12,24 @@ export function makeRocketLook(body,mesh,ghost=false){
  const tank=new T.CylinderGeometry(.06,.06,.3,10),cap=new T.SphereGeometry(.06,10,6),band=new T.CylinderGeometry(.064,.064,.035,10),
   bell=new T.CylinderGeometry(.03,.062,.1,10,1,true),throat=new T.CylinderGeometry(.026,.03,.05,8),box=new T.BoxGeometry();
  const at=(m,x,y,z)=>{m.position.set(x,y,z);return m};
- const flames=[];
- // Flames are unlit and see-through. Not additive: against sunlit snow an additive flame is lost.
- const fire=(color,opacity)=>new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,side:T.DoubleSide});
- const layers=[[fire(0xff4a12,.62),1,1],[fire(0xffa51f,.8),.66,.74],[fire(0xfff3c4,.95),.36,.46]];
- const cone=new T.ConeGeometry(.066,1,10,1,true);
- cone.translate(0,-.5,0);   // the tip hangs below the nozzle, so scaling its length keeps it attached
+ const flames=[],down=new T.Vector3(0,-1,0),aim=new T.Vector3(),local=new T.Quaternion();
+ // Draw a hot spine inside a translucent envelope. Fade out at the
+ // tail so there is no hard geometric cap against the white snow.
+ const fire=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide});
+ fire.forceSinglePass=true;
+ function plume(core){
+   const g=new T.CylinderGeometry(.055,.003,1,12,10,true),pos=g.attributes.position,rgba=[];
+   const hot=new T.Color(core?0xfffef1:0x79cfff),mid=new T.Color(core?0xffe994:0xffa438),end=new T.Color(0xff4a19);
+   for(let i=0;i<pos.count;i++){
+     const t=.5-pos.getY(i),w=(core?.68:1)*(1+.68*sin(t*PI));
+     pos.setXYZ(i,pos.getX(i)*w,-t,pos.getZ(i)*w);
+     const color=hot.clone().lerp(mid,Math.min(1,4*t)).lerp(end,t*t);
+     rgba.push(color.r,color.g,color.b,(core?1:.66)*(1-t**1.5));
+   }
+   g.setAttribute('color',new T.Float32BufferAttribute(rgba,4));
+   return g;
+ }
+ const layers=ghost?[]:(plumeLayers??=[plume(false),plume(true)]);
  const rear=.335;
  at(mesh(pack,box,0x244061),0,.27,rear-.02).scale.set(.17,.16,.07);                 // manifold between the tanks
  at(mesh(pack,box,0xffb521),0,.3,rear+.02).scale.set(.05,.05,.012);                 // fuel gauge
@@ -31,23 +44,30 @@ export function makeRocketLook(body,mesh,ghost=false){
   at(mesh(nozzle,throat,0x071626),0,-.01,0);
   at(mesh(nozzle,bell,0x4e6278),0,-.08,0);
   if(ghost)continue;
-  const flame=new T.Group();flame.position.y=-.1;nozzle.add(flame);
-  for(const [material,width,length] of layers){
-   const part=new T.Mesh(cone,material);part.scale.set(width,length,width);part.renderOrder=4;flame.add(part);
-  }
-  flames.push(flame);
+  const flame=new T.Group();flame.position.y=-.125;nozzle.add(flame);
+  layers.forEach((g,i)=>{
+   const part=new T.Mesh(g,fire);part.scale.y=i?.65:1;part.renderOrder=4+i;flame.add(part);
+  });
+  flames.push({nozzle,flame,side});
  }
  // Called every frame with the run state.
- function update(p){
+ function update(p,heading=0){
   const r=p.rocket;
   pack.visible=!!r;
   if(!r)return;
   const burn=r.burn||0,t=p.time||0;
-  flames.forEach((flame,i)=>{
+  if(burn>.02)body.getWorldQuaternion(local).invert();
+  flames.forEach(({nozzle,flame,side},i)=>{
    flame.visible=burn>.02;
-   if(!flame.visible)return;
+   if(!flame.visible){nozzle.rotation.set(-.95,0,side*.16);return}
+   // Swivel the nozzles with the direction of travel. A snowboarder's
+   // shoulders face across the slope, even more so when riding switch.
+   const a=heading-side*.135;
+   aim.set(-sin(a),-.25-.022*sin(t*3+i),Math.cos(a)).applyQuaternion(local);
+   aim.z=Math.max(.08,aim.z);
+   nozzle.quaternion.setFromUnitVectors(down,aim.normalize());
    const flicker=1+.14*sin(t*61+i*2.1)+.08*sin(t*127+i);
-   flame.scale.set(.75+.45*burn,(.16+.62*burn)*flicker,.75+.45*burn);
+   flame.scale.set(.67+.68*burn,(.12+.92*burn)*flicker,.67+.68*burn);
    // The layers shiver against each other.
    flame.children.forEach((part,k)=>part.rotation.y=t*(9+4*k)+i);
   });

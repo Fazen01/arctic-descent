@@ -50,7 +50,7 @@ class Batch{
    }
    const a=geo.attributes.position,n=geo.attributes.normal,o=this.pos.length/3;
    size.set(w,h,d);tint.set(color);
-   const lamp=lit.has(color)?1:0;
+   const lamp=color===0xffe6b3?2:color===0x203749?-1:lit.has(color)?1:0;
    for(let i=0;i<a.count;i++){
     vertex.fromBufferAttribute(a,i).multiply(size);
     normal.fromBufferAttribute(n,i).divide(size).normalize();
@@ -146,7 +146,7 @@ function valley(c,parent,mat){
     const [x,y]=at(i);
     if(!c.pieces.some((a,j)=>j%7===0&&(a.x-x)**2+(a.y-y)**2<465**2))continue;
     const q=c.nearest(x,y);if(q&&abs(q[0])<c.span(q[1])+9)continue;
-    roadPiece(b,line,i);
+    roadPiece(b,line,i,elevation,plaque(parent));
    }
    if(b.pos.length)parent.add(b.mesh(mat));
  }
@@ -515,7 +515,8 @@ export function buildMountain(c,parent,shadows){
      float glancing=pow(1.-abs(dot(eye,normal)),3.);
      vec3 sky=mix(vec3(.13,.185,.245),vec3(.34,.48,.68),horizon);
      totalEmissiveRadiance+=sky*(.19+.52*glancing)*(1.-snowWeather.z);
-     if(lamp>0.)totalEmissiveRadiance+=vColor.rgb*snowWeather.z*1.7;
+     if(lamp>1.5)totalEmissiveRadiance+=vColor.rgb*1.48;
+     else if(lamp>0.)totalEmissiveRadiance+=vColor.rgb*snowWeather.z*1.7;
    }
   `).replace('#include <fog_fragment>',`
    float drop=smoothstep(fogFar*.57,fogFar*.98,length(vViewPosition));

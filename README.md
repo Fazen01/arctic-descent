@@ -6,6 +6,10 @@ On this development branch, run `npm ci` once and `npm run build` to refresh [in
 
 ## First run
 
+The first run starts on **Smygarn** with **Realistic** physics. Choose **Equipment → Physics → Fun** for faster acceleration on gentle slopes and longer jumps. Your browser remembers subsequent choices.
+
+Realistic free skiing uses the uphill or downhill component of gravity, resistance from the snow, edge and braking losses, and air drag proportional to speed squared. The tuning assumes 52 kg including equipment, air density of 1.2 kg/m³ and effective drag areas of 0.39 m² upright and 0.21 m² tucked. These are gameplay estimates. The model also allows a low-speed push on flat snow.
+
 Choose **Start run** for continuous free skiing. Follow the piste or pick your own line. Crossing a finish keeps you on the mountain. **Race** against computer skiers and **Avalanche Escape** are optional challenges with their own results. Ordinary descents including Nordalsfjäll have no avalanches.
 
 **Equipment** (E at the main menu) lets you compare the skier and snowboarder. Drag the rider or use the arrow keys to turn, and choose **Zoom in** for a closer look. The same model appears on the mountain. In free skiing, missed landings use an articulated body with ground contacts for the skis, poles and snowboard. You get back up automatically.
@@ -18,9 +22,13 @@ Release the turn control to unload the edges before linking the next carve. Brak
 
 The game uses a single-rider button on Nordalsliften beside Blåbärsbacken and a double T-bar on Vinkelliften. The map data identifies Nordalsliften as a surface lift. The button shape is an interpretation. Other skiers and snowboarders share your pickup motion and have their own jackets, helmet colours and heights.
 
+Leave Katterjåkkliften to the left towards Smygarn. At the bottom, look across from the lift toward the station. The stationary electric train, platform furniture and overhead wires are modeled from winter references along the mapped railway. The train is scenery and follows no timetable.
+
 **Explore** opens the travel map. The blue arrow marks your position and the red pin marks your next start. Select a spot on open terrain, a summit or a numbered lift to move there. **Full area** includes the back of Nordalsfjäll. Close the map to continue riding. The separate **Trail map** offers named runs and a rotatable 3D terrain view.
 
-**Tricks** work anywhere you can jump. In Fun, tap a direction just after takeoff for a full rotation. Release and tap again to chain rotations if you have enough height. A late flip, incomplete spin or hard landing can send you tumbling. In Realistic, hold Jump while starting a front or back flip, tuck to rotate and release to slow down. Look for natural drops for longer air.
+In **Free ski**, tap Jump for a hop or hold it for more height. Start a flip early. In Realistic hold Jump while pressing W or S. Use Q or E for a side flip. Release the direction and tap again to chain rotations if you have enough air. An upright drop compresses the legs and can cost speed. A late flip or unfinished spin can put you down.
+
+Enable **Rocket boost** in Equipment for skis, a board or the steering sled. Hold Shift or B to fire. Let go after emptying the tank and wait for the gauge to show Ready. The snowmobile has its own engine. Its track spins faster under power on loose snow and slows under braking.
 
 Use **Settings** to choose clear sky, low sun, snowfall or aurora, change units and camera or toggle audio. Performance mode reduces resolution and removes dynamic shadows. Auto adjusts quality on slower devices.
 
@@ -43,7 +51,9 @@ Use **Settings** to choose clear sky, low sun, snowfall or aurora, change units 
 | Scenic view | H | Settings |
 | Sound or fullscreen | M or F | On-screen buttons |
 
-Touch controls appear on devices with a coarse pointer. Landscape orientation gives a wider view of the slope.
+On a phone, drag the right thumb pad sideways to turn, up to tuck or accelerate, and down to brake. Diagonal drags combine both actions. Swipe vertically from Jump to flip or sideways to roll. Grab and Spin appear in the air. On a snowboard, Switch takes the place of Spin on the ground. Tap Rocket for a short burst while you return your thumb to the pad. Braking cancels the burst.
+
+The map and speed are on the left. **Settings → Controls** cycles between right hand, left hand and separate buttons. The fullscreen icon opens fullscreen where supported. On iPhone, open the hosted game in Safari, use **Share → Add to Home Screen**, enable **Open as Web App** if offered and launch from the new icon.
 
 ## Terrain and course measurements
 
@@ -83,7 +93,7 @@ The starting points are at mapped runs near the upper lift terminals. The summit
 
 ## Development
 
-Use Node.js 24 and run these commands from the project directory. The last two checks use an installed Chrome browser.
+Use Node.js 24 and run these commands from the project directory. The last three checks use an installed Chrome browser.
 
 ```powershell
 npm.cmd ci
@@ -91,6 +101,7 @@ npm.cmd run build
 npm.cmd test
 node tests/browser.mjs
 node tests/explore.mjs
+node tests/phone.mjs
 ```
 
 The build only needs the supplied assets and installed packages. The tests sample each course profile every two metres against its source and check race and free ski behavior. They check the game against the bundled elevation data. They cannot establish real-world survey accuracy. The Chrome tests open the standalone file, check for unexpected network requests and exercise tricks, uninterrupted skiing, map travel, chairlifts, surface lifts, vehicles and optional challenges.

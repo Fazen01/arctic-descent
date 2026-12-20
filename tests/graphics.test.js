@@ -109,7 +109,7 @@ test('ski marks follow the animated bases, stay at takeoff and break for an unlo
      const center=new T.Vector3(0,0,z).applyMatrix4(limbs[i].ski.matrixWorld);
      assert.ok(Math.abs((pos.getX(v+j)+pos.getX(v+k))/2-center.x)<1e-5);
      assert.ok(Math.abs((pos.getZ(v+j)+pos.getZ(v+k))/2-center.z)<1e-5);
-     assert.ok(Math.abs(pos.getY(v+j)-ground(pos.getX(v+j),-pos.getZ(v+j))-.025)<1e-5);
+     assert.ok(Math.abs(pos.getY(v+j)-ground(pos.getX(v+j),-pos.getZ(v+j))-.008)<1e-5);
    }
  }
  for(const {ski} of limbs)ski.position.z--;

@@ -215,8 +215,8 @@ export function makeSnowmobile(){
     ski.rotation.y=-(V.lock??V.steer*.45);
     ski.rotation.x=max(-.09,min(.14,1.5*compression));
   }
-  const length=2*(run+arc),travel=((V.travel||0)%length+length)%length;
-  for(const wheel of idlers)wheel.rotation.x=-(V.travel||0)/radius;
+  const length=2*(run+arc),beltTravel=V.belt??V.travel??0,travel=(beltTravel%length+length)%length;
+  for(const wheel of idlers)wheel.rotation.x=-beltTravel/radius;
   for(let i=0;i<belt.count;i++){
     const s=(travel+length*i/belt.count)%length;
     const rear=s>run&&s<run+arc,front=s>2*run+arc;

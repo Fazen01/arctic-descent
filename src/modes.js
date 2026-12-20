@@ -5,12 +5,32 @@ const {abs,sqrt,cos,min,max}=Math;
 const clamp=(n,a,b)=>max(a,min(n,b));
 const fade=(a,b,t)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u)};
 const G=9.81;
+// Free skiing uses SI units. Mass includes gear. These are tuning
+// assumptions for a compact skier at altitude, not a measured rider.
+export const glideModel={mass:52,density:1.2,standingArea:.39,tuckedArea:.21,
+ packed:.035,soft:.115};
+export function downhillForce(p,m,grade,powder){
+ const skier=glideModel,v=p.speed,soft=powder*m.sink;
+ // grade is tan(theta) along the skis. A traverse still carries the
+ // normal load of the full slope, even on a nearly level traverse.
+ const sin=grade/Math.hypot(1,grade),normal=G/Math.hypot(1,max(abs(grade),p.steep||0));
+ const area=skier.standingArea+(skier.tuckedArea-skier.standingArea)*p.tuck;
+ const drag=.5*skier.density*area/skier.mass*v*v;
+ const friction=(skier.packed+(skier.soft-skier.packed)*soft)*normal+.0016*soft*v*v;
+ // Edge wash and braking dissipate energy. Clean carves cost much
+ // less speed than a sideways skid. A push only comes from input.
+ const edge=abs(p.turn)**2*(.32+.019*v)*m.scrub;
+ const skid=p.skid*(1.9+.105*v);
+ const brake=p.brake*(3.25+.17*v)*m.stop;
+ const push=3.45*m.push*p.tuck*fade(6.6,1.4,v)*(1-p.brake);
+ return G*sin-friction-drag-edge-skid-brake+push;
+}
 export const modes={
  fun:{
-  id:'fun',name:'Fun',note:'Faster and forgiving, with bigger air',
+  id:'fun',name:'Fun',note:'Extra push on gentle slopes, forgiving turns and bigger air',
   slope:[-.095,.56],speed:[1.9,37],
   gravity:8.6,hop:5,reach:.22,airYaw:5,airControl:.5,steer:()=>8.6,
-  grip:0,heavy:10,slam:Infinity,heavyKeep:.9,
+  grip:0,heavy:10,heavyKeep:.9,
   hitKeep:.29,hitTime:1.35,
   // Slower than this, in m/s, a rock, a cabin or a tree is only a bump and no crash (crash.js).
   bump:5.5,
@@ -45,13 +65,13 @@ export const modes={
   glide(p,fall){return fall*5}
  },
  realistic:{
-  id:'realistic',name:'Realistic',note:'True speeds, grip and air resistance. Hard landings hurt',
+  id:'realistic',name:'Realistic',note:'Glide with the slope, tuck for speed and land upright',
   slope:[-.4,1.1],speed:[.8,50],
   gravity:G,hop:3.2,reach:.18,airYaw:.35,airControl:.12,
   // Edge changes take longer at speed, so a short tap makes a small correction.
   steer:v=>8.6/(1+v/14),
   // Sideways acceleration the edges can hold, on the piste and in deep snow, in m/s².
-  grip:17,gripDeep:9,slip:[.34,1.05],heavy:4.6,slam:7.6,heavyKeep:.72,
+  grip:17,gripDeep:9,slip:[.34,1.05],heavy:4.6,heavyKeep:.72,
   hitKeep:.1,hitTime:2.1,margin:1.2,kick:0,bump:4,
   fall:{time:[1.8,2.8],up:.7,keep:{slam:.5,hit:.45,collide:.45},slide:[2.5,.6],pull:1,safe:.6},
   rocket:{thrust:9,burn:2,refill:13,rest:1.2,spark:.2,lift:.15,top:1.2,gold:.85},

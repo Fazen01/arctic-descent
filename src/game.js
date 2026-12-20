@@ -21,6 +21,7 @@ import {sled,newSled,tipping} from './sled.js';
 import {createVehicleView} from './vehicleview.js';
 import {devices,controlList,controlsOf,controlRows,caps,hintHtml,airHintHtml,touchButtons} from './controls.js';
 import {descents} from './descents.js';
+import {thumbControl} from './thumb.js';
 import {slideStatus} from './avalanche.js';
 
 loadTerrain(nativeGrid);
@@ -34,8 +35,12 @@ const row=(label,value)=>'<div class="row"><span>'+label+'</span>'+value+'</div>
 const close='<button class="round close" aria-label="Close" data-action="back">'+icon('close')+'</button>';
 const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem('arctic-2:'+key))??fallback}catch{return fallback}};
 function save(key,value){try{localStorage.setItem('arctic-2:'+key,JSON.stringify(value));return true}catch{return false}}
-const settings={sound:true,metric:true,performance:false,view:0,climate:0,physics:'fun',gear:'ski',rocket:false,rivals:5,raceLevel:'medium',...read('options',{})};
+const settings={sound:true,metric:true,performance:false,view:0,climate:0,physics:'realistic',hand:'right',gear:'ski',rocket:false,rivals:5,raceLevel:'medium',...read('options',{})};
 delete settings.music;
+// The previous build automatically saved Fun even if the player
+// never picked it. Start the new handling once, then remember choices.
+const freshRide=!settings.rideDefaults;
+if(freshRide){settings.physics='realistic';settings.hand='right';settings.rideDefaults=true}
 const setup=()=>({mode:settings.physics,gear:gearOf(settings.gear).id,rocket:!!settings.rocket});
 // What the rider can choose to ride: skis and snowboard (board.js), and the vehicles (vehicles.js).
 // settings.gear holds the id. A vehicle is ridden on the open mountain, whatever kind of run is chosen.
@@ -51,7 +56,8 @@ const weather=['Trail default','Clear sky','Low sun','Snowfall','Aurora'];
 const views=['Chase','Wide','First person'];
 const audio=audioEngine(settings);
 const home=$('home'),hud=$('hud'),world=$('world'),overlay=$('overlay'),dialog=$('dialog');
-let selected=clamp(Number(read('selected',0))||0,0,trails.length-1);
+const homeRun=trails.findIndex(t=>t.id===14);
+let selected=freshRide?homeRun:clamp(Number(read('selected',homeRun))||0,0,trails.length-1);
 let state='menu',page='',lastFocus=null,menuIndex=0,modeIndex=selected;
 let c,p,view,previous,goTime=0,acc=0,clock=0,flash=0,elapsed=0,frames=0,frameSum=0;
 let ride,skier;
@@ -69,6 +75,14 @@ let traffic=null,ridersView,watchers=null,cuedPush=false,hintPage=0;
 let racing=false,race=null,lastPlace=0;
 const raceKey=t=>'race-'+slot(t.id,setup())+'-'+levelOf(settings.raceLevel).id+'-'+settings.rivals;
 const keys=new Set(),pointers=new Map();
+const thumb=thumbControl($('pad'),document.querySelector('#touch [data-key="Space"]'),(side,flip)=>{
+ // Keep a quick swipe even if the pointer lifts between animation frames.
+ input.tapSide=side;input.tapFlip=flip;
+});
+const hands={right:'Right thumb',left:'Left thumb',buttons:'Buttons'};
+const airGrab=document.querySelector('#touch [data-key="KeyG"]');
+const airSpin=document.querySelector('#touch [data-key="KeyX"]');
+const touchMode=()=>matchMedia('(pointer:coarse)').matches;
 const input={steer:0,tuck:false,brake:false,jump:false,swap:false,boost:false,hold:false,flip:0,side:0};
 const pad={steer:0,buttons:[],squeeze:[1,1],x:0,y:0,flip:0,side:0,live:false};   // live: the gamepad was the last thing the player touched
 const motion=!matchMedia('(prefers-reduced-motion:reduce)').matches;
@@ -77,6 +91,7 @@ const unit=()=>settings.metric?'km/h':'mph';
 const distance=m=>settings.metric?Math.round(m)+' m':Math.round(m*3.28084)+' ft';
 const length=m=>settings.metric?(m/1000).toFixed(2)+' km':(m/1609.344).toFixed(2)+' mi';
 function saveSettings(){
+ hud.dataset.hand=settings.hand;
  hud.classList.toggle('scenic',!!settings.scenic);
  save('options',settings);audio.mute();const sound=document.querySelector('.audio');
  sound.innerHTML=icon(settings.sound?'audio':'mute');sound.setAttribute('aria-label',settings.sound?'Mute sound':'Enable sound');
@@ -187,7 +202,7 @@ function helpScreen(on=helpOn||(state==='paused'?(p.onLift?'lift':p.vehicle?.kin
  const set=controlsOf(on);
  helpOn=set.id;helpWith=using;
  const about={
-  ski:'Keep skiing across the whole resort. Approach the lower wheel slowly from either side to catch a lift. Jump anywhere, then tap a direction in the air. Release before landing. Avalanche Escape is the only mode with slides.',
+  ski:'Glide up to the lower wheel from either side to catch a lift. Tap Jump for a hop or hold for extra height. Start tricks early and land upright. Hard drops cost speed. Avalanches only happen in Avalanche Escape.',
   board:'Rides like skis with one edge at a time: slower from edge to edge, a tighter arc, better in deep snow. Riding switch swaps the toe and heel sides.',
   sled:'No engine: the real slope moves it. Fastest on the groomed pistes, slow in deep snow. In Realistic physics a turn held at full lock tips it over.',
   snowmobile:'Drives anywhere the map reaches, up Nordalsfjäll too. The marked trails (red crosses on poles, orange on the map) are packed and fastest.',
@@ -198,12 +213,19 @@ function helpScreen(on=helpOn||(state==='paused'?(p.onLift?'lift':p.vehicle?.kin
   '<div class="choice wrap" role="group" aria-label="Riding">'+controlList.map(k=>tab('helpOn','on',k.id,k.name,k===set)).join('')+'</div>'+
   '<p>'+about+'</p>'+
   '<div class="choice" role="group" aria-label="Controls for">'+devices.map(d=>tab('helpWith','with',d.id,d.name,d.id===using)).join('')+'</div>'+
-  controlRows(set.id,{rocket:true}).map(r=>'<div class="row keys"><span>'+r.does+'</span><span>'+caps(r,using)+'</span></div>').join('')+
+  (using==='touch'&&settings.hand!=='buttons'?'<p class="note">Drag the pad sideways to turn. Slide up to accelerate or down to brake. Swipe from Jump to flip or roll. Tap Rocket for a short burst or hold for a longer one.</p>':'')+
+  controlRows(set.id,{rocket:true}).map(r=>'<div class="row keys"><span>'+r.does+'</span><span>'+caps(using==='touch'&&settings.hand!=='buttons'?thumbHelp(r):r,using)+'</span></div>').join('')+
   '<div class="stack after">'+button('back','Got it','check',true)+'</div>');
+}
+function thumbHelp(r){
+ const touch={'‹ ›':'Drag_sideways',Tuck:'Slide_up',Push:'Slide_up',Gas:'Slide_up',Brake:'Slide_down',Fast:'Fast_↑',
+ 'Tuck Brake':'Jump_+_↑_↓','Jump_+_‹ ›':'Jump_+_←_→'}[r.touch]??r.touch;
+ return {...r,touch};
 }
 function settingsScreen(){
  const toggle=(key,val,on)=>'<button data-action="option" data-key="'+key+'" class="'+(on?'on':'')+'">'+val+icon('right')+'</button>';
  panel('settings',close+'<h2 id="heading">Settings</h2>'+
+ (touchMode()?row('Controls',toggle('hand',hands[settings.hand])):'')+
  row('Game sound',toggle('sound',settings.sound?'On':'Off',settings.sound))+
  row('Camera',toggle('view',views[settings.view]))+row('Conditions',toggle('climate',weather[settings.climate]))+row('Units',toggle('metric',settings.metric?'Metric':'Imperial'))+
  row('Scenic view (H)',toggle('scenic',settings.scenic?'On':'Off',settings.scenic))+
@@ -230,7 +252,7 @@ function equipmentScreen(){
   '<p class="note">'+ride.note+'.'+(veh?' Start run rides it on the open mountain, from the '+(veh.kind==='sled'?'top':'foot')+' of the chosen piste. Races are ridden on skis.':'')+'</p>'+
   row('Rocket boost','<span class="choice" role="group" aria-label="Rocket boost">'+pick('rocket','off','Off',!fits||!settings.rocket,!fits)+pick('rocket','on','On',fits&&!!settings.rocket,!fits)+'</span>')+
   row('Physics','<span class="choice" role="group" aria-label="Physics">'+modeList.map(m=>pick('physics',m.id,m.name,m.id===modeOf(settings.physics).id)).join('')+'</span>')+
-  '<p class="note">'+modeOf(settings.physics).note+'. '+(!fits?'The snowmobile has its own engine, so it carries no rocket':settings.rocket?'Rocket: hold Shift or B for a burst of thrust':'The rocket is off')+'. Records are kept apart for each choice. A change applies from the next run.</p>'+
+  '<p class="note">'+modeOf(settings.physics).note+'. '+(!fits?'The snowmobile runs on its own engine':settings.rocket?(touchMode()?'Tap Rocket for a burst or hold for sustained thrust':'Hold Shift or B for a burst of thrust'):'The rocket is off')+'. Records are kept apart for each choice. A change applies from the next run.</p>'+
   '<div class="stack after">'+button('back','Done','check',true)+'</div></div>');
  showKit(dialog.querySelector('.fitting'),settings);
  focusButton(dialog.querySelector('.tile[aria-pressed="true"]'));
@@ -241,7 +263,11 @@ function pauseScreen(){
  if(canTravel()||p.onLift)dialog.querySelector('[data-action="resume"]').insertAdjacentHTML('afterend',button('explore','Explore','map'));
  if(p.exploring)dialog.querySelector('.label').innerHTML=icon('peak')+length(p.dist)+' · '+showSpeed(p.top)+' '+unit()+' peak · '+p.tricks+' tricks · '+p.score+' pts';
 }
-function clearInput(){keys.clear();pointers.clear();input.jump=input.swap=false;input.tapFlip=input.tapSide=0;document.querySelectorAll('[data-key].active').forEach(el=>el.classList.remove('active'))}
+function clearInput(){
+ if(p?.rocket)p.rocket.pulse=0;
+ thumb.clear();keys.clear();pointers.clear();input.jump=input.swap=false;input.tapFlip=input.tapSide=0;
+ document.querySelectorAll('[data-key].active').forEach(el=>el.classList.remove('active'));
+}
 function pause(){
  if(!['race','ready','lift'].includes(state))return;
  resumeTo=state==='lift'?'lift':'';
@@ -326,7 +352,9 @@ function action(a,el){
    focusButton(dialog.querySelector('[data-key="'+key+'"][data-value="'+value+'"]'));break;
   }
   case 'option':{
-   const key=el.dataset.key;settings[key]=key==='view'?(settings.view+1)%3:key==='climate'?(settings.climate+1)%weather.length:!settings[key];
+   const key=el.dataset.key;
+   if(key==='hand'){thumb.clear();settings.hand=({right:'left',left:'buttons',buttons:'right'})[settings.hand]}
+   else settings[key]=key==='view'?(settings.view+1)%3:key==='climate'?(settings.climate+1)%weather.length:!settings[key];
    saveSettings();
    if(key==='performance'&&view)view.quality(settings.performance);
    if(key==='view'&&view)view.resetCamera();
@@ -334,7 +362,7 @@ function action(a,el){
    settingsScreen();focusButton(dialog.querySelector('[data-key="'+key+'"]'));break;
   }
   case 'audio':settings.sound=!settings.sound;saveSettings();audio.play('menu');if(page==='settings')settingsScreen();break;
-  case 'expand':(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen())?.catch(()=>{});break;
+  case 'expand':toggleScreen();break;
   case 'start':racing=false;start();break;
   case 'retry':start(false,lastStart);break;
   case 'getOff':if(state==='paused')resume();getOff();break;
@@ -472,6 +500,11 @@ function hops(j){
 // 'snowmobile' or 'lift'), and the ones with nothing to do there are put away (controls.js).
 function touchLabels(ride,o={}){
  const used=touchButtons(controlRows(ride,o));
+ hud.dataset.ride=ride;
+ $('pushLabel').textContent=used.get('ArrowUp')||'';
+ $('stopLabel').textContent=used.get('ArrowDown')||'';
+ $('pad').setAttribute('aria-label','Drag sideways to steer, up for '+$('pushLabel').textContent+($('stopLabel').textContent?' and down to brake':''));
+ thumb.clear();
  let extras=false;
  for(const b of document.querySelectorAll('#touch [data-key]')){
    const code=b.dataset.key;
@@ -482,6 +515,15 @@ function touchLabels(ride,o={}){
    else b.style.visibility=label?'':'hidden';
  }
  hud.classList.toggle('extras',extras);
+ touchAir(false);
+}
+function touchAir(air){
+ const ride=hud.dataset.ride,board=ride==='board';
+ const tricks=air&&(ride==='ski'||board);
+ if(airGrab.hidden===tricks)airGrab.hidden=!tricks;
+ if(airSpin.hidden===(board||tricks))airSpin.hidden=!(board||tricks);
+ const label=board&&!tricks?'Switch':'Spin';
+ if(airSpin.textContent!==label)airSpin.textContent=label;
 }
 function boardLift(lift){
  skier=p;ride=board(c,skier,lift,elapsed);p=ride.p;
@@ -560,6 +602,7 @@ function minimap(){
  dot(...coords(L),9,'white');dot(...coords(p.s,p.x),15,'#0c2940');dot(...coords(p.s,p.x),11,'#ffb833');
 }
 function drawHud(){
+ touchAir(!p.onLift&&!p.crash&&p.air>.005);
  hud.classList.toggle('exploring',!!p.exploring);
  $('travelButton').hidden=!canTravel()&&!p.onLift;
  $('boardHere').hidden=true;
@@ -626,9 +669,15 @@ function drawHud(){
      if(cue.textContent!==label)cue.textContent=label;
    }
  }
- // The hint bar: the riding controls first, then in Free ski on skis or a board what can be done in the air.
- if(p.time>7&&hintPage<1){hintPage=1;$('hint').innerHTML=c.free&&!p.vehicle&&!p.escape?airHintHtml(controlRows(p.gear,{rocket:!!p.rocket}),device(),p.mode==='realistic'):''}
- if(p.time>15&&hintPage<2){hintPage=2;$('hint').textContent=''}
+ // Never advertise a trick while riding on the snow. Ignore small
+ // terrain ripples so the prompts don't blink on each bump.
+ const airHelp=c.free&&!p.vehicle&&!p.escape&&!p.crash&&p.air>.005&&(p.launch||p.flight>.16);
+ const show=airHelp?1:p.time<7?0:2;
+ if(show!==hintPage){
+   hintPage=show;
+   const rows=controlRows(p.vehicle?.kind??p.gear,{rocket:!!p.rocket});
+   $('hint').innerHTML=show===1?airHintHtml(rows,device(),p.mode==='realistic'):show===0?hintHtml(rows,device()):'';
+ }
  if(p.time>.67)$('count').textContent='';
  minimap();
 }
@@ -642,8 +691,11 @@ function fuelGauge(){
  }
  bar.hidden=false;
  const r=p.rocket,fill=bar.firstChild;
+ const needs=r.fuel<modeOf(p.mode).rocket.spark;
+ const state=r.on?'Boost':r.spent?'Release':needs?'Charging':'Ready';
+ if(bar.dataset.state!==state)bar.dataset.state=state;
  fill.style.width=Math.round(r.fuel*100)+'%';
- fill.style.background=r.on?'#fff3c4':r.spent||r.fuel<.12?'#fa7359':'#ff8a3c';
+ fill.style.background=r.on?'#fff3c4':needs?'#fa7359':'#ff8a3c';
 }
 function liftHud(){
  if($('fuel'))$('fuel').hidden=true;
@@ -709,18 +761,18 @@ function onEvent(e){
  if(e==='switch')notice('Riding switch',.8);
  if(e==='draft'&&flash<=0)notice('Slipstream',.7,'#acffdf');
  if(e==='link'&&p.links>=4&&p.links%4===0&&flash<=0)notice('Linked turns  ×'+p.links,.6,'#acffdf');
- if(e==='boost')audio.play('jump');
+ if(e==='boost')audio.play('boost');
  if(e==='empty')notice('Rocket empty',.9,'#ffb094');
  if(e==='regular')notice('Regular',.6);
  if(e==='finish')results();
 }
 function readInput(){
  const held=(...codes)=>codes.some(k=>keys.has(k)||[...pointers.values()].includes(k));
- input.steer=clamp(held('ArrowRight','KeyD')-held('ArrowLeft','KeyA')+pad.steer,-1,1);
+ input.steer=clamp(held('ArrowRight','KeyD')-held('ArrowLeft','KeyA')+pad.steer+thumb.steer,-1,1);
  // A key, a touch button or the D-pad is all or nothing. A gamepad trigger says how far it is
  // squeezed, so the rider can feather the brake or tuck part of the way (ski.js takes an amount).
- input.brake=held('ArrowDown','KeyS')||!!pad.buttons[13]||(pad.buttons[6]?pad.squeeze[0]:false);
- input.tuck=held('ArrowUp','KeyW')||!!pad.buttons[12]||(pad.buttons[7]?pad.squeeze[1]:false);
+ input.brake=held('ArrowDown','KeyS')||!!pad.buttons[13]||(pad.buttons[6]?pad.squeeze[0]:thumb.brake);
+ input.tuck=held('ArrowUp','KeyW')||!!pad.buttons[12]||(pad.buttons[7]?pad.squeeze[1]:thumb.tuck);
  // Flips, see tricks.js. In the air a fresh press of tuck or brake is a front flip or a backflip.
  // Q and E, the shoulder buttons, or jump held with left or right, are side flips.
  input.hold=held('Space')||!!pad.buttons[0];
@@ -728,8 +780,8 @@ function readInput(){
  // it has been down for a moment by itself.
  const lb=!!pad.buttons[4],rb=!!pad.buttons[5],now=performance.now();
  if(lb===rb)pad.alone=now;
- input.side=clamp(held('KeyE')-held('KeyQ')+(now-(pad.alone??now)>70?rb-lb:0)+pad.side,-1,1);
- input.flip=input.tapFlip||pad.flip;
+ input.side=clamp(held('KeyE')-held('KeyQ')+(now-(pad.alone??now)>70?rb-lb:0)+pad.side+thumb.side,-1,1);
+ input.flip=input.tapFlip||thumb.flip||pad.flip;
  if(input.tapSide)input.side=input.tapSide;
  input.grab=held('KeyG')||(lb&&rb);   // a grab in the air (tricks.js)
  // The rocket (rocket.js): Shift or B, or a click of either stick.
@@ -865,7 +917,7 @@ function frame(now){
    }
  }
  flash-=dt;if(flash<=0)$('notice').style.opacity=0;
- vehicleView?.update(p,c);view.draw(p,dt,settings,elapsed);drawHud();
+ vehicleView?.update(p,c,dt);view.draw(p,dt,settings,elapsed);drawHud();
 }
 function drawRiders(visible){
  if(!ridersView)return;
@@ -914,20 +966,58 @@ window.addEventListener('keydown',e=>{
  keys.add(code);keyAction(code,e.repeat);
 });
 window.addEventListener('keyup',e=>keys.delete(e.code));
+// A long press is continuous input, even over text inside a button.
+// Keep native menus on links in the credits and any editable fields.
+for(const name of ['contextmenu','selectstart','dragstart']){
+ document.addEventListener(name,e=>{
+   if(!e.target.closest?.('a,input,textarea,[contenteditable=true]')&&
+      (touchMode()||e.target.closest?.('#touch,#hud')))e.preventDefault();
+ });
+}
 for(const b of document.querySelectorAll('#touch button')){
  b.addEventListener('pointerdown',e=>{
+   // Tap to fire a short pulse while returning the thumb to the pad.
+   // Keeping the button held burns normally until release.
+   if(b.dataset.key==='ShiftLeft'&&p?.rocket&&!p.crash&&!p.rocket.spent)p.rocket.pulse=.85;
    e.preventDefault();b.setPointerCapture(e.pointerId);pointers.set(e.pointerId,b.dataset.key);b.classList.add('active');keyAction(b.dataset.key);
  });
  b.addEventListener('lostpointercapture',e=>{pointers.delete(e.pointerId);b.classList.remove('active')});
 }
 window.addEventListener('blur',()=>{clearInput();pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
-document.addEventListener('fullscreenchange',()=>{
- $('expand').innerHTML=icon(document.fullscreenElement?'contract':'expand');
- $('expand').title=document.fullscreenElement?'Exit full screen (F)':'Full screen (F)';
- $('expand').setAttribute('aria-label',$('expand').title);
-});
-if(!document.fullscreenEnabled)$('expand').hidden=true;
+const full=()=>document.fullscreenElement||document.webkitFullscreenElement;
+const screenButtons=[$('expand'),$('rideScreen')];
+function syncScreen(){
+ const label=full()?'Exit full screen':'Full screen';
+ for(const b of screenButtons){
+   b.innerHTML=icon(full()?'contract':'expand');
+   b.title=label+(touchMode()?'':' (F)');b.setAttribute('aria-label',label);
+ }
+ resize();
+}
+function screenHelp(){
+ if(!hud.hidden)pause();
+ panel('screenHelp',close+'<h2 id="heading">Full screen</h2><p>This browser can’t expand the game here.</p><p>On iPhone, open the game in Safari. Tap Share, then Add to Home Screen. Turn on Open as Web App if offered, and tap Add.</p><p>On Android, choose Install app or Add to Home screen from the browser menu. Open the game from its icon.</p>'+button('back','Done','check',true));
+}
+async function toggleScreen(){
+ const doc=document.documentElement;
+ try{
+   if(full())await (document.exitFullscreen||document.webkitExitFullscreen).call(document);
+   else if(document.fullscreenEnabled&&doc.requestFullscreen)await doc.requestFullscreen({navigationUI:'hide'});
+   else if(document.webkitFullscreenEnabled&&doc.webkitRequestFullscreen)await doc.webkitRequestFullscreen();
+   else screenHelp();
+ }catch{screenHelp()}
+}
+document.addEventListener('fullscreenchange',syncScreen);
+document.addEventListener('webkitfullscreenchange',syncScreen);
+if(location.protocol==='https:'){
+ const link=document.createElement('link');
+ link.rel='manifest';link.href='manifest.webmanifest';document.head.appendChild(link);
+}
+if(navigator.standalone||matchMedia('(display-mode: standalone)').matches||
+ (!touchMode()&&!document.fullscreenEnabled&&!document.webkitFullscreenEnabled)){
+ for(const b of screenButtons)b.hidden=true;
+}
 const snowCanvas=$('flakes'),flakes=snowCanvas.getContext('2d');
 const dust=Array.from({length:89},()=>[Math.random(),Math.random(),Math.random()]);
 function resize(){

@@ -53,7 +53,7 @@ export function mount(c,p,rig,at){
  if(!c.open)throw new Error('Vehicles are ridden on the open mountain');
  p.vehicle={kind:rig.kind,rig,v:0,steer:0,throttle:0,brake:0,slip:0,load:0,skid:0,pitch:0,bank:0,travel:0,
    reverse:false,held:0,wall:false,trail:null,tipping:0,rest:0,push:0,walking:false,
-   slide:0,compression:0,damper:0,lock:0};
+   slide:0,compression:0,damper:0,lock:0,revs:0,belt:0,spin:0};
  if(at)c.place(p,at.east,at.north,at.heading,0);
  p.speed=0;p.record=[];p.tuck=0;
  const k=rigValues(p);
@@ -83,15 +83,24 @@ export function drive(c,p,input={},dt=1/120){
  const off=rig.snow?rig.snow(c,p,c.powder(x,s)):c.powder(x,s);
  p.off=off>.65;
  const motor=V.kind==='snowmobile',steer=clamp(input.steer||0,-1,1);
- const response=motor&&(abs(steer)<abs(V.steer)||steer*V.steer<0)?1.58:1;
+ const response=motor&&(abs(steer)<abs(V.steer)||steer*V.steer<0)?1.88:1;
  V.steer=mix(V.steer,steer,blend(k.steerRate*(grounded?response:.3)));
  const gas=clamp(+input.tuck||0,0,1),braking=clamp(+input.brake||0,0,1);
- V.throttle=mix(V.throttle,k.thrust&&!braking?gas:0,blend(6));
+ V.throttle=mix(V.throttle,k.thrust&&!braking?gas:0,blend(braking?15:6));
  V.brake=mix(V.brake,braking,blend(9));
  // Holding the brake at a standstill backs a machine with a reverse gear up.
  V.held=braking>.56&&abs(V.v)<.5?V.held+dt:0;
  if(k.reverse&&V.held>.4)V.reverse=true;
  if(braking<.18)V.reverse=false;
+ if(motor){
+   // The clutch lets the engine rev up before the track catches. The
+   // belt spins faster in loose snow and slows when the brake bites.
+   const load=V.reverse?V.brake*.46:V.throttle;
+   const target=Math.min(1,.74*Math.sqrt(load)+.35*abs(V.v)/k.top);
+   V.revs=mix(V.revs,target,blend(target>V.revs?10:4.7));
+   const spin=load*load*(.75+off*3.1+V.skid)*max(0,1-abs(V.v)/k.top);
+   V.spin=mix(V.spin,spin,blend(9));
+ }
  p.turn=V.steer;p.brake=grounded&&!V.reverse?V.brake:0;
  p.tuck=mix(p.tuck,rig.crouch?rig.crouch(V,input):0,blend(6.5));
  // The real slope under the machine: along the heading and across it, in drop per metre.
@@ -123,14 +132,16 @@ export function drive(c,p,input={},dt=1/120){
    V.lock=V.steer*k.lock/(motor?1+.0046*speed*speed:1);
    rate=V.v/k.wheelbase*tan(V.lock);
    const bite=motor?1-.12*V.throttle*min(1,speed/12)-.17*V.brake:1;
-   const most=abs(V.steer)*grip*bite/speed;
-   V.skid=mix(V.skid,abs(rate)>most&&speed>6?min(1,abs(V.steer)*(.35+V.brake)):0,blend(8));
+   const pressure=abs(V.steer);
+   const most=pressure*(motor?1+.42*(1-pressure):1)*grip*bite/speed;
+   const scrub=motor?(.14+.24*pressure+.15*off+V.brake)*pressure:pressure*(.35+V.brake);
+   V.skid=mix(V.skid,abs(rate)>most&&speed>6?min(1,scrub):0,blend(8));
    rate=clamp(rate,-most,most);
    if(motor){
      // Carry the tail outwards on a hard turn, especially under
      // braking. The track straightens as the steering is released.
      const slide=-sign(rate)*V.skid*min(3.6,speed*.18)*(.68+.32*off);
-     V.slide=mix(V.slide,slide,blend(5.8));
+     V.slide=mix(V.slide,slide,blend(abs(slide)<abs(V.slide)?8.4:5.8));
      V.v-=sign(V.v)*min(speed,abs(V.slide)*.64*dt);
    }
    // Slower than a walk, the rider of a sled turns it round on the spot with the feet.
@@ -151,7 +162,10 @@ export function drive(c,p,input={},dt=1/120){
  if(grounded&&abs(cross)>k.rollover&&abs(V.v)>1&&!p.crash&&!p.safe&&crash(p,'slam',{side:sign(cross),power:.6})){
    p.yaw=p.line=c.fallLine(x,s).yaw;V.v*=.3;V.slip=0;p.events.push('roll');
  }
- const run=V.v*flat*dt,sy=sin(p.yaw),cy=cos(p.yaw);
+ // Clearing a crest preserves the launch velocity across a change
+ // in terrain pitch. Unloaded steering turns the chassis in the air.
+ if(grounded||V.launchYaw===undefined){V.launchYaw=p.yaw;V.launchFlat=flat}
+ const run=V.v*(motor?V.launchFlat:flat)*dt,dir=motor?V.launchYaw:p.yaw,sy=sin(dir),cy=cos(dir);
  const lateral=V.slip+(grounded&&motor?V.slide:0);
  let nx=x+run*sy+lateral*dt*cy,ns=s+run*cy-lateral*dt*sy;
  if(k.wall){
@@ -166,6 +180,7 @@ export function drive(c,p,input={},dt=1/120){
    }
  }
  p.x=nx;p.s=ns;p.dist+=hypot(nx-x,ns-s);V.travel+=run;
+ if(motor)V.belt+=(V.v*(1-(V.reverse?0:V.brake*.62))+(V.reverse?-V.spin:V.spin))*dt;
  // While the machine is on the snow, vy follows the vertical speed of the ground under it.
  // It takes off where the real ground drops away faster than gravity (as a skier does in ski.js).
  const floor=c.height(p.x,p.s),drop=(floor-p.ground)/dt,flying=p.air>0;
@@ -180,7 +195,10 @@ export function drive(c,p,input={},dt=1/120){
      p.spring=max(p.spring,min(1,impact/4.5));
      if(p.flight>.25){
        p.airs++;
-       if(impact>k.slam){crash(p,'slam');p.events.push('slam')}
+       // Suspension takes a square landing. A hard sideways landing
+       // can still catch a runner and throw the driver off.
+       const across=abs(atan(cross)-V.bank)>.49||abs(angleDiff(p.yaw,V.launchYaw))>.64;
+       if(impact>k.slam&&across){crash(p,'slam',{impact});p.events.push('slam')}
        else{
          if(impact>k.heavy){V.v*=k.heavyKeep;p.events.push('heavy')}
          p.events.push('land');

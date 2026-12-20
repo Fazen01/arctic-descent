@@ -84,6 +84,14 @@ test('partial throttle, brake modulation, tail drift and suspension settle predi
    assert.ok(Math.abs(full.vehicle.compression)<.001);
  }
 });
+test('under throttle the belt spins up before the chassis, then coasts down at idle',()=>{
+ const c=field(()=>500),p=onField(c,'realistic'),V=p.vehicle;
+ run(stepSnowmobile,c,p,gas,1.3);
+ assert.ok(V.revs>.65&&V.belt>V.travel&&V.spin>.1);
+ const revs=V.revs;
+ run(stepSnowmobile,c,p,coast,1.4);
+ assert.ok(V.revs<revs*.4&&V.spin<.01);
+});
 test('throttle, top speed, braking and reverse on level packed snow',()=>{
  const top={};
  for(const mode of modes){
@@ -252,15 +260,15 @@ test('hitting a cabin at speed throws the rider off; a slow bump only stops the 
    assert.ok(Math.hypot(q.x,q.s-120)>=5+snowmobile[mode].body-.01);
  }
 });
-test('it takes off where the ground drops away, and a big drop hurts only in Realistic',()=>{
+test('a square snowmobile landing uses the suspension even on a big drop',()=>{
  for(const mode of modes){
    // A 6 m step in the ground 150 m ahead.
    const c=field((x,s)=>s<150?500:494),p=onField(c,mode);
    const events=run(stepSnowmobile,c,p,gas,14);
    assert.ok(p.airtime>.5&&p.airs===1,mode+' flew for '+p.airtime+' s');
    assert.ok(p.s>150&&p.y<495);
-   if(mode==='fun')assert.ok(events.includes('land')&&!events.includes('slam'));
-   else assert.ok(events.includes('slam')&&p.crashes===1,'Realistic: '+[...new Set(events)]);
+   assert.ok(events.includes('land')&&!events.includes('slam'));
+   if(mode==='realistic')assert.ok(events.includes('heavy'));
  }
 });
 test('on a very steep side slope it slides down, and in Realistic it rolls over',()=>{

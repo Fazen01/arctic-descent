@@ -63,6 +63,7 @@ export function makeRider(parent,ghost=false,guest=false){
     g.remove(m);
    }
    const geometry=new T.BufferGeometry();
+   if(guest&&g===body)geometry.userData.shell=new Float32Array(position);
    geometry.setAttribute('position',new T.Float32BufferAttribute(position,3));
    geometry.setAttribute('cloth',new T.Float32BufferAttribute(cloth,4));
    geometry.setAttribute('color',new T.Float32BufferAttribute(color,3));
@@ -74,11 +75,23 @@ export function makeRider(parent,ghost=false,guest=false){
  // Only guest garments change palette. The player keeps their outfit.
  function dress(coat,id=coat){
   if(ghost||!guest)return;
-  const {height,width,colours}=guestLook(coat,id);
+  const {height,width,colours,hemWidth,shoulders,length,loft}=guestLook(coat,id);
   root.scale.set(width,height,height);
   head.scale.setScalar(height>1?.942:1.04);
   for(const [col,t] of colours)palette.get(col)?.color.setHex(t);
   for(const geometry of fused){
+   const original=geometry.userData.shell;
+   if(original){
+     const positions=geometry.attributes.position;
+     for(let i=0;i<positions.count;i++){
+       const y=original[i*3+1],neck=ease(.42,.55,y);
+       const width=mix(hemWidth,shoulders,ease(.06,.41,y));
+       positions.setXYZ(i,original[i*3]*mix(width,1,neck),y+Math.min(y,0)*(length-1),
+         original[i*3+2]*mix(loft,1,neck));
+     }
+     positions.needsUpdate=true;
+     geometry.computeVertexNormals();geometry.computeBoundingSphere();
+   }
    const c=geometry.attributes.color;
    for(const span of geometry.userData.spans){
     if(!colours.has(span.tint))continue;
@@ -179,7 +192,33 @@ export function makeRider(parent,ghost=false,guest=false){
      if(arm.pole)m.pole.quaternion.slerp(new T.Quaternion().setFromUnitVectors(v(0,-1,0),local(arm.pole).sub(d).normalize()),amount);
    }
  }
- function update(p,c){
+ // Seat each running edge on the actual snow triangle under it.
+ // The boot can be ahead of the other boot and the skis can point
+ // across the velocity vector. A single pitch for both buries a tail.
+ const probe=v(0,0,0);
+ function fitSki(ski,foot,ground,weight){
+   function pointAt(z){
+     probe.set(0,0,z).applyQuaternion(ski.quaternion).add(foot)
+       .applyQuaternion(root.quaternion).add(root.position);
+     return probe;
+   }
+   // Fit the longitudinal pitch, then sample both edges. On a
+   // traverse the low edge depends on the bank of the snow too.
+   function gap(z){
+     const q=pointAt(z);return ground(q.x,-q.z)-q.y;
+   }
+   const tail=gap(.69),tip=gap(-.75);
+   ski.rotation.x+=clamp((tip-tail)/1.44,-.48,.48)*weight;
+   const shift=probe.set(1,0,0).applyQuaternion(ski.quaternion).applyQuaternion(root.quaternion);
+   const dx=shift.x,dy=shift.y,dz=shift.z;
+   function lift(z,width){
+     const {x,y,z:south}=pointAt(z);
+     return Math.max(ground(x-width*dx,-south+width*dz)-y+width*dy,
+       ground(x+width*dx,-south-width*dz)-y-width*dy);
+   }
+   foot.y+=clamp(.009+Math.max(lift(.69,.066),lift(0,.054),lift(-.75,.069)),-.24,.24)*weight;
+ }
+ function update(p,c,ground){
   // The replay still uses the recorded pitch/roll. In the live game
   // only the impact pose and joint solver drive a free-ski crash.
   const wreck=p.crash&&p.wreck?.body&&!p.wreck.over?p.wreck:null;
@@ -187,7 +226,7 @@ export function makeRider(parent,ghost=false,guest=false){
   if(wreck){
     const rising=wreck.phase==='up';
     amount=rising?p.down:ease(0,.086,p.time-wreck.time);
-    p={...p,down:0,crash:0,pitch:rising?0:wreck.from[0],roll:rising?0:wreck.from[1],
+    p={...p,down:0,crash:0,stance:rising?p.stance:wreck.stance,pitch:rising?0:wreck.from[0],roll:rising?0:wreck.from[1],
        spring:0,lean:0,brake:0,tuck:0,turn:0,rumble:0,skid:0};
   }
   head.position.set(0,.66,-.076);
@@ -203,7 +242,7 @@ export function makeRider(parent,ghost=false,guest=false){
   const air=L||mount?0:p.air||0;
   // On a board the lean tips the whole rider onto an edge instead of shifting the hips.
   const lean=board||mount?0:p.lean||0,brake=board||mount?0:p.brake||0;
-  boardLook.wear(board);rocketLook.update(p);seatLook.wear(!!V,board);
+  boardLook.wear(board);seatLook.wear(!!V,board);
   // A rider who is down (p.down, crash.js) goes limp: legs and skis apart, arms thrown out.
   const sprawl=down;
   const flight=clamp(air*1.1,0,1);
@@ -339,10 +378,16 @@ export function makeRider(parent,ghost=false,guest=false){
     foot.set(side*mount.foot[0],mount.foot[1],mount.foot[2]);turn.set(0,-side*.12,0);
     if(V.walking){const step=Math.sin((V.travel||0)*5+side*1.57);foot.set(side*.36,.04+.06*Math.max(0,step),-.12-.2*step)}
    }
-   m.ski.position.copy(foot);
    if(board)m.ski.rotation.set(0,.05-side*.15,0);   // boots set duck-footed on the board
    else m.ski.rotation.set(turn.x,turn.y,turn.z);
-   const ankle=foot.clone().add(v(0,.202,-.032)),seat=hip.clone().add(v(.107*side,0,0));
+   if(ground&&!mount&&!board&&!sit&&!air&&!down&&!p.stance){
+     fitSki(m.ski,foot,ground,1-ease(0,.4,m.recovery));
+   }
+   m.ski.position.copy(foot);
+   // The ankle moves with the rolled boot. Anchor the trouser cuff
+   // there instead of leaving it on a vertical line above the ski.
+   const ankle=foot.clone().add(v(0,.202,-.032).applyQuaternion(m.ski.quaternion));
+   const seat=hip.clone().add(v(.107*side,0,0));
    // The knee goes forward (out over the toes on a board) as the hips come down toward the ankles.
    const knee=joint(seat,ankle,.383,.383,mount?v(side*mount.knee[0],mount.knee[1],mount.knee[2]):board?v(side*.5,0,-1):forward);
    knee.x+=lean*(.083+skiing*.042);
@@ -446,6 +491,7 @@ export function makeRider(parent,ghost=false,guest=false){
   if(board)boardLook.pose(p,sit,checking);
   else if(p.stance)root.quaternion.multiply(new T.Quaternion().setFromAxisAngle(up,-p.stance));   // skis spinning a 360 (tricks.js)
   if(wreck)tumble(p,c,wreck.body,amount,board);
+  rocketLook.update(p,c.bearing(s)+yaw);
   for(const limb of limbs){
    // Let the mitt pivot with its pole, keeping the shaft in the grip.
    if(!board&&!mount){

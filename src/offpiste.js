@@ -14,6 +14,7 @@ import {crash} from './crash.js';
 
 const {abs,sin,cos,atan2,hypot,min,max,sign,PI}=Math;
 const clamp=(v,a,b)=>max(a,min(v,b));
+const mix=(a,b,t)=>a+(b-a)*t;
 const ease=(a,b,t)=>{const u=clamp((t-a)/(b-a),0,1);return u*u*(3-2*u)};
 
 export const openRules={
@@ -116,8 +117,14 @@ export function openMountain(guide,descent=null){
        const bite=1+rolling*(.12*p.carve-.14*(1-abs(p.turn))-depth*(board?.052:.12));
        const response=(1.34+1.42*pivot-.46*clamp((p.speed-13)/20,0,1))*
          (1+.28*p.brake-.09*p.tuck)*bite*(board?1.09+.066*p.edge:1);
-       rate=rate*.25+p.turn*(response-.25*openRules.sweep);
-       groomed=1-(1-groomed)*.32*(1-pivot);
+       // An edged ski follows an arc. Shorten it smoothly as the
+       // rider rolls onto edge, then limit lateral force in simulate.
+       const radius=(board?10.5:13.6)+depth*3.4+2.3*p.tuck;
+       const carve=min(1.48,p.speed/radius+.42)*(1+.22*p.brake);
+       const turnRate=mix(response,carve,rolling*(p.mode==='realistic'?.68:.25));
+       const guide=.21*(1-pivot)*(1-ease(.03,.46,abs(p.turn)));
+       rate=guide*(rate-p.turn*openRules.sweep)+p.turn*turnRate;
+       groomed=1-(1-groomed)*guide;
      }
      if(steep>.015)rate-=(1-groomed)*openRules.seek*steep*sin(angleDiff(p.line,atan2(-gx,-gs)));
      p.line=angleDiff(p.line+rate*dt,0);
@@ -126,7 +133,7 @@ export function openMountain(guide,descent=null){
      // Unload the previous edge when changing direction. Otherwise a
      // long turn at the grip limit can keep steering for another second.
      const limit=p.exploring&&!p.vehicle
-       ? .08+(.22+.17*p.brake)*max(0,p.turn*sign(lead)) : openRules.lead;
+       ? .017+(.245+.17*p.brake)*max(0,p.turn*sign(lead)) : openRules.lead;
      if(abs(lead)>limit)p.line=angleDiff(p.yaw+sign(lead)*limit,0);
    }
    return p.line;

@@ -96,19 +96,22 @@ function skiSpin(p,input,f,dt,left){
  if(input.swap&&togo<PI&&(p.exploring||!f.assist||left>=(togo+turn)/f.spin+.05)){
    p.stanceGoal+=(sign(input.steer||0)||1)*turn;p.spins+=2;
  }
- const d=p.stanceGoal-p.stance,step=f.spin*dt;
+ const d=p.stanceGoal-p.stance,step=(p.exploring?max(10.3,f.spin):f.spin)*dt;
  if(d)p.stance=abs(d)<=step?p.stanceGoal:p.stance+sign(d)*step;
 }
 // In free ski a tap commits to a rotation even if it's too late to make
 // it. Release and press again to chain. The last quarter turn opens out.
-function freestyle(p,key,angle,rate,ask,dt){
+function freestyle(p,key,angle,rate,ask,dt,real){
  if(!ask)p[key+'Held']=false;
  if(ask&&!p[key+'Held']){
    p[key+'Held']=true;
    p[key+'Aim']+=sign(ask)*turn;
  }
  const remaining=p[key+'Aim']-angle;
- const target=clamp(remaining*12,-8.7,8.7);
+ // On a normal hop a rotation needs to be set early. The angular
+ // speed is bounded so a last-second flick cannot right the body.
+ const limit=real?9.55:8.7;
+ const target=clamp(remaining*12,-limit,limit);
  return rate+(target-rate)*(1-exp(-dt*21));
 }
 export function airTricks(p,input,dt,m,left=9){
@@ -120,21 +123,24 @@ export function airTricks(p,input,dt,m,left=9){
  if(fresh){p.grabTime=0;p.grabKind=null;p.grabHeld=false}   // a grab held since before take-off goes in at once
  if(skis(p))skiSpin(p,input,f,dt,left);
  reach(p,input,f,dt,left);
- p.pitchRate=p.exploring&&f.assist?freestyle(p,'pitch',p.pitch,p.pitchRate,flip,dt):f.assist?assisted(p.pitch,p.pitchRate,flip,f,dt,left):thrown(p.pitchRate,flip,f,dt,early,p.grab);
- p.rollRate=p.exploring&&f.assist?freestyle(p,'roll',p.roll,p.rollRate,side,dt):f.assist?assisted(p.roll,p.rollRate,side,f,dt,left):thrown(p.rollRate,side,f,dt,early,p.grab);
+ const rotate=(key,angle,rate,ask)=>p.exploring&&!p.escape
+   ?freestyle(p,key,angle,rate,ask,dt,!f.assist)
+   :f.assist?assisted(angle,rate,ask,f,dt,left):thrown(rate,ask,f,dt,early,p.grab);
+ p.pitchRate=rotate('pitch',p.pitch,p.pitchRate,flip);
+ p.rollRate=rotate('roll',p.roll,p.rollRate,side);
  p.pitch+=p.pitchRate*dt;p.roll+=p.rollRate*dt;
 }
 const lean=a=>abs(a-round(a/turn)*turn);   // how far from upright
 const names=['','','double ','triple ','quad '];   // the name as a whole gets its capital below
-// Called when the skis touch down. slammed says the landing was too hard to ride out.
+// Called when the skis touch down. The legs can absorb a straight drop.
 // Returns 0 for a clean landing, 1 for a sketchy one and 2 for a crash. A landed trick is
 // scored and announced with the event 'trick'.
-export function landTricks(p,m,slammed=false){
+export function landTricks(p,m){
  const off=max(lean(p.pitch),lean(p.roll)),f=m.flip;
  const flips=round(p.pitch/turn),sides=round(p.roll/turn);
  // A board that has not come all the way round lands across the line of travel.
  const spins=p.spins||0,askew=abs((p.stanceGoal||0)-(p.stance||0));
- let verdict=slammed?2:off<f.clean?0:off<f.sketchy?1:2;
+ let verdict=off<f.clean?0:off<f.sketchy?1:2;
  if(verdict<2&&askew>.35)verdict=askew>1.1&&(p.exploring||!f.assist)?2:1;
  // A grab counts once it has been held a moment. Still holding on when the snow arrives is sketchy.
  const held=min(p.grabTime||0,grabbing.most),grab=held>=grabbing.least&&p.grabKind?p.grabKind.name:null;
@@ -148,7 +154,8 @@ export function landTricks(p,m,slammed=false){
  let name=(p.fakie&&parts.length?'switch ':'')+parts.join(' + ');
  name=name.charAt(0).toUpperCase()+name.slice(1);
  p.spins=0;
- if(skis(p))p.stance=p.stanceGoal=0;   // skis land pointing down the hill: what is left of a spin is shaken out or becomes the fall
+ if(verdict===2)p.impactStance=p.stance||0;
+ if(skis(p))p.stance=p.stanceGoal=0;
  if(verdict<2){
    const turns=abs(flips)+abs(sides)+spins+(grab?1:0),kinds=!!flips+!!sides+!!spins+!!grab;
    let points=0;

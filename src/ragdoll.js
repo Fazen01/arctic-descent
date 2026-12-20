@@ -5,7 +5,7 @@ import {Vector3,Quaternion,Euler} from 'three';
 import {boardStance} from './boardlook.js';
 
 const v=(x=0,y=0,z=0)=>new Vector3(x,y,z);
-const delta=v(),g=9.81;
+const delta=v(),normal=v(),g=9.81;
 function skeleton(c,p,dt){
  const w=p.wreck,points=[],links=[];
  const dx=.5*Math.sin(p.yaw),ds=.5*Math.cos(p.yaw);
@@ -13,9 +13,11 @@ function skeleton(c,p,dt){
  const plane=new Quaternion().setFromEuler(new Euler(pitch,-p.yaw,0,'YXZ'));
  const turn=new Quaternion().setFromEuler(new Euler(w.from[0],0,-w.from[1],'ZXY'));
  const orientation=plane.clone().multiply(turn);
- if(p.gear==='board')orientation.multiply(new Quaternion().setFromAxisAngle(v(0,1,0),-Math.PI/2-p.stance));
- const omega=v(w.angular[0],w.side*w.power,-w.angular[1]).clampLength(0,7.4).applyQuaternion(plane);
- const impact=v(.52*w.side,w.kind==='slam'?-1.35:-.25,-.92*w.power).applyQuaternion(plane);
+ const stance=w.stance+(p.gear==='board'?Math.PI/2:0);
+ if(stance)orientation.multiply(new Quaternion().setFromAxisAngle(v(0,1,0),-stance));
+ const omega=v(w.angular[0],w.side*w.power,-w.angular[1]).clampLength(0,6.6).applyQuaternion(plane);
+ const hit=w.kind==='slam'?Math.min(3.2,.75+.17*w.impact):.25;
+ const impact=v(.52*w.side,-hit,-.92*w.power).applyQuaternion(plane);
  function particle(x,y,z,r,mass=1){
    const pos=v(x,y,z).applyQuaternion(orientation);
    const velocity=v().crossVectors(omega,pos).add(impact);
@@ -42,6 +44,9 @@ function skeleton(c,p,dt){
    const knee=particle((board?.26:.155)*d,-.257,-.275,.114,1.7);
    const foot=particle((board?boardStance:.185)*d,-.604,-.072,.197,1.9);
    tie(socket,knee,.383);tie(knee,foot,.383);tie(socket,foot,.267,.763);
+   // A folded leg can bring a boot toward the seat, never through
+   // the ribs or past the shoulder. Keep a little room for twisting.
+   tie(chest,foot,.64,1.22);tie(head,foot,.83,1.47);
    tie(chest,knee,.4,.816);tie(shoulder,knee,.397,.82);tie(head,knee,.345,1.06);
    tie(hip,knee,.345,.468);
    const leg={socket,knee,foot},arm={shoulder,elbow,hand};
@@ -50,6 +55,9 @@ function skeleton(c,p,dt){
      leg.tail=particle(.185*d,-.771,.795,.046,.42);
      tie(leg.tip,leg.tail);tie(leg.tip,foot);tie(leg.tail,foot);
      tie(leg.tip,knee,.82,1.105);tie(leg.tail,knee,1.008,1.2);
+     for(const end of [leg.tip,leg.tail]){
+       tie(end,head,.47,2.52);tie(end,chest,.41,2.27);
+     }
      arm.pole=particle(.65*d,-.668,.706,.04,.16);
      tie(hand,arm.pole,1.22);
    }
@@ -90,7 +98,22 @@ function hinge(body){
    const span=delta.subVectors(arm.hand.pos,body.chest.pos).dot(right)*d;
    arm.hand.pos.addScaledVector(right,d*.32*Math.max(0,.115-span));
  }
- for(const l of body.legs){
+ for(const [i,l] of body.legs.entries()){
+   const side=2*i-1;
+   // Keep the knees on their own side of the pelvis. Boots may
+   // cross a little, but pulling one leg through the other is limited.
+   const spread=delta.subVectors(l.knee.pos,body.hip.pos).dot(right)*side;
+   l.knee.pos.addScaledVector(right,side*.44*Math.max(0,.044-spread));
+   const boot=delta.subVectors(l.foot.pos,body.hip.pos).dot(right)*side;
+   l.foot.pos.addScaledVector(right,side*.37*Math.max(0,-.076-boot));
+   if(l.tip){
+     // Restrict the torsion of the boot around the lower leg while
+     // keeping both ends of a ski free to lift from the snow.
+     const twist=delta.subVectors(l.tip.pos,l.tail.pos).dot(right);
+     const excess=twist-Math.max(-1.25,Math.min(1.25,twist));
+     l.tip.pos.addScaledVector(right,-.16*excess);
+     l.tail.pos.addScaledVector(right,.16*excess);
+   }
    middle.lerpVectors(l.socket.pos,l.foot.pos,.5);
    delta.subVectors(l.knee.pos,middle);
    const over=delta.dot(back);
@@ -107,7 +130,7 @@ export function stepRagdoll(c,p,dt){
  const body=w.body??=skeleton(c,p,dt);
  // The slide simulation already follows the slope. Applying its change
  // of elevation a second time makes a body float over steep ground.
- const damping=Math.exp(-1.48*dt);
+ const damping=Math.exp(-(body.settled?4.8:1.55)*dt);
  for(const {pos,old} of body.points){
    delta.subVectors(pos,old).multiplyScalar(damping).clampLength(0,dt*11);
    old.copy(pos);pos.add(delta);pos.y-=g*dt*dt;
@@ -116,9 +139,18 @@ export function stepRagdoll(c,p,dt){
  // just the hips towards the camera creates a spring and twists the legs.
  shift.lerpVectors(body.hip.pos,body.chest.pos,.32);
  shift.y=0;shift.multiplyScalar(-Math.min(.24,dt*14));
+ // Estimate the tangent plane once for this small footprint. Sample
+ // individual heights as well so hands and ski tips follow uneven snow.
+ normal.set(
+   c.height(p.x-.5,p.s)-c.height(p.x+.5,p.s),1,
+   c.height(p.x,p.s+.5)-c.height(p.x,p.s-.5)
+ ).normalize();
+ const friction=Math.exp(-dt*(p.off?17:11));
+ let contacts=0;
  for(const a of body.points){
    a.pos.add(shift);a.old.add(shift);
    a.floor=c.height(p.x+a.pos.x,p.s-a.pos.z)-p.ground+a.r;
+   a.contact=false;
  }
  for(let iter=0;iter<10;iter++){
    if(iter<8)hinge(body);
@@ -129,11 +161,22 @@ export function stepRagdoll(c,p,dt){
      delta.multiplyScalar((len-Math.max(min,Math.min(max,len)))/(len*(a.weight+b.weight)));
      a.pos.addScaledVector(delta,-a.weight);b.pos.addScaledVector(delta,b.weight);
    }
-   for(const {pos,old,floor} of body.points){
+   for(const a of body.points){
+     const {pos,floor}=a;
      if(pos.y>=floor)continue;
-     const bounce=Math.max(0,old.y-pos.y-.8*dt)*.08;
-     pos.y=floor;old.y=floor-bounce;
-     old.x+=(pos.x-old.x)*.036;old.z+=(pos.z-old.z)*.036;
+     pos.y=floor;a.contact=true;
    }
  }
+ // Resolve friction and restitution just once per contact step. Doing
+ // this inside each link pass makes planted feet snag and whip the hips.
+ for(const {contact,pos,old} of body.points){
+   if(!contact)continue;
+   contacts++;
+   delta.subVectors(pos,old);
+   const incoming=delta.dot(normal);
+   delta.addScaledVector(normal,-incoming).multiplyScalar(friction);
+   const bounce=Math.max(0,-incoming-.9*dt)*.055;
+   old.copy(pos).sub(delta).addScaledVector(normal,-bounce);
+ }
+ body.settled=contacts>=4&&p.time-w.time>.45;
 }

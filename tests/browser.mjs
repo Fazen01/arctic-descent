@@ -37,6 +37,13 @@ try{
  assert.equal(await page.locator('[data-key="sound"]').count(),1);
  assert.ok(await page.evaluate(()=>!('music' in JSON.parse(localStorage.getItem('arctic-2:options')))));
  await page.locator('[data-key="metric"]').click();await key('Escape');
+ assert.match(await page.locator('#gear').innerText(),/realistic/i);
+ assert.match(await page.locator('#trail').innerText(),/Smygarn/i);
+ // The quick-tap flip below is the assisted trick in Fun mode.
+ await click('equipment');
+ await page.locator('[data-key="physics"][data-value="fun"]').click();
+ await key('Escape');
+ assert.match(await page.locator('#gear').innerText(),/Fun/i);
  await click('next');await click('prev');
  await click('map');await visible('.mapBody');
  await page.locator('button[data-index="6"]').click();
@@ -60,8 +67,10 @@ try{
  await page.waitForFunction(()=>window.arcticDebug.p.speed>9);
  await page.keyboard.up('w');await key('Space');
  await page.waitForFunction(()=>window.arcticDebug.p.air>.12);
+ assert.match(await page.locator('#hint').innerText(),/grab/i);
  await page.keyboard.down('s');await page.waitForTimeout(140);await page.keyboard.up('s');
  await page.waitForFunction(()=>window.arcticDebug.p.trick?.flips===1);
+ assert.doesNotMatch(await page.locator('#hint').innerText(),/grab|spin/i);
  await page.evaluate(()=>{const {p,c}=window.arcticDebug;c.place(p,...c.finish,0,9);p.leavingFinish=false});
  await page.waitForTimeout(750);
  assert.ok(await page.evaluate(()=>window.arcticDebug.p.exploring&&!window.arcticDebug.p.done&&document.querySelector('#overlay').hidden));

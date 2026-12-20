@@ -17,7 +17,7 @@ test('different guest jackets and heights survive reuse without recolouring the 
    model.root.traverse(o=>{const rgb=o.geometry?.attributes.color;if(rgb)for(let i=0;i<rgb.count;i++)set.add(new T.Color().fromBufferAttribute(rgb,i).getHex())});
    return set;
  };
- const original=colours(player),heights=[],styles=new Set();
+ const original=colours(player),heights=[],styles=new Set(),shapes=new Set();
  for(let i=0;i<12;i++){
    const coat=0xd82517;
    guest.dress(coat,i);
@@ -25,9 +25,13 @@ test('different guest jackets and heights survive reuse without recolouring the 
    assert.ok(colours(guest).has(coat));
    heights.push(guest.root.scale.y);
    styles.add([...look.colours.values()].slice(0,5).join(','));
+   const shell=guest.parts.body.children.find(m=>m.geometry?.userData.shell).geometry;
+   shell.computeBoundingBox();
+   shapes.add(shell.boundingBox.min.y.toFixed(4));
  }
  assert.ok(Math.max(...heights)>1.09&&Math.min(...heights)<1);
  assert.ok(styles.size>=5);
+ assert.ok(shapes.size>=5);
  player.dress(0xd82517,0);
  assert.equal(player.root.scale.y,1);
  assert.deepEqual(colours(player),original);

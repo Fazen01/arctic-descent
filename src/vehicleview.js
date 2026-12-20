@@ -46,8 +46,8 @@ export function createVehicleView(view){
  }
 
  const position=new T.Vector3(),quaternion=new T.Quaternion(),tail=new T.Vector3();
- let roost=1;
- function update(p,c){
+ let roost=1,spray=0;
+ function update(p,c,dt=0){
    const V=p?.vehicle;
    if(!V){hide();return}
    root.visible=true;
@@ -68,14 +68,21 @@ export function createVehicleView(view){
    if(mobile.visible){
      mobileModel.set(V,p.time);
      // Under power the track throws a roost of snow out behind.
-     if(grounded&&moving&&V.throttle>.25&&!V.reverse&&view.burst){
-       const dir=c.bearing(p.s)+p.yaw,out=-(1.4+p.speed*.18),at=spot((roost=-roost)*.12,-1.35);
-       const side=1.6*V.slide+roost*.53;
-       view.burst(at[0],at[1]+.035,at[2],V.throttle>.7&&deep>.3?3:1,Math.sin(dir)*out+Math.cos(dir)*side,-Math.cos(dir)*out+Math.sin(dir)*side);
+     if(grounded&&moving&&!V.reverse&&view.burst){
+       const power=V.throttle+.32*V.spin+V.skid;
+       spray+=Math.min(.08,dt)*power*(28+47*deep);
+       if(spray>=1){
+         const count=Math.floor(spray);spray-=count;
+         const dir=c.bearing(p.s)+p.yaw,out=-(2.4+p.speed*.18+1.5*V.spin),at=spot((roost=-roost)*.12,-1.35);
+         const side=1.6*V.slide+roost*.73;
+         view.burst(at[0],at[1]+.035,at[2],count,Math.sin(dir)*out+Math.cos(dir)*side,-Math.cos(dir)*out+Math.sin(dir)*side);
+       }
      }
      if(grounded&&moving){
-       marks[0].mark(spot(-.57,.55),spot(-.43,.55),deep);
-       marks[1].mark(spot(.43,.55),spot(.57,.55),deep);
+       for(const [i,d] of [[0,-.5],[1,.5]]){
+         const x=d-.31*Math.sin(V.lock),f=.9-.31*Math.cos(V.lock),w=.071+.058*V.skid;
+         marks[i].mark(spot(x-w,f),spot(x+w,f),deep);
+       }
        const width=.2+.095*V.skid,offset=.13*V.slide;
        marks[2].mark(spot(offset-width,-1.2),spot(offset+width,-1.2),deep);
      }else marks.forEach(e=>e.lift());

@@ -93,7 +93,7 @@ export function createTracks(parent,capacity=6000,feet=0){
  function emitter(spacing=.22,foot=-1){
   if(foot>=feet)throw new RangeError('Missing live track slot');
   // Keep the live portion just below the edges of the moving ski.
-  const clearance=foot<0?.03:.025;
+  const clearance=foot<0?.03:.008;
   function section(left,right){
    const east=(left[0]+right[0])/2,south=(left[2]+right[2])/2;
    const dx=right[0]-left[0],dz=right[2]-left[2],width=Math.hypot(dx,dz)||1;
@@ -163,7 +163,7 @@ export function skiPrints(tracks){
      if(recovery>.38){foot.lift();continue}
      ski.updateWorldMatrix(true,false);
      const edge=Math.sin(ski.rotation.z),load=Math.abs(edge);
-     const offset=-.057*edge;
+     const offset=-.044*Math.max(-1,Math.min(1,edge*3));
      const section=(z,width)=>{
        const r=width*(1.28-.6*load)+.039*deep+.043*skid;
        const at=u=>{

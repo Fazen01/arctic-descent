@@ -37,8 +37,9 @@ function lying(from,dir,turns){
 export function crash(p,kind='hit',o={}){
  if(p.done||(p.crash>0&&p.wreck&&!p.wreck.over))return false;
  const m=modeOf(p.mode),f=m.fall;
- const power=clamp(o.power??p.speed/22,.25,1.3);
- const total=o.time??(mix(f.time[0],f.time[1],min(1,power))+(p.exploring?.68:0));
+ const impact=o.impact||0;
+ const power=clamp(o.power??Math.hypot(p.speed,impact)/22,.25,1.3);
+ const total=o.time??(mix(f.time[0],f.time[1],min(1,power))+(p.exploring?.22+.35*min(1,power):0));
  const side=sign(o.side||0);
  // Which way the body goes over. A rotation already under way carries on; a knock from
  // another rider is a roll to the side; otherwise the rider goes over the tips.
@@ -52,8 +53,10 @@ export function crash(p,kind='hit',o={}){
  const far=abs(rest[k]-from[k]),spin=clamp(2*far/max(abs(rate),3.2+3*power),.3,max(.3,total-f.up-.1));
  // Retain the incoming angular impulse for the articulated fall.
  const angular=[p.pitchRate,p.rollRate];
- if(abs(angular[k])<2)angular[k]=dir*(3.6+power*4);
- p.wreck={angular,kind,what:o.what??null,time:p.time,total,side,power,speed:p.speed,axis,phase:'tumble',over:false,from,rest,spin};
+ if(abs(angular[k])<2)angular[k]=dir*(2.5+power*3.25);
+ const stance=p.impactStance??p.stance??0;
+ p.impactStance=null;
+ p.wreck={angular,impact,stance,kind,what:o.what??null,time:p.time,total,side,power,speed:p.speed,axis,phase:'tumble',over:false,from,rest,spin};
  p.crash=total;p.crashes++;p.streak=0;p.flow=1;p.flowTime=0;
  p.speed=max(m.speed[0],p.speed*(f.keep[kind]??f.keep.hit));
  p.pitchRate=p.rollRate=0;p.lock=0;p.spins=0;

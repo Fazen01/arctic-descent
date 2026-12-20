@@ -32,6 +32,7 @@ export function canBoard(p,lift){
  return distance<1.6||closing>distance*(distance<4.6?.18:.61);
 }
 export function board(c,skier,lift,clock){
+ if(skier.rocket)Object.assign(skier.rocket,{pulse:0,on:false,burn:0});
  const course=liftCourse(lift),target=queue(lift);
  const dx=target.east-skier.east,dy=target.north-skier.north;
  const length=hypot(dx,dy),duration=approachDuration(length);
@@ -75,26 +76,14 @@ export function board(c,skier,lift,clock){
    if(L.phase==='approach'){approach(dt);return}
    stepLift(course,p,input,dt);
    L.blend=L.off?1-ease(clamp(L.off/10,0,1)):Math.min(1,L.blend+dt*.75);
-   // Glide to the outside of the terminal in an arc. Its last tangent
-   // becomes the heading of the skier when control returns.
-   const a=L.bearing,f=1.5*clamp(L.off/11,0,1),r=11/1.5;
-   const side=r*(1-cos(f)),along=r*sin(f)-L.off;
-   L.east+=cos(a)*side+sin(a)*along;L.north+=cos(a)*along-sin(a)*side;
-   L.bearing+=f;
-   if(L.off>0){
-     // The empty carrier rolls round the far bullwheel as the skis leave.
-     const t=course.geo.towers.at(-1),r=liftMotion.offset;
-     const distance=L.u-L.total,a=t.angle-Math.min(Math.PI,distance/r);
-     Object.assign(L.carrier,{x:t.x+r*cos(a),y:t.y-r*sin(a),angle:a,visible:distance<Math.PI*r});
-   }
    project(L.east,L.north,L.bearing+p.yaw);
  }
  return {p,lift,step};
 }
 export function dismount(c,p,rider){
- c.place(p,rider.east,rider.north,rider.heading,2.4);
+ c.place(p,rider.east,rider.north,rider.heading,rider.speed);
  Object.assign(p,{turn:0,lean:0,skid:0,brake:0,tuck:0,lock:0,spring:0,flight:0,launch:0,
-   jumpBuffer:0,safe:1,where:null,done:false,wedge:null});
+   jumpBuffer:0,compressionRate:0,safe:1,where:null,done:false,wedge:null});
  if(p.vehicle){p.vehicle.v=p.speed;p.vehicle.steer=0}
  p.events.length=0;
 }

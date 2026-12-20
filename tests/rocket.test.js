@@ -27,7 +27,7 @@ test('the rocket is off unless asked for, and its records are kept apart',()=>{
  ride(c,plain,{tuck:true},1200);ride(c,twin,{tuck:true,boost:true},1200);
  assert.equal(plain.speed,twin.speed);assert.equal(plain.s,twin.s);
  const p=newRun(c,{rocket:true});
- assert.deepEqual(p.rocket,{fuel:1,burn:0,on:false,rest:0,spent:false,used:0});
+ assert.deepEqual(p.rocket,{fuel:1,burn:0,on:false,rest:0,spent:false,used:0,pulse:0});
  assert.equal(slot(14,p),'14-fun-rocket');
  assert.equal(slot(14,newRun(c,{mode:'realistic',gear:'board',rocket:true})),'14-realistic-board-rocket');
  assert.equal(slot(14,plain),'14-fun');
@@ -107,6 +107,20 @@ test('in the air the rocket carries the rider further',()=>{
   far[boost]={time:p.airtime};
  }
  assert.ok(far.true.time>far.false.time*1.1,JSON.stringify(far));
+});
+test('one-thumb boost keeps firing while steering but braking and crashes cut the pulse',()=>{
+ const c=hill(),p=newRun(c,{rocket:true});
+ p.rocket.pulse=.85;
+ ride(c,p,{steer:.42},46);
+ assert.ok(p.rocket.on&&p.rocket.pulse>0&&p.turn>.2);
+ ride(c,p,{brake:true},1);
+ assert.equal(p.rocket.pulse,0);assert.ok(!p.rocket.on);
+ p.rocket.pulse=.85;
+ ride(c,p,{},110);
+ assert.ok(!p.rocket.on&&p.rocket.used>1.2);
+ p.rocket.pulse=.85;
+ crash(p,'hit');ride(c,p,{},1);
+ assert.equal(p.rocket.pulse,0);
 });
 test('a crash cuts the rocket',()=>{
  const c=hill(),p=newRun(c,{rocket:true});

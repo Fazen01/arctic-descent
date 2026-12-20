@@ -100,11 +100,11 @@ test('Fun gives bigger air than Realistic from the same jump',()=>{
  assert.ok(air.fun.time>air.realistic.time*1.5);
  assert.ok(air.realistic.high>.25&&air.realistic.high<.7);
 });
-test('a landing on the flat from height is a wipeout in Realistic and a stumble at worst in Fun',()=>{
+test('a straight drop on flat snow loads the legs without an automatic wipeout',()=>{
  // A 3.5 m step down onto level snow.
  const step=slope(s=>s<200?-.12*s:-27.5,500);
  const real=run(step,'realistic',{tuck:true},20000),fun=run(step,'fun',{tuck:true},20000);
- assert.ok(real.seen.includes('slam'));
+ assert.ok(real.seen.includes('heavy')&&real.seen.includes('land')&&!real.seen.includes('slam'));
  assert.ok(!fun.seen.includes('slam')&&fun.seen.includes('land'));
  // The same height lost onto a slope that keeps falling away is ridden out in both.
  const roll=slope(s=>s<200?-.12*s:-24-.55*(s-200),500);
@@ -112,7 +112,8 @@ test('a landing on the flat from height is a wipeout in Realistic and a stumble 
   const p=run(roll,mode,{tuck:true},3000);
   assert.ok(p.seen.includes('land')&&!p.seen.includes('slam'),mode);
  }
- // After a wipeout the rider gets going again without a reset.
+ // The drop should also count as a landed jump.
+ assert.ok(real.jump&&real.far>0);
  assert.ok(real.done&&real.crash===0);
 });
 test('an obstacle costs more in Realistic',()=>{
@@ -172,9 +173,9 @@ test('every air is measured: how far, how high and how far down, and the longest
  }
 });
 test('an air that ends in a wipeout is not counted as a jump',()=>{
- // A 3.5 m step down onto level snow, at speed, in Realistic.
+ // Rotate into the landing on a 3.5 m step down.
  const step=slope(s=>s<200?-.12*s:-27.5,500),p=newRun(step,{mode:'realistic'}),seen=[];
- for(let i=0;i<6000&&!p.done&&!seen.includes('slam');i++){simulate(step,p,{tuck:true});seen.push(...p.events);p.events.length=0}
+ for(let i=0;i<6000&&!p.done&&!seen.includes('slam');i++){simulate(step,p,p.air?{flip:1}:{tuck:true});seen.push(...p.events);p.events.length=0}
  assert.ok(seen.includes('slam'));
  assert.equal(p.jump,null);assert.equal(p.far,0);
 });

@@ -36,7 +36,7 @@ const body=.3;   // half the width of a rider
 const draftReach=11,draftWidth=1.5;   // how far behind and to the side a slipstream is felt, in metres
 // Trees, pylons and loose rocks are solid. Running into one is a crash (crash.js). A
 // rider in the air clears a rock but not a tree or a pylon.
-const tall={tree:5,pylon:9};
+const tall={tree:5,pylon:9,train:4.2};
 // Big things from the scenery, such as cabins and boulders, are as solid as the course's
 // own rocks on the open mountain, where a place in the world maps straight back to the
 // course. The rider is kept out of them, crashes into them at speed and side-steps round

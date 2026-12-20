@@ -25,7 +25,12 @@ export function guestLook(coat,id){
  const height=[1.11,1.055,.905,1.085,1.025,1.067,1.035,.967][n%8];
  const helmet=[0x132030,0xf5f2eb,0x353b47,0x1d2c49,0x901e28,0xee712f][(n+coat)%6];
  const trousers=[0x1a2636,0x192224,0x283941,0x41414f,0x273c5c,0x6a382f,0x364038][(n+coat)%7];
- return {height,width:height*(.98+.022*(n%4)),colours:new Map([
+ // Independent silhouettes. The taper and hem affect the shell only.
+ const [hemWidth,shoulders,length,loft]=[
+   [.94,1.04,.91,.94],[1.09,1,1.24,1.08],[1.03,1.1,1.08,1.15],
+   [.97,1.08,.96,1.05],[1.09,.97,1.39,1]
+ ][cut];
+ return {height,width:height*(.94+.04*(n%4)),hemWidth,shoulders,length,loft,colours:new Map([
    [waist,bottom],[blue,mid],[yoke,top],[sleevesTone,arm],[edge,band],
    [shade,top],[pants,trousers],[lime,helmet],[mitten,n%2?0x1a202a:0x343d4a],
    [bootBlue,n%3?0x252f37:0xb04c2d],[0x679333,accent]
@@ -245,7 +250,7 @@ export function buildKit(tools){
    const upper=group(root),arm=group(root),elbow=group(root),shoulder=group(root);
    const thigh=group(root),calf=group(root),cuff=group(root);
    const trousers=garment(root,[calf,thigh],[
-     [-.074,.021,.022,guest?pants:black],[-.038,.098,.107],[-.014,.106,.114],[.032,.108,.118],
+     [-.074,.021,.022,guest?pants:black],[-.038,.105,.113],[-.014,.113,.121],[.032,.115,.124],
      [.1,.101,.112],[.24,.105,.114],[.29,.097,.106],[.33,.102,.107],
      [.54,.092,.098],[.62,.088,.09],[.7,.1,.107],[.81,.101,.104],[.9,.096,.11],
      [1,.098,.12],[1.1,.104,.118],[1.19,.099,.107],[1.26,.105,.113],

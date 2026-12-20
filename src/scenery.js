@@ -396,7 +396,9 @@ export function createScenery(c,group,kit){
   if(things){
    const b=new kit.Batch();
    for(const house of things.houses)kit.cabin(b,house,height,true,kit.plaque?.(g));
-   for(const piece of things.pieces)kit.roadPiece(b,piece.line,piece.d,height);
+   const train=first?(x,y,r)=>mark(c,'train',x,y,r):null;
+   const board=kit.plaque?.(g);
+   for(const piece of things.pieces)kit.roadPiece(b,piece.line,piece.d,height,board,train);
    for(const pole of things.poles){
     const y=height(pole.east,pole.north);
     b.line(gradeColors[pole.grade],[pole.east,y-.26,pole.north],[pole.east,y+1.62,pole.north],.04);

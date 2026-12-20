@@ -166,6 +166,20 @@ export function createView(root){
  const athlete=makeRider(scene),fx=effects(scene),rush=createSpeed(scene,root),slides=createAvalancheView(scene);
  // The drawn ground at a world point: the course's own surface where it has one, the elevation data elsewhere.
  const groundAt=(east,north)=>{const q=c.nearest(east,north),h=elevation(east,north);return q?c.height(q[0],q[1],h):h};
+ // Match the exact diagonal and one-metre grid drawn by terrain.js.
+ // Each nearby corner is sampled only once per frame for skis and marks.
+ const corners=new Map();
+ function corner(e,n){
+   const key=e*65536+n;
+   if(!corners.has(key))corners.set(key,Math.fround(groundAt(e,n)));
+   return corners.get(key);
+ }
+ function skiGround(e,n){
+   if(!c.open)return groundAt(e,n);
+   const x=Math.floor(e),y=Math.floor(n),u=e-x,v=n-y;
+   const a=corner(x,y),b=corner(x+1,y+1);
+   return u>=v?a*(1-u)+b*v+corner(x+1,y)*(u-v):a*(1-v)+b*u+corner(x,y+1)*(v-u);
+ }
  const contact=contactShadows(scene);
  const visibility=riderVisibility();
  let group,tick,c,eco=false,heading=0,pitch=0,bounce=0,roll=0,first=true,dpr=1,climate=0;
@@ -258,8 +272,9 @@ export function createView(root){
   sky.material.uniforms.pulse.value=auroraPulse(elapsed);
   const helmet=options.view===2;
   athlete.root.visible=!helmet;
-  if(!helmet||(!p.vehicle&&p.gear!=='board'))athlete.update(p,c);
-  fx.tick(c,p,dt,renderer.domElement.height,climate,athlete.parts.limbs,groundAt);
+  corners.clear();
+  if(!helmet||(!p.vehicle&&p.gear!=='board'))athlete.update(p,c,skiGround);
+  fx.tick(c,p,dt,renderer.domElement.height,climate,athlete.parts.limbs,skiGround);
   // An avalanche (p.slide, set by the mountain agent's logic): see avalancheview.js.
   slides.update(p.slide||null,dt,groundAt,climate,scene.fog);
   // On an open course (offpiste.js) the rider holds a line of their own, p.line, and p.yaw is the
@@ -294,7 +309,7 @@ export function createView(root){
   // The ground shakes harder and harder as an avalanche closes in from behind.
   const danger=slideDanger(p,east,north),quake=danger&&!calm?danger.threat*danger.threat*.07:0;
   if(quake){camera.translateX(quake*Math.sin(elapsed*47));camera.translateY(quake*Math.sin(elapsed*61+1));camera.rotateZ(quake*.12*Math.sin(elapsed*39+2))}
-  camera.fov=(helmet?76:57)+kick.fov+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20)+(danger?4*danger.threat:0);
+  camera.fov=(helmet?76:57)+kick.fov+p.tuck*1.5+clamp((1.3-camera.aspect)*24,0,20)+(danger?4*danger.threat:0)+(calm?0:3.2*burn);
   camera.updateProjectionMatrix();
   // Optional hook: lets a ride mode (lift, vehicle) place the camera itself.
   api.onCamera?.(camera,p,dt);

@@ -2,23 +2,26 @@
 // pieces share their end sections, including on bends and changes of grade.
 import {elevation} from './earth.js';
 import {face,galleries} from './resort.js';
+import {stationHeight,stationTrain} from './station.js';
 
 const snow=0xe6eef7,bank=0xc7d6e4,steel=0x303f51;
 function section(line,d,height){
  const [x,y]=line.at(d),a=line.at(d-2),b=line.at(d+2);
  const dx=b[0]-a[0],dy=b[1]-a[1],l=Math.hypot(dx,dy)||1;
- const h=height(x,y);
+ const h=stationHeight(line,d,height(x,y));
  const offset=(w,z)=>[x+w*dy/l,y-w*dx/l,h+z];
  return {offset,h};
 }
-export function roadPiece(batch,line,d,height=elevation){
+export function roadPiece(batch,line,d,height=elevation,sign,obstacle){
  const end=Math.min(d+5,line.length);
  if(end<=d)return;
  const {offset:a,h}=section(line,d,height),{offset:b}=section(line,end,height);
  const ribbon=(color,l,r,z,right=z)=>face(batch,color,a(l,z),a(r,right),b(r,right),b(l,z));
  const line3=(color,p,q,r)=>batch.line(color,[p[0],p[2],p[1]],[q[0],q[2],q[1]],r);
+ const start=a(0,0),finish=b(0,0),yaw=Math.atan2(finish[0]-start[0],finish[1]-start[1]);
+ const block=(color,p,w,h,l)=>batch.box(color,p[0],p[2],p[1],w,h,l,0,-yaw);
  if(line.platform){
-   ribbon(0xb7bdc3,-1.7,1.7,.73);
+   ribbon(0xd0dbe6,-1.7,1.7,.73);
    ribbon(snow,-1.7,-1.33,.75);
    ribbon(0xf8d682,1.16,1.33,.75);
    for(const side of [-1,1]){
@@ -26,12 +29,33 @@ export function roadPiece(batch,line,d,height=elevation){
      const wall=[a(w,-.75),b(w,-.75),b(w,.73),a(w,.73)];
      face(batch,0x596573,...(side<0?wall.reverse():wall));
    }
+   // Timber guard along the outer platform and warm downlights.
+   const katter=line.id!==232939899;
+   if(katter){
+     for(const z of [.97,1.64])line3(0x574a43,a(-1.59,z),b(-1.59,z),.053);
+     line3(snow,a(-1.59,1.703),b(-1.59,1.703),.041);
+     block(0x4c4946,a(-1.59,1.2),.12,1.07,.12);
+     const len=end-d;
+     const from=a(-1.59,1.3),to=b(-1.59,1.3);
+     for(let i=1;i<Math.round(4*len);i++){
+       block(0x65544a,from.map((x,j)=>x+(to[j]-x)*i/(4*len)),.05,.69,.05);
+     }
+   }
    if(d%25===5){
-     const [x,y,z]=a(-1.37,0);
-     line3(steel,a(-1.37,.7),a(-1.37,4.92),.072);
-     line3(steel,a(-1.37,4.85),a(-.37,4.85),.066);
-     batch.box(0x243b51,x,z+4.94,y,.57,.17,.55);
-     batch.box(0xffdf9c,x,z+4.81,y,.47,.105,.44);
+     line3(steel,a(-1.37,.7),a(-1.37,4.86),.066);
+     line3(steel,a(-1.37,4.8),a(-.37,4.8),.05);
+     block(0x243b51,a(-.55,4.8),.76,.17,.47);
+     block(snow,a(-.55,4.91),.81,.079,.52);
+     block(0xffc252,a(-.55,4.69),.59,.094,.36);
+     if(d%75===5){
+       line3(steel,a(-1.37,3.98),a(1.42,3.98),.06);
+       block(steel,a(.08,3.56),2.49,.62,.155);
+       const name=katter?'Katterjåkk':'Riksgränsen';
+       const label=dir=>[start[0]+.08*Math.cos(yaw)+dir*.081*Math.sin(yaw),
+         start[1]-.08*Math.sin(yaw)+dir*.081*Math.cos(yaw),h+3.56];
+       sign?.(name,label(-1),-yaw,2.4);
+       sign?.('Spår 1',label(1),Math.PI-yaw,2.4);
+     }
    }
    return;
  }
@@ -76,22 +100,51 @@ export function roadPiece(batch,line,d,height=elevation){
    if(end===line.length&&line.id===1431488048)atPortal(b,hb,-1);
    return;
  }
- ribbon(0x9caabb,-2.16,2.16,.19);
- ribbon(bank,-3.3,-2.16,-.7,.19);ribbon(bank,2.16,3.3,.19,-.7);
+ stationTrain(batch,line,d,obstacle);
+ // Buried sleepers, narrow scoured grooves and snow thrown clear
+ // of the rails. Vary bank height continuously between sections.
+ ribbon(0xd0dce8,-2.16,2.16,.19);
+ const drift=s=>.49+.15*Math.sin(.31*s)+.115*Math.sin(.082*s);
+ const near=line.id===179888828||line.id===232939896||line.id===232939888;
+ for(const side of [-1,1]){
+   const rise=s=>side>0&&near?.27:drift(s);
+   const bankFace=(color,inner,y1,y2,outer,y3,y4)=>{
+     const p=[a(side*inner,y1),a(side*outer,y3),b(side*outer,y4),b(side*inner,y2)];
+     face(batch,color,...(side<0?p.reverse():p));
+   };
+   bankFace(bank,1.68,.2,.2,2.18,rise(d),rise(end));
+   bankFace(snow,2.18,rise(d),rise(end),2.64,rise(d)-.05,rise(end)-.05);
+   bankFace(0xc2d0df,2.64,rise(d)-.05,rise(end)-.05,3.75,-.72,-.72);
+ }
  for(const side of [-.76,.76]){
-   ribbon(0x576574,side-.21,side+.21,.205);
-   line3(steel,a(side,.25),b(side,.25),.068);
+   ribbon(0x95a4b8,side-.16,side+.16,.197);
+   line3(0x424652,a(side,.231),b(side,.231),.055);
+   line3(0xa6b6c3,a(side,.28),b(side,.28),.026);
  }
  // Contact wire, messenger and short droppers.
  const sag=s=>.41*Math.sin(Math.PI*(s%40)/40);
+ const mast=start[0]>500?-1:1;
  line3(steel,a(0,5.55),b(0,5.55),.024);
  line3(steel,a(0,6.45-sag(d)),b(0,6.45-sag(end)),.019);
+ line3(steel,a(3.55*mast,7.74-sag(d)),b(3.55*mast,7.74-sag(end)),.019);
  if(d%10===0)line3(steel,a(0,5.55),a(0,6.45-sag(d)),.017);
  if(d%40===0){
-   const [x,y]=a(2.94,0);
-   batch.box(0x455568,x,h+3.1,y,.18,7.7,.19);
-   line3(steel,a(2.94,6.48),a(-.45,6.48),.06);
-   line3(steel,a(2.94,5.16),a(1.05,6.48),.044);
-   line3(steel,a(2.94,5.8),a(.02,5.55),.044);
+   const p=(u,z)=>a(u*mast,z),post=2.98;
+   block(0x818991,p(post,0),.55,1.16,.54);
+   for(const u of [2.83,3.13])block(steel,p(u,4.11),.085,8.06,.155);
+   for(let j=0;j<8;j++){
+     line3(0x536171,p(j%2?2.84:3.12,j+.27),p(j%2?3.12:2.84,j+1.27),.028);
+   }
+   block(steel,p(3.15,8.1),1.31,.15,.13);
+   block(0x386150,p(post,2.95),.52,.23,.21);
+   line3(steel,p(3,6.63),p(-.36,6.45),.049);
+   line3(steel,p(3,4.41),p(.69,6.52),.04);
+   line3(steel,p(1.71,5.59),p(0,5.55),.034);
+   line3(steel,p(-.04,6.46),p(0,5.55),.023);
+   for(let j=0;j<4;j++){
+     const u=2.33+.113*j;
+     line3(0x693735,p(u,6.596),p(u+.058,6.598),.086);
+     line3(0x583835,p(3.55,7.74+.087*j),p(3.55,7.79+.087*j),.085);
+   }
  }
 }

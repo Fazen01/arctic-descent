@@ -58,6 +58,26 @@ test('snow roofs close over their exact footprints including the hotel wings',()
  assert.ok(mesh.attributes.position.array.every(Number.isFinite));
  mesh.dispose();
 });
+test('one train sits beside the Katterjåkk platform, clear of the pistes',()=>{
+ const labels=[],marks=[],lamps=[],b=batch();
+ b.box=(...args)=>assert.ok(args.every(Number.isFinite));
+ b.line=(colour,a,z,r)=>{
+   assert.ok([...a,...z,r].every(Number.isFinite));
+   if(colour===0xffe6b3)lamps.push(a);
+ };
+ for(const line of village.lines.filter(l=>l.rail)){
+   for(let d=0;d<line.length;d+=5)roadPiece(b,line,d,elevation,
+     name=>labels.push(name),(x,y,r)=>marks.push([x,y,r]));
+ }
+ assert.equal(lamps.length,4);
+ assert.ok(labels.includes('Katterjåkk')&&labels.includes('Riksgränsen')&&labels.includes('Spår 1'));
+ assert.ok(b.pos.every(Number.isFinite)&&b.norm.every(Number.isFinite)&&marks.length>60);
+ for(const [x,y,r] of marks){
+   assert.ok(x>1250&&x<1350&&y<85&&y>-40);
+   const hit=nearestPiste(x,y);
+   if(hit)assert.ok(Math.abs(hit.x)>hit.halfWidth+r);
+ }
+});
 test('five mapped railway sections are snow galleries, with no rails across their roofs',()=>{
  const sections=village.lines.filter(l=>galleries.has(l.id));
  assert.equal(sections.length,5);
